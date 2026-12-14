@@ -57,7 +57,35 @@ export class ConfigurationError extends AppError {
   }
 }
 
+export class RateLimitError extends AppError {
+  retryAfterSeconds: number;
+
+  constructor(
+    message = "Demasiadas tentativas num curto espaço de tempo. Aguarde antes de tentar novamente.",
+    retryAfterSeconds = 60
+  ) {
+    super(message, 429, "RATE_LIMITED", { retryAfterSeconds });
+    this.retryAfterSeconds = Math.max(1, Math.ceil(retryAfterSeconds));
+  }
+}
+
 export function handleApiError(err: unknown): NextResponse {
+  if (err instanceof RateLimitError) {
+    return NextResponse.json(
+      {
+        error: err.message,
+        code: err.code,
+        retryAfterSeconds: err.retryAfterSeconds,
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(err.retryAfterSeconds),
+        },
+      }
+    );
+  }
+
   if (err instanceof AppError) {
     return NextResponse.json(
       {

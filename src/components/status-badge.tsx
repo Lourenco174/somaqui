@@ -120,6 +120,16 @@ const MAP: Record<string, BadgeConfig> = {
     className: "bg-emerald-50 text-emerald-900 border-emerald-200",
     Icon: CheckCircle2,
   },
+  APPLIED: {
+    label: "Aplicado",
+    className: "bg-emerald-50 text-emerald-900 border-emerald-200",
+    Icon: CheckCircle2,
+  },
+  ROLLED_BACK: {
+    label: "Revertido",
+    className: "bg-slate-100 text-slate-700 border-slate-300",
+    Icon: RotateCcw,
+  },
 };
 
 export function StatusBadge({

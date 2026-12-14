@@ -14,9 +14,10 @@ import {
   workspaceMembers,
   workspaces,
 } from "./schema";
-import { STARTER_ACCOUNTS, STARTER_JOURNALS } from "./starter-data";
+import { STARTER_JOURNALS } from "./starter-data";
 import { hashPassword } from "@/lib/auth";
 import { recordAudit } from "@/services/audit";
+import { seedCompanyChartFromVersion } from "@/services/pgc-service";
 
 /**
  * UUIDs determinísticos (v4 válidos) para o ambiente de demonstração.
@@ -219,26 +220,17 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       })
       .returning();
 
-    const accMap = new Map<string, string>();
-    for (let i = 0; i < STARTER_ACCOUNTS.length; i++) {
-      const a = STARTER_ACCOUNTS[i];
-      const [row] = await db
-        .insert(accounts)
-        .values({
-          id: demoUuid("0010", params.companySeq * 100 + i + 1),
-          workspaceId: ws1.id,
-          companyId: comp.id,
-          code: a.code,
-          name: a.name,
-          type: a.type,
-          normalBalance: a.normalBalance,
-          isActive: true,
-          validationStatus: "PENDING_VALIDATION",
-          notes: a.notes,
-        })
-        .returning();
-      accMap.set(a.code, row.id);
-    }
+    await seedCompanyChartFromVersion(db, {
+      workspaceId: ws1.id,
+      companyId: comp.id,
+    });
+
+    const companyAccs = await db
+      .select({ id: accounts.id, code: accounts.code })
+      .from(accounts)
+      .where(eq(accounts.companyId, comp.id));
+
+    const accMap = new Map<string, string>(companyAccs.map((a) => [a.code, a.id]));
 
     const jMap = new Map<string, string>();
     for (let i = 0; i < STARTER_JOURNALS.length; i++) {
@@ -308,8 +300,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       name: "Fatura de serviços de terceiros (a prazo)",
       description: "Registo base de fornecimento externo a crédito de fornecedores — rever contas.",
       linesJson: [
-        { accountId: a1.get("5100")!, description: "Fornecimentos e serviços externos", side: "DEBIT" },
-        { accountId: a1.get("2100")!, description: "Fornecedor — conta corrente", side: "CREDIT" },
+        { accountId: a1.get("75.2")!, description: "Fornecimentos e serviços de terceiros", side: "DEBIT" },
+        { accountId: a1.get("32.1.2.1")!, description: "Fornecedores correntes — Nacionais", side: "CREDIT" },
       ],
       createdBy: resolvedAccountant.id,
     },
@@ -319,10 +311,10 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       companyId: c1.id,
       journalId: j1.get("TESOURARIA")!,
       name: "Recebimento de cliente por transferência bancária",
-      description: "Entrada em bancos por liquidação de fatura de cliente.",
+      description: "Entrada em bancos (Classe 4) por liquidação de cliente (Classe 3).",
       linesJson: [
-        { accountId: a1.get("1200")!, description: "Depósito bancário recebido", side: "DEBIT" },
-        { accountId: a1.get("1300")!, description: "Liquidação de saldo de cliente", side: "CREDIT" },
+        { accountId: a1.get("43.1")!, description: "Depósitos à ordem — Moeda nacional", side: "DEBIT" },
+        { accountId: a1.get("31.1.2.1")!, description: "Liquidação de saldo de cliente nacional", side: "CREDIT" },
       ],
       createdBy: resolvedAccountant.id,
     },
@@ -437,8 +429,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       companyId: c1.id,
       entryId: e1.id,
       lineNumber: 1,
-      accountId: a1.get("1200")!,
-      description: "Depósito inicial em conta bancária AOA",
+      accountId: a1.get("43.1")!,
+      description: "Depósito inicial em conta bancária AOA (43.1)",
       lineDate: "2026-10-02",
       debitMinor: 5_000_000_00,
       creditMinor: 0,
@@ -448,7 +440,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       companyId: c1.id,
       entryId: e1.id,
       lineNumber: 2,
-      accountId: a1.get("3100")!,
+      accountId: a1.get("51")!,
       description: "Capital social subscrito e realizado (Demo)",
       lineDate: "2026-10-02",
       debitMinor: 0,
@@ -486,7 +478,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       companyId: c1.id,
       entryId: e2.id,
       lineNumber: 1,
-      accountId: a1.get("1300")!,
+      accountId: a1.get("31.1.2.1")!,
       description: "Cliente Talatona Distribuição — FT 2026/104",
       sourceDocumentId: docOct1.id,
       lineDate: "2026-10-14",
@@ -498,8 +490,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       companyId: c1.id,
       entryId: e2.id,
       lineNumber: 2,
-      accountId: a1.get("4100")!,
-      description: "Prestações de serviços logísticos",
+      accountId: a1.get("62.1.1")!,
+      description: "Prestações de serviços logísticos (PGC 62.1.1)",
       sourceDocumentId: docOct1.id,
       lineDate: "2026-10-14",
       debitMinor: 0,
@@ -535,8 +527,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       companyId: c1.id,
       entryId: e3.id,
       lineNumber: 1,
-      accountId: a1.get("1200")!,
-      description: "Transferência bancária recebida",
+      accountId: a1.get("43.1")!,
+      description: "Transferência bancária recebida (43.1)",
       sourceDocumentId: docOct1.id,
       lineDate: "2026-11-04",
       debitMinor: 1_200_000_00,
@@ -547,7 +539,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       companyId: c1.id,
       entryId: e3.id,
       lineNumber: 2,
-      accountId: a1.get("1300")!,
+      accountId: a1.get("31.1.2.1")!,
       description: "Regularização parcial cliente",
       sourceDocumentId: docOct1.id,
       lineDate: "2026-11-04",
@@ -584,8 +576,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       companyId: c1.id,
       entryId: e4.id,
       lineNumber: 1,
-      accountId: a1.get("5100")!,
-      description: "Serviços de manutenção preventiva de viaturas",
+      accountId: a1.get("75.2.14")!,
+      description: "Serviços de manutenção preventiva de viaturas (75.2.14)",
       sourceDocumentId: docNov1.id,
       lineDate: "2026-11-08",
       debitMinor: 425_500_00,
@@ -596,7 +588,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       companyId: c1.id,
       entryId: e4.id,
       lineNumber: 2,
-      accountId: a1.get("2100")!,
+      accountId: a1.get("32.1.2.1")!,
       description: "Oficina Viana Sul — FT-FORN 889",
       sourceDocumentId: docNov1.id,
       lineDate: "2026-11-08",
@@ -704,8 +696,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       companyId: c2.id,
       entryId: eC2.id,
       lineNumber: 1,
-      accountId: a2.get("1200")!,
-      description: "Recebimento pronto pagamento via banco",
+      accountId: a2.get("43.1")!,
+      description: "Recebimento pronto pagamento via banco (43.1)",
       lineDate: "2026-11-06",
       debitMinor: 950_000_00,
       creditMinor: 0,
@@ -715,8 +707,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       companyId: c2.id,
       entryId: eC2.id,
       lineNumber: 2,
-      accountId: a2.get("4100")!,
-      description: "Serviços técnicos prestados",
+      accountId: a2.get("62.1.1")!,
+      description: "Serviços técnicos prestados (PGC 62.1.1)",
       lineDate: "2026-11-06",
       debitMinor: 0,
       creditMinor: 950_000_00,
@@ -821,29 +813,34 @@ export async function seedDemoData(db: AppDb): Promise<void> {
  * e os utilizadores demo que não pertençam a nenhum escritório operacional real.
  */
 export async function clearDemoData(db: AppDb): Promise<number> {
-  const deleted = await db
-    .delete(workspaces)
-    .where(eq(workspaces.isDemo, true))
-    .returning({ id: workspaces.id });
+  return db.transaction(async (tx) => {
+    // Autoriza explicitamente nesta transacção a eliminação em cascata apenas dos logs de auditoria demo
+    await tx.execute(sql`SET LOCAL somaqui.allow_demo_cleanup = 'on'`);
 
-  for (const email of DEMO_USER_EMAILS) {
-    const [u] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.email, email))
-      .limit(1);
-    if (!u) continue;
-    const remainingMemberships = await db
-      .select({ id: workspaceMembers.id })
-      .from(workspaceMembers)
-      .where(eq(workspaceMembers.userId, u.id))
-      .limit(1);
-    if (remainingMemberships.length === 0) {
-      await db.delete(users).where(eq(users.id, u.id));
+    const deleted = await tx
+      .delete(workspaces)
+      .where(eq(workspaces.isDemo, true))
+      .returning({ id: workspaces.id });
+
+    for (const email of DEMO_USER_EMAILS) {
+      const [u] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.email, email))
+        .limit(1);
+      if (!u) continue;
+      const remainingMemberships = await tx
+        .select({ id: workspaceMembers.id })
+        .from(workspaceMembers)
+        .where(eq(workspaceMembers.userId, u.id))
+        .limit(1);
+      if (remainingMemberships.length === 0) {
+        await tx.delete(users).where(eq(users.id, u.id));
+      }
     }
-  }
 
-  return deleted.length;
+    return deleted.length;
+  });
 }
 
 /**

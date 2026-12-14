@@ -115,14 +115,17 @@ export function AppShell({
             <span className="inline-flex items-center gap-1.5">
               <Info className="h-3.5 w-3.5 text-[#16B89A] shrink-0" aria-hidden="true" />
               {workspace.isDemo
-                ? "Ambiente de demonstração com dados fictícios (não representa clientes reais nem certificação AGT)."
-                : "MVP Somaqui — planos de contas e relatórios sujeitos a validação por contabilista em Angola."}
+                ? "Ambiente de demonstração/staging com dados fictícios (não representa clientes reais nem certificação AGT)."
+                : "Somaqui — PGC Angolano e relatórios sujeitos a validação por contabilista inscrito em Angola (sem certificação AGT/SAF-T)."}
             </span>
             <div className="flex items-center gap-3">
               {!storage.isPersistent ? (
                 <span className="text-[#9EEBD9] font-medium">{storage.label}</span>
               ) : null}
-              {workspace.isDemo && storage.demoMode && role === "ADMIN" ? (
+              {workspace.isDemo &&
+              storage.demoMode &&
+              !(storage.driver === "postgres" && storage.environment === "production") &&
+              role === "ADMIN" ? (
                 <button
                   type="button"
                   disabled={resettingDemo}

@@ -4,6 +4,7 @@ import {
   accountingPeriods,
   accounts,
   auditLogs,
+  chartVersions,
   companies,
   documents,
   journalEntries,
@@ -13,6 +14,7 @@ import {
 } from "@/db/schema";
 import { assertCompanyAccess, getAccessibleCompanyIds, type AuthContext } from "@/lib/auth";
 import { NotFoundError } from "@/lib/errors";
+import { comparePgcCodes } from "@/lib/pgc-catalog";
 
 // Lançamentos oficiais no razão/diário/balancete:
 // Tanto POSTED quanto REVERSED permanecem nos livros (o lançamento de estorno POSTED anula o efeito líquido de forma auditável).
@@ -277,11 +279,44 @@ export async function getTrialBalance(
     endDate = p.endDate;
   }
 
-  const companyAccounts = await db
-    .select()
-    .from(accounts)
-    .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, params.companyId)))
-    .orderBy(asc(accounts.code));
+  const [companyRow, companyAccounts] = await Promise.all([
+    db
+      .select({
+        id: companies.id,
+        sectorRegime: companies.sectorRegime,
+        chartVersionId: companies.chartVersionId,
+      })
+      .from(companies)
+      .where(and(eq(companies.id, params.companyId), eq(companies.workspaceId, ctx.workspace.id)))
+      .limit(1),
+    db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, params.companyId)))
+      .orderBy(asc(accounts.code)),
+  ]);
+
+  companyAccounts.sort((a, b) => comparePgcCodes(a.code, b.code));
+
+  let chartVersionMeta: {
+    code: string;
+    name: string;
+    sourceDiploma: string;
+    validationStatus: string;
+  } | null = null;
+  if (companyRow[0]?.chartVersionId) {
+    const [cv] = await db
+      .select({
+        code: chartVersions.code,
+        name: chartVersions.name,
+        sourceDiploma: chartVersions.sourceDiploma,
+        validationStatus: chartVersions.validationStatus,
+      })
+      .from(chartVersions)
+      .where(eq(chartVersions.id, companyRow[0].chartVersionId))
+      .limit(1);
+    chartVersionMeta = cv ?? null;
+  }
 
   const lineConditions = [
     eq(journalEntries.workspaceId, ctx.workspace.id),
@@ -353,7 +388,10 @@ export async function getTrialBalance(
       accountId: acc.id,
       code: acc.code,
       name: acc.name,
+      classCode: acc.classCode,
       type: acc.type,
+      isOfficial: acc.isOfficial,
+      postingPolicy: acc.postingPolicy,
       validationStatus: acc.validationStatus,
       openingDebitMinor,
       openingCreditMinor,
@@ -364,8 +402,20 @@ export async function getTrialBalance(
     });
   }
 
+  const pendingValidationCount = rows.filter(
+    (r) => r.validationStatus !== "VALIDATED"
+  ).length;
+
   return {
     period,
+    chartVersion: chartVersionMeta,
+    validationSummary: {
+      usedAccountsCount: rows.length,
+      pendingValidationCount,
+      allUsedAccountsValidated: rows.length > 0 && pendingValidationCount === 0,
+      complianceDisclaimer:
+        "isReconciled confirma exclusivamente o equilíbrio aritmético das partidas dobradas (Débitos = Créditos). A conformidade contabilística e fiscal depende da validação do plano de contas (PGC) e dos lançamentos por contabilista inscrito na OCPCA.",
+    },
     rows,
     totals: {
       openingDebitMinor: sumOpenDebit,

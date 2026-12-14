@@ -41,7 +41,32 @@ export function shouldAutoSeedDemo(env: EnvLike = process.env): boolean {
   if (!isDemoModeEnabled(env)) return false;
   if (env.SOMAQUI_AUTO_SEED_DEMO?.trim().toLowerCase() === "false") return false;
   if (env.NODE_ENV === "test" || Boolean(env.VITEST)) return false;
+  // Nunca auto-semear dados fictícios numa base PostgreSQL persistente em produção
+  const isProdRuntime = env.VERCEL_ENV === "production" || env.NODE_ENV === "production";
+  if (hasPersistentDatabaseUrl(env) && isProdRuntime) return false;
   return true;
+}
+
+/**
+ * Por omissão o registo público aberto está DESACTIVADO em produção:
+ * o proprietário activa o primeiro escritório via token único de bootstrap
+ * e convida colaboradores por convite de utilização única.
+ */
+export function isPublicSignupEnabled(env: EnvLike = process.env): boolean {
+  const explicit = env.SOMAQUI_ALLOW_PUBLIC_SIGNUP?.trim().toLowerCase();
+  if (explicit === "true" || explicit === "1") return true;
+  if (explicit === "false" || explicit === "0") return false;
+  return false;
+}
+
+/**
+ * Token de inicialização configurado no ambiente (ex.: Vercel Production Env)
+ * para o proprietário criar a primeira conta administradora sem credenciais hardcoded.
+ * Exige pelo menos 32 caracteres.
+ */
+export function getOwnerBootstrapToken(env: EnvLike = process.env): string | null {
+  const raw = env.OWNER_BOOTSTRAP_TOKEN?.trim() ?? "";
+  return raw.length >= 32 ? raw : null;
 }
 
 export function isUsingExplicitSessionSecret(env: EnvLike = process.env): boolean {

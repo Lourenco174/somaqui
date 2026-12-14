@@ -128,11 +128,11 @@ describe("Somaqui MVP — Critérios de Aceitação (PostgreSQL real via PGlite)
 
     const accs = await listAccounts(db, adminA, companyAId);
     const byCode = (code: string) => accs.find((a) => a.code === code)!.id;
-    accBankId = byCode("1200");
-    accClientsId = byCode("1300");
-    accCapitalId = byCode("3100");
-    accRevenueId = byCode("4100");
-    accExpenseId = byCode("5100");
+    accBankId = byCode("43.1");
+    accClientsId = byCode("31.1.2.1");
+    accCapitalId = byCode("51");
+    accRevenueId = byCode("62.1.1");
+    accExpenseId = byCode("75.2");
 
     // Criar uma conta inactiva para testar validação
     const inactiveAcc = await createAccount(db, accountantA, {
@@ -394,13 +394,13 @@ describe("Somaqui MVP — Critérios de Aceitação (PostgreSQL real via PGlite)
     expect(tb.totals.periodDebitMinor).toBe(740_000_00);
     expect(tb.totals.periodCreditMinor).toBe(740_000_00);
 
-    // Saldo final da conta Despesa (5100) após estorno deve ser 0!
-    const expRow = tb.rows.find((r) => r.code === "5100")!;
+    // Saldo final da conta Despesa (75.2) após estorno deve ser 0!
+    const expRow = tb.rows.find((r) => r.code === "75.2")!;
     expect(expRow.closingDebitMinor).toBe(0);
     expect(expRow.closingCreditMinor).toBe(0);
 
-    // Saldo final de Banco (1200) permanece 2 000 000 Kz (abertura + 120k estorno - 120k despesa)
-    const bankRow = tb.rows.find((r) => r.code === "1200")!;
+    // Saldo final de Banco (43.1) permanece 2 000 000 Kz (abertura + 120k estorno - 120k despesa)
+    const bankRow = tb.rows.find((r) => r.code === "43.1")!;
     expect(bankRow.closingDebitMinor).toBe(2_000_000_00);
 
     // Diário de Novembro tem os mesmos totais exactos

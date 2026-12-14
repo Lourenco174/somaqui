@@ -1,21 +1,33 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { verifyCsrfOrigin } from "@/lib/csrf";
 import { shouldUseSecureCookies } from "@/lib/env";
 import { SESSION_COOKIE_NAME, verifySignedSessionToken } from "@/lib/session-token";
 
 /**
- * Proxy de protecção de rotas (Next.js 16) usando a mesma verificação criptográfica
- * de sessão que os endpoints /api/* e o layout autenticado (SSR).
- *
- * - Rotas de página protegidas sem cookie redireccionam para /login (preservando destino).
- * - Cookies expirados ou adulterados redireccionam para /login?reason=expired e limpam o cookie
- *   para impedir loops de redireccionamento.
- * - A verificação definitiva contra a base de dados (revogação em logout, utilizador activo,
- *   isolamento multi-escritório e RBAC) continua a ser imposta no layout SSR e em cada rota API.
+ * Proxy de protecção de rotas e segurança HTTP (Next.js 16):
+ * - Em `/api/*`, valida origem CSRF (`Origin`/`Referer`/`Sec-Fetch-Site`) em pedidos mutáveis
+ *   (`POST`, `PUT`, `PATCH`, `DELETE`), deixando a autenticação/autorização (401/403) para os handlers.
+ * - Em páginas protegidas, valida assinatura HMAC e expiração do cookie `somaqui_session`:
+ *   redirecciona para `/login` sem sessão e limpa cookies expirados/adulterados sem loops.
  */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  const rawToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
 
+  if (pathname.startsWith("/api/")) {
+    const csrf = verifyCsrfOrigin(request);
+    if (!csrf.ok) {
+      return NextResponse.json(
+        {
+          error: "Pedido recusado pela protecção contra CSRF (origem inválida).",
+          code: "CSRF_ORIGIN_MISMATCH",
+        },
+        { status: 403 }
+      );
+    }
+    return NextResponse.next();
+  }
+
+  const rawToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const verification = verifySignedSessionToken(rawToken);
   if (verification.ok) {
     return NextResponse.next();
@@ -53,5 +65,6 @@ export const config = {
     "/lancamentos/:path*",
     "/relatorios/:path*",
     "/equipa/:path*",
+    "/api/:path*",
   ],
 };

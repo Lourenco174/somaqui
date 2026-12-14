@@ -11,23 +11,26 @@ import { ForbiddenError, handleApiError } from "@/lib/errors";
 
 /**
  * Repõe exclusivamente os escritórios de demonstração (`is_demo = true`)
- * sem afectar quaisquer escritórios reais. Requer perfil ADMIN no escritório demo
- * e modo demonstração explicitamente activado.
+ * sem afectar quaisquer escritórios reais. Bloqueado sempre em produção persistente
+ * ou quando `SOMAQUI_DEMO_MODE` está desactivado.
  */
 export async function POST(request: Request) {
   try {
     const [{ db, ctx }, storage] = await Promise.all([requireSession(), getStorageMode()]);
     assertRole(ctx, ["ADMIN"], "repor os dados de demonstração");
 
-    if (!storage.demoMode || !ctx.workspace.isDemo) {
+    if (
+      !storage.demoMode ||
+      !ctx.workspace.isDemo ||
+      (storage.driver === "postgres" && storage.environment === "production")
+    ) {
       throw new ForbiddenError(
-        "A reposição de demonstração só está disponível em escritórios de demonstração com SOMAQUI_DEMO_MODE activo."
+        "A reposição de demonstração está desactivada em produção e só existe em ambientes de demonstração isolados."
       );
     }
 
     const result = await resetDemoData(db);
 
-    // Recria sessão válida para o administrador de demonstração após a reposição
     const session = await createSessionRecord(db, ctx.user.id, DEMO_IDS.wsMain, {
       email: ctx.user.email,
       isDemoWorkspace: true,

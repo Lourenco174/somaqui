@@ -4,6 +4,7 @@ import { handleApiError } from "@/lib/errors";
 import { updateCompanySchema } from "@/lib/validation";
 import { listAuditLogs } from "@/services/audit";
 import {
+  getCompanyChartMeta,
   listAccounts,
   listEntryTemplates,
   listJournals,
@@ -12,6 +13,7 @@ import {
 } from "@/services/company-service";
 import { listDocuments, listTasks } from "@/services/document-task-service";
 import { listJournalEntries } from "@/services/ledger-service";
+import { listImportBatches } from "@/services/pgc-service";
 import { and, eq } from "drizzle-orm";
 import { companies } from "@/db/schema";
 
@@ -26,6 +28,8 @@ export async function GET(
 
     const [
       [company],
+      chartMeta,
+      importBatches,
       periods,
       accounts,
       journals,
@@ -40,6 +44,8 @@ export async function GET(
         .from(companies)
         .where(and(eq(companies.id, id), eq(companies.workspaceId, ctx.workspace.id)))
         .limit(1),
+      getCompanyChartMeta(db, ctx, id),
+      listImportBatches(db, ctx, id),
       listPeriods(db, ctx, id),
       listAccounts(db, ctx, id),
       listJournals(db, ctx, id),
@@ -52,6 +58,8 @@ export async function GET(
 
     return NextResponse.json({
       company,
+      chartMeta,
+      importBatches,
       periods,
       accounts,
       journals,

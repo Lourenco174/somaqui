@@ -146,7 +146,7 @@ async function validateEntryCore(
     );
   }
 
-  // 5. Validar que todas as contas existem, pertencem à mesma empresa e estão ACTIVAS
+  // 5. Validar que todas as contas existem, pertencem à mesma empresa, estão ACTIVAS e são movimentáveis (quando política validada)
   const uniqueAccountIds = [...new Set(params.lines.map((l) => l.accountId))];
   const accountRows = await db
     .select({
@@ -154,6 +154,8 @@ async function validateEntryCore(
       code: accounts.code,
       name: accounts.name,
       isActive: accounts.isActive,
+      postingPolicy: accounts.postingPolicy,
+      postingPolicyValidated: accounts.postingPolicyValidated,
     })
     .from(accounts)
     .where(
@@ -175,6 +177,11 @@ async function validateEntryCore(
     if (!acc.isActive) {
       throw new ValidationError(
         `Linha ${i + 1}: a conta ${acc.code} (${acc.name}) está inactiva e não pode receber lançamentos.`
+      );
+    }
+    if (acc.postingPolicyValidated && acc.postingPolicy === "AGGREGATION") {
+      throw new ValidationError(
+        `Linha ${i + 1}: a conta ${acc.code} (${acc.name}) é uma conta de agregação validada e não permite lançamentos directos. Seleccione uma subconta lançável.`
       );
     }
   }

@@ -3,20 +3,29 @@ import type { AppDb } from "@/db";
 import {
   accountingPeriods,
   accounts,
+  chartVersions,
   companies,
   entryTemplates,
   journals,
 } from "@/db/schema";
-import { STARTER_ACCOUNTS, STARTER_JOURNALS } from "@/db/starter-data";
+import { STARTER_JOURNALS } from "@/db/starter-data";
 import {
   assertCompanyAccess,
   assertRole,
   getAccessibleCompanyIds,
   type AuthContext,
 } from "@/lib/auth";
-import { ConflictError, NotFoundError } from "@/lib/errors";
-import type { AccountType, CompanyStatus, NormalBalance } from "@/lib/validation";
+import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { comparePgcCodes, inferAccountHierarchy } from "@/lib/pgc-catalog";
+import type {
+  AccountType,
+  CompanyStatus,
+  NormalBalance,
+  PostingPolicy,
+  SectorRegime,
+} from "@/lib/validation";
 import { recordAudit } from "./audit";
+import { seedCompanyChartFromVersion } from "./pgc-service";
 
 export async function listCompanies(
   db: AppDb,
@@ -54,11 +63,15 @@ export async function createCompany(
     name: string;
     nif: string;
     defaultCurrency?: string;
+    sectorRegime?: SectorRegime;
     notes?: string;
     seedStarterChart?: boolean;
+    chartVersionCode?: string;
   }
 ) {
   assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "criar empresas-clientes");
+
+  const sectorRegime: SectorRegime = input.sectorRegime ?? "COMMERCIAL_PGC";
 
   const [company] = await db
     .insert(companies)
@@ -68,6 +81,7 @@ export async function createCompany(
       nif: input.nif.trim(),
       defaultCurrency: (input.defaultCurrency ?? "AOA").toUpperCase(),
       status: "ACTIVE",
+      sectorRegime,
       notes: input.notes?.trim() ?? "",
       createdBy: ctx.user.id,
     })
@@ -84,21 +98,16 @@ export async function createCompany(
     });
   }
 
-  // Plano de contas base configurável (claramente marcado PENDING_VALIDATION)
-  if (input.seedStarterChart !== false) {
-    for (const acc of STARTER_ACCOUNTS) {
-      await db.insert(accounts).values({
-        workspaceId: ctx.workspace.id,
-        companyId: company.id,
-        code: acc.code,
-        name: acc.name,
-        type: acc.type,
-        normalBalance: acc.normalBalance,
-        isActive: true,
-        validationStatus: "PENDING_VALIDATION",
-        notes: acc.notes,
-      });
-    }
+  // Carregar PGC Angolano oficial versionado (Decreto n.º 82/01 + IVA) apenas para entidades comerciais/empresariais.
+  // Sectores regulados (banca, seguros, órgãos do Estado) escolhem OTHER_CUSTOM e importam o seu plano específico.
+  let seededChart: { chartVersionId: string; versionCode: string; insertedCount: number } | null =
+    null;
+  if (input.seedStarterChart !== false && sectorRegime === "COMMERCIAL_PGC") {
+    seededChart = await seedCompanyChartFromVersion(db, {
+      workspaceId: ctx.workspace.id,
+      companyId: company.id,
+      versionCode: input.chartVersionCode,
+    });
   }
 
   // Criar período actual aberto por conveniência
@@ -138,16 +147,21 @@ export async function createCompany(
     action: "COMPANY_CREATED",
     entityType: "company",
     entityId: company.id,
-    summary: `Empresa "${company.name}" (NIF ${company.nif}) criada.`,
+    summary: `Empresa "${company.name}" (NIF ${company.nif}) criada${seededChart ? ` com plano ${seededChart.versionCode} (${seededChart.insertedCount} contas)` : ""}.`,
     after: {
       name: company.name,
       nif: company.nif,
       defaultCurrency: company.defaultCurrency,
+      sectorRegime: company.sectorRegime,
+      chartVersionCode: seededChart?.versionCode ?? null,
       status: company.status,
     },
   });
 
-  return company;
+  return {
+    ...company,
+    chartVersionId: seededChart?.chartVersionId ?? company.chartVersionId,
+  };
 }
 
 export async function updateCompany(
@@ -386,11 +400,43 @@ export async function reopenPeriod(
 
 export async function listAccounts(db: AppDb, ctx: AuthContext, companyId: string) {
   await assertCompanyAccess(db, ctx, companyId);
-  return db
+  const rows = await db
     .select()
     .from(accounts)
     .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, companyId)))
     .orderBy(asc(accounts.code));
+  return rows.sort((a, b) => comparePgcCodes(a.code, b.code));
+}
+
+export async function getCompanyChartMeta(db: AppDb, ctx: AuthContext, companyId: string) {
+  await assertCompanyAccess(db, ctx, companyId);
+  const [comp] = await db
+    .select({
+      id: companies.id,
+      sectorRegime: companies.sectorRegime,
+      chartVersionId: companies.chartVersionId,
+    })
+    .from(companies)
+    .where(and(eq(companies.id, companyId), eq(companies.workspaceId, ctx.workspace.id)))
+    .limit(1);
+
+  if (!comp?.chartVersionId) {
+    return {
+      sectorRegime: comp?.sectorRegime ?? "COMMERCIAL_PGC",
+      chartVersion: null,
+    };
+  }
+
+  const [cv] = await db
+    .select()
+    .from(chartVersions)
+    .where(eq(chartVersions.id, comp.chartVersionId))
+    .limit(1);
+
+  return {
+    sectorRegime: comp.sectorRegime,
+    chartVersion: cv ?? null,
+  };
 }
 
 export async function createAccount(
@@ -403,22 +449,54 @@ export async function createAccount(
     type: AccountType;
     normalBalance: NormalBalance;
     parentCode?: string | null;
+    postingPolicy?: PostingPolicy;
+    postingPolicyValidated?: boolean;
     notes?: string;
   }
 ) {
   assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "configurar o plano de contas");
   await assertCompanyAccess(db, ctx, input.companyId);
 
+  const cleanCode = input.code.trim();
+  const inferred = inferAccountHierarchy(cleanCode);
+  const resolvedParent = input.parentCode?.trim() || inferred.parentCode || null;
+
+  if (resolvedParent) {
+    const [parentRow] = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(
+        and(
+          eq(accounts.workspaceId, ctx.workspace.id),
+          eq(accounts.companyId, input.companyId),
+          eq(accounts.code, resolvedParent)
+        )
+      )
+      .limit(1);
+    if (!parentRow && input.parentCode?.trim()) {
+      throw new ValidationError(
+        `A conta-pai indicada ("${resolvedParent}") não existe nesta empresa.`
+      );
+    }
+  }
+
   const [acc] = await db
     .insert(accounts)
     .values({
       workspaceId: ctx.workspace.id,
       companyId: input.companyId,
-      code: input.code.trim(),
+      chartVersionId: null,
+      code: cleanCode,
       name: input.name.trim(),
+      classCode: inferred.classCode,
+      level: inferred.level,
       type: input.type,
       normalBalance: input.normalBalance,
-      parentCode: input.parentCode?.trim() || null,
+      parentCode: resolvedParent,
+      isOfficial: false,
+      postingPolicy: input.postingPolicy ?? "UNVALIDATED",
+      postingPolicyValidated: input.postingPolicyValidated ?? false,
+      sourceReference: "Extensão interna do escritório",
       isActive: true,
       validationStatus: "PENDING_VALIDATION",
       notes: input.notes?.trim() ?? "",
@@ -433,7 +511,7 @@ export async function createAccount(
     action: "ACCOUNT_CREATED",
     entityType: "account",
     entityId: acc.id,
-    summary: `Conta ${acc.code} — ${acc.name} adicionada ao plano de contas.`,
+    summary: `Subconta/extensão ${acc.code} — ${acc.name} adicionada ao plano de contas.`,
     after: acc,
   });
 
@@ -450,6 +528,8 @@ export async function updateAccount(
     normalBalance?: NormalBalance;
     isActive?: boolean;
     validationStatus?: "PENDING_VALIDATION" | "VALIDATED";
+    postingPolicy?: PostingPolicy;
+    postingPolicyValidated?: boolean;
     notes?: string;
   }
 ) {
@@ -464,6 +544,12 @@ export async function updateAccount(
   if (!existing) throw new NotFoundError("Conta não encontrada.");
   await assertCompanyAccess(db, ctx, existing.companyId);
 
+  if (existing.isOfficial && input.name !== undefined && input.name.trim() !== existing.name) {
+    throw new ConflictError(
+      `A conta ${existing.code} pertence ao catálogo oficial do PGC. Para personalizações internas, crie uma subconta auxiliar (ex.: ${existing.code}.1) sem alterar a designação oficial.`
+    );
+  }
+
   const [updated] = await db
     .update(accounts)
     .set({
@@ -473,6 +559,10 @@ export async function updateAccount(
       ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
       ...(input.validationStatus !== undefined
         ? { validationStatus: input.validationStatus }
+        : {}),
+      ...(input.postingPolicy !== undefined ? { postingPolicy: input.postingPolicy } : {}),
+      ...(input.postingPolicyValidated !== undefined
+        ? { postingPolicyValidated: input.postingPolicyValidated }
         : {}),
       ...(input.notes !== undefined ? { notes: input.notes.trim() } : {}),
     })

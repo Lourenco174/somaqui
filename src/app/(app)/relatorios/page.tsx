@@ -324,16 +324,34 @@ function RelatoriosInner() {
             </div>
           ) : (
             <>
-              <div className="px-5 py-3 border-b border-[#ECE8DF] flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-[#5A6578]">
-                  Clique numa conta para abrir o <strong>Razão detalhado</strong> até ao lançamento
-                  de origem.
-                </span>
-                {trialData.totals?.isReconciled ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-semibold text-emerald-900">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-[#0E8A73]" />
-                    Balancete reconciliado (Débitos = Créditos)
+              <div className="px-5 py-3 border-b border-[#ECE8DF] space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[#5A6578]">
+                    Clique numa conta para abrir o <strong>Razão detalhado</strong> até ao lançamento
+                    de origem.
                   </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {trialData.chartVersion ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F2] border border-[#E5E1D7] px-2.5 py-0.5 font-mono text-[11px] text-[#17243A]">
+                        PGC: {trialData.chartVersion.code} ({trialData.chartVersion.validationStatus === "VALIDATED" ? "Validado" : "Por validar"})
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-medium text-amber-900">
+                        Plano sem versão PGC oficial associada
+                      </span>
+                    )}
+                    {trialData.totals?.isReconciled ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-semibold text-emerald-900">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-[#0E8A73]" />
+                        Equilíbrio aritmético (Débitos = Créditos)
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+                {trialData.validationSummary?.complianceDisclaimer ? (
+                  <p className="text-[11px] text-amber-900 bg-amber-50/80 border border-amber-200/80 rounded-lg px-3 py-1.5">
+                    {trialData.validationSummary.complianceDisclaimer}
+                  </p>
                 ) : null}
               </div>
               <div className="overflow-x-auto">

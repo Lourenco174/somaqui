@@ -14,12 +14,17 @@
     "test:e2e": "node scripts/run-e2e.mjs",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
-    "db:reset-demo": "tsx scripts/reset-demo.ts"
+    "db:reset-demo": "tsx scripts/reset-demo.ts",
+    "db:clean-demo": "tsx scripts/clean-demo-production.ts",
+    "db:backup-verify": "tsx scripts/verify-backup-restore.ts",
+    "owner:invite": "tsx scripts/create-owner-bootstrap.ts",
+    "pgc:extract": "tsx scripts/extract-pgc-angola.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",
     "@vercel/functions": "^3.10.0",
     "drizzle-orm": "^0.44.7",
+    "exceljs": "^4.4.0",
     "lucide-react": "^0.511.0",
     "next": "^16.1.6",
     "pg": "^8.16.0",

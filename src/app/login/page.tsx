@@ -1,8 +1,10 @@
 import React from "react";
 import { redirect } from "next/navigation";
-import { ensureDbReady, getStorageMode, type StorageMode } from "@/db";
+import { ensureDbReady, getDb, getStorageMode, type StorageMode } from "@/db";
 import { getSessionResolution } from "@/lib/auth";
+import { isPublicSignupEnabled } from "@/lib/env";
 import { ConfigurationError } from "@/lib/errors";
+import { getProductionSetupStatus } from "@/services/bootstrap-service";
 import { LoginClient } from "./login-client";
 
 export const dynamic = "force-dynamic";
@@ -18,27 +20,38 @@ function sanitizeNextPath(raw: string | undefined): string {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ reason?: string; next?: string }>;
+  searchParams: Promise<{ reason?: string; next?: string; invite?: string }>;
 }) {
   const params = await searchParams;
   const nextPath = sanitizeNextPath(params.next);
+  const inviteToken = params.invite?.trim() || null;
   let reason = params.reason === "expired" ? "expired" : null;
   let storage: StorageMode | null = null;
   let configError: string | null = null;
   let hasStaleCookie = false;
+  let ownerBootstrapRequired = false;
+  let bootstrapTokenConfigured = false;
 
   try {
     await ensureDbReady();
-    const [resolution, mode] = await Promise.all([getSessionResolution(), getStorageMode()]);
+    const [db, resolution, mode] = await Promise.all([
+      getDb(),
+      getSessionResolution(),
+      getStorageMode(),
+    ]);
     storage = mode;
 
-    if (resolution.status === "authenticated") {
+    if (resolution.status === "authenticated" && !inviteToken) {
       redirect(nextPath);
     }
     if (resolution.status === "expired" || resolution.status === "invalid") {
       reason = "expired";
       hasStaleCookie = true;
     }
+
+    const setup = await getProductionSetupStatus(db);
+    ownerBootstrapRequired = setup.ownerBootstrapRequired;
+    bootstrapTokenConfigured = setup.bootstrapTokenConfigured;
   } catch (err) {
     if (err instanceof ConfigurationError) {
       configError = err.message;
@@ -55,6 +68,10 @@ export default async function LoginPage({
       nextPath={nextPath}
       configError={configError}
       hasStaleCookie={hasStaleCookie}
+      ownerBootstrapRequired={ownerBootstrapRequired}
+      bootstrapTokenConfigured={bootstrapTokenConfigured}
+      publicSignupEnabled={isPublicSignupEnabled()}
+      inviteToken={inviteToken}
     />
   );
 }

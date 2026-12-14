@@ -4,14 +4,18 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
-  AlertTriangle,
   Archive,
   ArrowLeft,
-  CheckCircle2,
   Lock,
   Plus,
   Unlock,
 } from "lucide-react";
+import {
+  CompanyChartTab,
+  type ChartAccountItem,
+  type ChartMetaPayload,
+  type ImportBatchItem,
+} from "@/components/company-chart-tab";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
 import { apiFetchJson, ClientApiError } from "@/lib/client-api";
@@ -24,9 +28,12 @@ interface CompanyDetailPayload {
     name: string;
     nif: string;
     defaultCurrency: string;
+    sectorRegime?: string;
     status: string;
     notes: string;
   };
+  chartMeta?: ChartMetaPayload | null;
+  importBatches?: ImportBatchItem[];
   periods: {
     id: string;
     name: string;
@@ -36,16 +43,7 @@ interface CompanyDetailPayload {
     closedAt: string | null;
     reopenReason: string | null;
   }[];
-  accounts: {
-    id: string;
-    code: string;
-    name: string;
-    type: string;
-    normalBalance: string;
-    isActive: boolean;
-    validationStatus: string;
-    notes: string;
-  }[];
+  accounts: ChartAccountItem[];
   journals: { id: string; code: string; name: string; isActive: boolean }[];
   templates: { id: string; name: string; description: string; journalId: string }[];
   documents: {
@@ -85,14 +83,6 @@ interface CompanyDetailPayload {
 
 type TabId = "resumo" | "periodos" | "contas" | "diarios" | "movimentos";
 
-const ACCOUNT_TYPE_LABELS: Record<string, string> = {
-  ASSET: "Activo",
-  LIABILITY: "Passivo",
-  EQUITY: "Capital Próprio",
-  REVENUE: "Proveito / Receita",
-  EXPENSE: "Custo / Despesa",
-};
-
 export default function CompanyDetailPage() {
   const params = useParams<{ id: string }>();
   const companyId = params.id;
@@ -114,11 +104,6 @@ export default function CompanyDetailPage() {
   const [pEnd, setPEnd] = useState("2026-12-31");
   const [reopenTarget, setReopenTarget] = useState<string | null>(null);
   const [reopenReason, setReopenReason] = useState("");
-
-  const [accCode, setAccCode] = useState("");
-  const [accName, setAccName] = useState("");
-  const [accType, setAccType] = useState("EXPENSE");
-  const [accNormal, setAccNormal] = useState("DEBIT");
 
   const [jCode, setJCode] = useState("");
   const [jName, setJName] = useState("");
@@ -561,161 +546,16 @@ export default function CompanyDetailPage() {
 
       {/* TAB 3: PLANO DE CONTAS */}
       {tab === "contas" ? (
-        <div className="space-y-4">
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
-            <span>
-              <strong>Por validar por contabilista em Angola:</strong> este plano de contas é
-              totalmente configurável por empresa e não assume códigos oficiais do PGCA nem taxas ou
-              regras fiscais da AGT sem revisão profissional.
-            </span>
-          </div>
-
-          {canManage ? (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const ok = await runAction(
-                  () =>
-                    fetch("/api/accounts", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        companyId,
-                        code: accCode,
-                        name: accName,
-                        type: accType,
-                        normalBalance: accNormal,
-                      }),
-                    }),
-                  "Conta adicionada ao plano de contas."
-                );
-                if (ok) {
-                  setAccCode("");
-                  setAccName("");
-                }
-              }}
-              className="rounded-xl border border-[#E5E1D7] bg-white p-4 grid grid-cols-1 md:grid-cols-5 gap-3 items-end"
-            >
-              <div>
-                <label className="block text-xs font-semibold mb-1">Código</label>
-                <input
-                  required
-                  value={accCode}
-                  onChange={(e) => setAccCode(e.target.value)}
-                  placeholder="Ex.: 5120"
-                  className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-xs font-semibold mb-1">Designação da conta</label>
-                <input
-                  required
-                  value={accName}
-                  onChange={(e) => setAccName(e.target.value)}
-                  placeholder="Ex.: Combustíveis e lubrificantes"
-                  className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">Natureza</label>
-                <select
-                  value={accType}
-                  onChange={(e) => {
-                    const t = e.target.value;
-                    setAccType(t);
-                    setAccNormal(t === "ASSET" || t === "EXPENSE" ? "DEBIT" : "CREDIT");
-                  }}
-                  className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
-                >
-                  {Object.entries(ACCOUNT_TYPE_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <button
-                type="submit"
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#17243A] px-4 py-2 text-sm font-medium text-white cursor-pointer"
-              >
-                <Plus className="h-4 w-4 text-[#16B89A]" /> Adicionar
-              </button>
-            </form>
-          ) : null}
-
-          <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-[#FAF8F2] text-xs uppercase text-[#5A6578] border-b border-[#ECE8DF]">
-                <tr>
-                  <th className="px-5 py-3">Código</th>
-                  <th className="px-4 py-3">Conta</th>
-                  <th className="px-4 py-3">Natureza</th>
-                  <th className="px-4 py-3">Validação</th>
-                  <th className="px-4 py-3">Estado</th>
-                  {canManage ? <th className="px-5 py-3 text-right">Acções</th> : null}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECE8DF]">
-                {data.accounts.map((a) => (
-                  <tr key={a.id} className={!a.isActive ? "opacity-60" : ""}>
-                    <td className="px-5 py-2.5 font-mono font-semibold text-xs">{a.code}</td>
-                    <td className="px-4 py-2.5 font-medium">{a.name}</td>
-                    <td className="px-4 py-2.5 text-xs text-[#4A576B]">
-                      {ACCOUNT_TYPE_LABELS[a.type] ?? a.type}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <StatusBadge status={a.validationStatus} />
-                    </td>
-                    <td className="px-4 py-2.5 text-xs">
-                      {a.isActive ? "Activa" : "Inactiva"}
-                    </td>
-                    {canManage ? (
-                      <td className="px-5 py-2.5 text-right space-x-2 whitespace-nowrap">
-                        {a.validationStatus === "PENDING_VALIDATION" ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              runAction(
-                                () =>
-                                  fetch(`/api/accounts/${a.id}`, {
-                                    method: "PATCH",
-                                    headers: { "Content-Type": "application/json" },
-                                    body: JSON.stringify({ validationStatus: "VALIDATED" }),
-                                  }),
-                                `Conta ${a.code} marcada como validada.`
-                              )
-                            }
-                            className="inline-flex items-center gap-1 text-xs font-medium text-[#0E8A73] hover:underline cursor-pointer"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" /> Validar
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runAction(
-                              () =>
-                                fetch(`/api/accounts/${a.id}`, {
-                                  method: "PATCH",
-                                  headers: { "Content-Type": "application/json" },
-                                  body: JSON.stringify({ isActive: !a.isActive }),
-                                }),
-                              a.isActive ? "Conta desactivada." : "Conta reactivada."
-                            )
-                          }
-                          className="text-xs text-[#5A6578] hover:text-[#17243A] cursor-pointer"
-                        >
-                          {a.isActive ? "Desactivar" : "Activar"}
-                        </button>
-                      </td>
-                    ) : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <CompanyChartTab
+          companyId={companyId}
+          accounts={data.accounts}
+          chartMeta={data.chartMeta}
+          importBatches={data.importBatches}
+          canManage={canManage}
+          runAction={runAction}
+          onRefresh={load}
+          setMsg={setMsg}
+        />
       ) : null}
 
       {/* TAB 4: DIÁRIOS */}

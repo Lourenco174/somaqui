@@ -1,9 +1,21 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Building2, Plus, Shield, Users } from "lucide-react";
+import { Building2, Copy, KeyRound, Mail, Plus, Shield, Users } from "lucide-react";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { apiFetchJson } from "@/lib/client-api";
+import { formatDateTimeAO } from "@/lib/format";
+
+interface InvitationItem {
+  id: string;
+  email: string | null;
+  name: string | null;
+  role: string;
+  allCompanies: boolean;
+  expiresAt: string;
+  usedAt: string | null;
+  createdAt: string;
+}
 
 interface MemberItem {
   memberId: string;
@@ -29,13 +41,26 @@ const ROLE_LABELS = {
 
 export default function EquipaPage() {
   const [members, setMembers] = useState<MemberItem[]>([]);
+  const [invitations, setInvitations] = useState<InvitationItem[]>([]);
   const [companies, setCompanies] = useState<CompanyOpt[]>([]);
   const [myRole, setMyRole] = useState<string>("TECHNICIAN");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  // Novo utilizador
+  // Convite seguro de utilização única
+  const [invName, setInvName] = useState("");
+  const [invEmail, setInvEmail] = useState("");
+  const [invRole, setInvRole] = useState<"ADMIN" | "ACCOUNTANT" | "TECHNICIAN">("TECHNICIAN");
+  const [invAllCompanies, setInvAllCompanies] = useState(true);
+  const [invCompanyIds, setInvCompanyIds] = useState<string[]>([]);
+  const [latestInviteUrl, setLatestInviteUrl] = useState<string | null>(null);
+
+  // Alterar palavra-passe própria
+  const [curPass, setCurPass] = useState("");
+  const [newPass, setNewPass] = useState("");
+
+  // Novo utilizador (legado directo)
   const [uName, setUName] = useState("");
   const [uEmail, setUEmail] = useState("");
   const [uPass, setUPass] = useState("");
@@ -50,12 +75,16 @@ export default function EquipaPage() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [mJson, cJson, meJson] = await Promise.all([
+      const [mJson, cJson, meJson, iJson] = await Promise.all([
         apiFetchJson<{ members?: MemberItem[] }>("/api/workspace/members"),
         apiFetchJson<{ companies?: CompanyOpt[] }>("/api/companies?status=ALL"),
         apiFetchJson<{ role?: string }>("/api/auth/me"),
+        apiFetchJson<{ invitations?: InvitationItem[] }>("/api/workspace/invitations").catch(() => ({
+          invitations: [],
+        })),
       ]);
       setMembers(mJson.members ?? []);
+      setInvitations(iJson.invitations ?? []);
       setCompanies(cJson.companies ?? []);
       if (meJson.role) setMyRole(meJson.role);
     } catch (err) {
@@ -68,6 +97,58 @@ export default function EquipaPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  async function handleCreateInvite(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    setLatestInviteUrl(null);
+    const res = await fetch("/api/workspace/invitations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: invName,
+        email: invEmail,
+        role: invRole,
+        allCompanies: invRole === "ADMIN" ? true : invAllCompanies,
+        companyIds: invAllCompanies ? undefined : invCompanyIds,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setMsg({ type: "err", text: data.error ?? "Erro ao criar convite único." });
+      return;
+    }
+    setInvName("");
+    setInvEmail("");
+    setInvCompanyIds([]);
+    setLatestInviteUrl(data.invitation?.inviteUrl ?? null);
+    setMsg({
+      type: "ok",
+      text: "Convite de utilização única criado. Partilhe o link apenas com o colaborador autorizado.",
+    });
+    await load();
+  }
+
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    const res = await fetch("/api/auth/change-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currentPassword: curPass, newPassword: newPass }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setMsg({ type: "err", text: data.error ?? "Não foi possível actualizar a palavra-passe." });
+      return;
+    }
+    setCurPass("");
+    setNewPass("");
+    setMsg({
+      type: "ok",
+      text: "Palavra-passe actualizada com sucesso. Todas as outras sessões activas foram revogadas.",
+    });
+  }
 
   async function handleAddUser(e: React.FormEvent) {
     e.preventDefault();
@@ -166,6 +247,180 @@ export default function EquipaPage() {
           {msg.text}
         </div>
       ) : null}
+
+      {/* Convites de utilização única (recomendado) + Palavra-passe */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <form
+          onSubmit={handleCreateInvite}
+          className="lg:col-span-7 rounded-xl border border-[#16B89A]/50 bg-white p-5 space-y-4"
+        >
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <Mail className="h-4 w-4 text-[#16B89A]" /> Convidar utilizador (link de utilização
+            única)
+          </h2>
+          <p className="text-xs text-[#5A6578]">
+            Forma recomendada em produção: o colaborador define a sua própria palavra-passe forte
+            (12+ caracteres) sem partilha de credenciais em texto simples.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Nome completo</label>
+              <input
+                required
+                value={invName}
+                onChange={(e) => setInvName(e.target.value)}
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">E-mail</label>
+              <input
+                type="email"
+                required
+                value={invEmail}
+                onChange={(e) => setInvEmail(e.target.value)}
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Perfil</label>
+              <select
+                value={invRole}
+                onChange={(e) => setInvRole(e.target.value as any)}
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              >
+                <option value="ADMIN">Administrador</option>
+                <option value="ACCOUNTANT">Contabilista / Supervisor</option>
+                <option value="TECHNICIAN">Técnico contabilístico</option>
+              </select>
+            </div>
+          </div>
+
+          {invRole !== "ADMIN" ? (
+            <div className="space-y-2 border-t border-[#ECE8DF] pt-3">
+              <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={invAllCompanies}
+                  onChange={(e) => setInvAllCompanies(e.target.checked)}
+                  className="accent-[#16B89A]"
+                />
+                <span>Acesso a todas as empresas-clientes deste escritório</span>
+              </label>
+              {!invAllCompanies ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pl-4">
+                  {companies.map((c) => (
+                    <label key={c.id} className="inline-flex items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={invCompanyIds.includes(c.id)}
+                        onChange={(e) =>
+                          setInvCompanyIds((prev) =>
+                            e.target.checked ? [...prev, c.id] : prev.filter((x) => x !== c.id)
+                          )
+                        }
+                        className="accent-[#16B89A]"
+                      />
+                      <span>{c.name}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0E8A73] hover:bg-[#0B715E] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
+          >
+            <Mail className="h-4 w-4" /> Gerar link de convite único
+          </button>
+
+          {latestInviteUrl ? (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 space-y-2 text-xs">
+              <div className="font-semibold text-emerald-950">
+                Link único gerado (visível apenas agora — não guardado em texto simples):
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  readOnly
+                  value={latestInviteUrl}
+                  className="flex-1 rounded border border-emerald-300 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard?.writeText(latestInviteUrl)}
+                  className="inline-flex items-center gap-1 rounded bg-[#17243A] px-3 py-1.5 text-white font-semibold cursor-pointer"
+                >
+                  <Copy className="h-3.5 w-3.5" /> Copiar
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {invitations.length > 0 ? (
+            <div className="border-t border-[#ECE8DF] pt-3 space-y-1.5">
+              <div className="text-xs font-semibold text-[#17243A]">Convites recentes</div>
+              <ul className="divide-y divide-[#ECE8DF] text-xs">
+                {invitations.slice(0, 5).map((inv) => (
+                  <li key={inv.id} className="py-1.5 flex items-center justify-between gap-2">
+                    <span>
+                      <strong>{inv.name}</strong> ({inv.email}) · {inv.role}
+                    </span>
+                    <span className="text-[11px] text-[#5A6578]">
+                      {inv.usedAt
+                        ? `Aceite em ${formatDateTimeAO(inv.usedAt)}`
+                        : `Expira ${formatDateTimeAO(inv.expiresAt)}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </form>
+
+        {/* Alterar palavra-passe própria */}
+        <form
+          onSubmit={handleChangePassword}
+          className="lg:col-span-5 rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3 self-start"
+        >
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-[#16B89A]" /> Alterar a minha palavra-passe
+          </h2>
+          <p className="text-xs text-[#5A6578]">
+            Exige pelo menos 12 caracteres com maiúscula, minúscula, dígito e símbolo. Revoga
+            automaticamente outras sessões activas.
+          </p>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Palavra-passe actual</label>
+            <input
+              type="password"
+              required
+              value={curPass}
+              onChange={(e) => setCurPass(e.target.value)}
+              className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Nova palavra-passe forte</label>
+            <input
+              type="password"
+              required
+              minLength={12}
+              value={newPass}
+              onChange={(e) => setNewPass(e.target.value)}
+              placeholder="Mín. 12 caracteres (Aa1!)"
+              className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+            />
+          </div>
+          <button
+            type="submit"
+            className="rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+          >
+            Actualizar palavra-passe
+          </button>
+        </form>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Adicionar membro */}

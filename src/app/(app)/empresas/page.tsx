@@ -31,6 +31,9 @@ function EmpresasInner() {
 
   const [name, setName] = useState("");
   const [nif, setNif] = useState("");
+  const [sectorRegime, setSectorRegime] = useState<"COMMERCIAL_PGC" | "OTHER_CUSTOM">(
+    "COMMERCIAL_PGC"
+  );
   const [notes, setNotes] = useState("");
   const [seedStarterChart, setSeedStarterChart] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
@@ -72,8 +75,9 @@ function EmpresasInner() {
           name,
           nif,
           defaultCurrency: "AOA",
+          sectorRegime,
           notes,
-          seedStarterChart,
+          seedStarterChart: sectorRegime === "COMMERCIAL_PGC" ? seedStarterChart : false,
         }),
       });
       const data = await res.json();
@@ -152,6 +156,33 @@ function EmpresasInner() {
             </div>
           </div>
           <div>
+            <label htmlFor="c-regime" className="block text-xs font-semibold text-[#17243A] mb-1">
+              Âmbito do plano de contas (Decreto n.º 82/01)
+            </label>
+            <select
+              id="c-regime"
+              value={sectorRegime}
+              onChange={(e) => {
+                const next = e.target.value as "COMMERCIAL_PGC" | "OTHER_CUSTOM";
+                setSectorRegime(next);
+                if (next === "OTHER_CUSTOM") setSeedStarterChart(false);
+                else setSeedStarterChart(true);
+              }}
+              className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm"
+            >
+              <option value="COMMERCIAL_PGC">
+                Sociedade Comercial / Empresa Pública — PGC Angolano (Decreto n.º 82/01 + IVA)
+              </option>
+              <option value="OTHER_CUSTOM">
+                Sector regulado ou plano próprio (Banca, Seguros, Estado — não carregar PGC comercial)
+              </option>
+            </select>
+            <p className="text-[11px] text-[#5A6578] mt-1">
+              O PGC empresarial (Decreto n.º 82/01, Art. 3.º) exclui instituições financeiras,
+              seguradoras e o Plano de Contas do Estado (Decreto Executivo n.º 179/23).
+            </p>
+          </div>
+          <div>
             <label htmlFor="c-notes" className="block text-xs font-semibold text-[#17243A] mb-1">
               Observações internas do escritório
             </label>
@@ -164,18 +195,26 @@ function EmpresasInner() {
               className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
             />
           </div>
-          <label className="inline-flex items-start gap-2 text-xs text-[#4A576B] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={seedStarterChart}
-              onChange={(e) => setSeedStarterChart(e.target.checked)}
-              className="mt-0.5 accent-[#16B89A]"
-            />
-            <span>
-              Criar plano de contas base configurável (marcado como <em>Por validar</em> até revisão
-              de contabilista em Angola) e diários iniciais em AOA.
-            </span>
-          </label>
+          {sectorRegime === "COMMERCIAL_PGC" ? (
+            <label className="inline-flex items-start gap-2 text-xs text-[#4A576B] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={seedStarterChart}
+                onChange={(e) => setSeedStarterChart(e.target.checked)}
+                className="mt-0.5 accent-[#16B89A]"
+              />
+              <span>
+                Carregar o catálogo completo do <strong>PGC Angolano (Classes 1 a 8 · Decreto n.º 82/01 + IVA Dec. Pres. n.º 180/19)</strong>{" "}
+                marcado como <em>Por validar</em> até revisão por contabilista inscrito em Angola,
+                mais diários iniciais em AOA.
+              </span>
+            </label>
+          ) : (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+              A empresa será criada sem o PGC comercial. Após a criação, importe o plano sectorial
+              próprio (CSV/XLSX) no separador <strong>Plano de Contas</strong>.
+            </div>
+          )}
           {formError ? (
             <div role="alert" className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-sm text-rose-900">
               {formError}

@@ -15,11 +15,19 @@ export const ACCOUNT_TYPE_VALUES = [
   "EQUITY",
   "REVENUE",
   "EXPENSE",
+  "RESULT",
+  "MIXED",
 ] as const;
 export type AccountType = (typeof ACCOUNT_TYPE_VALUES)[number];
 
-export const NORMAL_BALANCE_VALUES = ["DEBIT", "CREDIT"] as const;
+export const NORMAL_BALANCE_VALUES = ["DEBIT", "CREDIT", "MIXED"] as const;
 export type NormalBalance = (typeof NORMAL_BALANCE_VALUES)[number];
+
+export const POSTING_POLICY_VALUES = ["UNVALIDATED", "AGGREGATION", "POSTABLE"] as const;
+export type PostingPolicy = (typeof POSTING_POLICY_VALUES)[number];
+
+export const SECTOR_REGIME_VALUES = ["COMMERCIAL_PGC", "OTHER_CUSTOM"] as const;
+export type SectorRegime = (typeof SECTOR_REGIME_VALUES)[number];
 
 export const DOCUMENT_STATUS_VALUES = [
   "TO_PROCESS",
@@ -68,6 +76,43 @@ export const updateMemberSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
+export const strongPasswordSchema = z
+  .string()
+  .min(12, "A palavra-passe deve ter pelo menos 12 caracteres.")
+  .max(128, "A palavra-passe excede o limite máximo de 128 caracteres.")
+  .refine((v) => /[a-z]/.test(v), "Inclua pelo menos uma letra minúscula.")
+  .refine((v) => /[A-Z]/.test(v), "Inclua pelo menos uma letra maiúscula.")
+  .refine((v) => /\d/.test(v), "Inclua pelo menos um dígito numérico.")
+  .refine((v) => /[^A-Za-z0-9]/.test(v), "Inclua pelo menos um símbolo especial (ex.: !@#$%).");
+
+export const ownerBootstrapSchema = z.object({
+  bootstrapToken: z.string().trim().min(16, "Token de inicialização inválido."),
+  workspaceName: z.string().trim().min(2, "Indique o nome do escritório.").max(120),
+  adminName: z.string().trim().min(2, "Indique o nome completo do proprietário.").max(120),
+  email: z.string().trim().email("Indique um e-mail profissional válido."),
+  password: strongPasswordSchema,
+});
+
+export const acceptInviteSchema = z.object({
+  token: z.string().trim().min(16, "Convite inválido ou em falta."),
+  name: z.string().trim().min(2, "Indique o seu nome completo.").max(120).optional(),
+  password: strongPasswordSchema,
+});
+
+export const createInviteSchema = z.object({
+  email: z.string().trim().email("Indique um e-mail válido."),
+  name: z.string().trim().min(2, "Indique o nome do colaborador.").max(120),
+  role: z.enum(ROLE_VALUES),
+  allCompanies: z.boolean().default(true),
+  companyIds: z.array(z.string().uuid()).optional(),
+  expiresInHours: z.number().int().min(1).max(168).optional().default(72),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(6, "Indique a palavra-passe actual."),
+  newPassword: strongPasswordSchema,
+});
+
 export const companySchema = z.object({
   name: z.string().trim().min(2, "Indique a denominação da empresa.").max(160),
   nif: z
@@ -76,8 +121,10 @@ export const companySchema = z.object({
     .min(5, "Indique o NIF (texto livre, sem validação online).")
     .max(40),
   defaultCurrency: z.string().trim().min(3).max(6).default("AOA"),
+  sectorRegime: z.enum(SECTOR_REGIME_VALUES).optional().default("COMMERCIAL_PGC"),
   notes: z.string().trim().max(2000).optional().default(""),
   seedStarterChart: z.boolean().optional().default(true),
+  chartVersionCode: z.string().trim().max(64).optional(),
 });
 
 export const updateCompanySchema = z.object({
@@ -120,6 +167,8 @@ export const accountSchema = z.object({
   type: z.enum(ACCOUNT_TYPE_VALUES),
   normalBalance: z.enum(NORMAL_BALANCE_VALUES),
   parentCode: z.string().trim().max(24).optional().nullable(),
+  postingPolicy: z.enum(POSTING_POLICY_VALUES).optional().default("UNVALIDATED"),
+  postingPolicyValidated: z.boolean().optional().default(false),
   notes: z.string().trim().max(500).optional().default(""),
 });
 
@@ -129,6 +178,8 @@ export const updateAccountSchema = z.object({
   normalBalance: z.enum(NORMAL_BALANCE_VALUES).optional(),
   isActive: z.boolean().optional(),
   validationStatus: z.enum(["PENDING_VALIDATION", "VALIDATED"]).optional(),
+  postingPolicy: z.enum(POSTING_POLICY_VALUES).optional(),
+  postingPolicyValidated: z.boolean().optional(),
   notes: z.string().trim().max(500).optional(),
 });
 

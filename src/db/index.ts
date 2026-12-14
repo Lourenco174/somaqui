@@ -163,7 +163,7 @@ export async function runMigrationsOnRuntime(rt: DbRuntime): Promise<void> {
 
   const files = fs
     .readdirSync(dir)
-    .filter((f) => f.endsWith(".sql"))
+    .filter((f) => f.endsWith(".sql") && !f.endsWith(".down.sql"))
     .sort();
 
   for (const file of files) {
