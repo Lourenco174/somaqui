@@ -1,8 +1,8 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
 import { and, eq, gt } from "drizzle-orm";
-import type { AppDb } from "@/db";
-import { getDb } from "@/db";
+import type { AppDb, StorageMode } from "@/db";
+import { getDb, getStorageMode } from "@/db";
 import {
   companies,
   companyAccess,
@@ -13,9 +13,38 @@ import {
 } from "@/db/schema";
 import type { Role } from "./validation";
 import { ForbiddenError, NotFoundError, UnauthorizedError } from "./errors";
+import { isDemoModeEnabled, shouldUseSecureCookies } from "./env";
+import {
+  hashSessionToken,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_MS,
+  signSessionToken,
+  verifySignedSessionToken,
+  type SignedSessionPayload,
+} from "./session-token";
 
-export const SESSION_COOKIE_NAME = "somaqui_session";
-const SESSION_TTL_DAYS = 14;
+export { SESSION_COOKIE_NAME, hashSessionToken } from "./session-token";
+
+/**
+ * Marca sessões demo revogadas nesta instância (defesa adicional para pglite-vercel-demo;
+ * em PostgreSQL persistente e PGlite local, a tabela `sessions` é sempre a fonte de verdade).
+ */
+const GLOBAL_REVOKED_KEY = Symbol.for("somaqui.auth.revokedDemoSessionIds");
+type GlobalAuthState = typeof globalThis & {
+  [GLOBAL_REVOKED_KEY]?: Set<string>;
+};
+const globalAuth = globalThis as GlobalAuthState;
+const revokedDemoSessionIds =
+  globalAuth[GLOBAL_REVOKED_KEY] ?? (globalAuth[GLOBAL_REVOKED_KEY] = new Set<string>());
+const MAX_REVOKED_CACHE = 500;
+
+function rememberRevokedDemoSession(sid: string) {
+  if (revokedDemoSessionIds.size >= MAX_REVOKED_CACHE) {
+    const oldest = revokedDemoSessionIds.values().next().value;
+    if (oldest) revokedDemoSessionIds.delete(oldest);
+  }
+  revokedDemoSessionIds.add(sid);
+}
 
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString("hex");
@@ -31,15 +60,6 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   const expected = Buffer.from(keyHex, "hex");
   if (derived.length !== expected.length) return false;
   return crypto.timingSafeEqual(derived, expected);
-}
-
-export function generateSessionToken(): string {
-  return crypto.randomBytes(32).toString("hex");
-}
-
-export function hashSessionToken(token: string): string {
-  const secret = process.env.SESSION_SECRET ?? "";
-  return crypto.createHash("sha256").update(`${secret}:${token}`).digest("hex");
 }
 
 export interface AuthContext {
@@ -68,73 +88,151 @@ export interface AuthContext {
   }[];
 }
 
+export type SessionResolution =
+  | { status: "authenticated"; ctx: AuthContext; payload: SignedSessionPayload }
+  | { status: "anonymous" }
+  | { status: "expired" }
+  | { status: "invalid" };
+
 export async function createSessionRecord(
   db: AppDb,
   userId: string,
-  workspaceId: string
-): Promise<{ rawToken: string; expiresAt: Date }> {
-  const rawToken = generateSessionToken();
+  workspaceId: string,
+  opts?: { email?: string; isDemoWorkspace?: boolean; ttlMs?: number }
+): Promise<{ rawToken: string; expiresAt: Date; sessionId: string }> {
+  let email = opts?.email;
+  let isDemoWorkspace = opts?.isDemoWorkspace;
+
+  if (!email) {
+    const [u] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    email = u?.email ?? "unknown@somaqui.local";
+  }
+
+  if (isDemoWorkspace === undefined) {
+    const [ws] = await db
+      .select({ isDemo: workspaces.isDemo })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId))
+      .limit(1);
+    isDemoWorkspace = Boolean(ws?.isDemo);
+  }
+
+  const sessionId = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + (opts?.ttlMs ?? SESSION_TTL_MS));
+  const payload: SignedSessionPayload = {
+    v: 1,
+    sid: sessionId,
+    uid: userId,
+    email: email.trim().toLowerCase(),
+    wsId: workspaceId,
+    exp: expiresAt.getTime(),
+    demo: Boolean(isDemoWorkspace),
+  };
+
+  const rawToken = signSessionToken(payload);
   const tokenHash = hashSessionToken(rawToken);
-  const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000);
 
   await db.insert(sessions).values({
+    id: sessionId,
     userId,
     tokenHash,
     activeWorkspaceId: workspaceId,
     expiresAt,
   });
 
+  return { rawToken, expiresAt, sessionId };
+}
+
+export async function rotateSessionWorkspace(
+  db: AppDb,
+  ctx: AuthContext,
+  targetWorkspaceId: string,
+  isTargetDemo: boolean
+): Promise<{ rawToken: string; expiresAt: Date }> {
+  const existing = await db
+    .select({ expiresAt: sessions.expiresAt })
+    .from(sessions)
+    .where(eq(sessions.id, ctx.sessionId))
+    .limit(1);
+
+  const expiresAt = existing[0]?.expiresAt ?? new Date(Date.now() + SESSION_TTL_MS);
+  const payload: SignedSessionPayload = {
+    v: 1,
+    sid: ctx.sessionId,
+    uid: ctx.user.id,
+    email: ctx.user.email,
+    wsId: targetWorkspaceId,
+    exp: expiresAt.getTime(),
+    demo: isTargetDemo,
+  };
+
+  const rawToken = signSessionToken(payload);
+  const tokenHash = hashSessionToken(rawToken);
+
+  await db
+    .update(sessions)
+    .set({ activeWorkspaceId: targetWorkspaceId, tokenHash })
+    .where(eq(sessions.id, ctx.sessionId));
+
   return { rawToken, expiresAt };
 }
 
-export async function setSessionCookie(rawToken: string, expiresAt: Date): Promise<void> {
+export async function setSessionCookie(
+  rawToken: string,
+  expiresAt: Date,
+  request?: Request
+): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, rawToken, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: shouldUseSecureCookies(request),
     path: "/",
     expires: expiresAt,
   });
 }
 
-export async function clearSessionCookie(): Promise<void> {
+export async function clearSessionCookie(request?: Request): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: shouldUseSecureCookies(request),
     path: "/",
     maxAge: 0,
+    expires: new Date(0),
   });
 }
 
-export async function resolveAuthContextFromToken(
+export async function revokeSessionToken(
   db: AppDb,
   rawToken: string | undefined | null
+): Promise<void> {
+  if (!rawToken) return;
+  const verified = verifySignedSessionToken(rawToken, { nowMs: 0 });
+  if (verified.ok) {
+    rememberRevokedDemoSession(verified.payload.sid);
+    await db.delete(sessions).where(eq(sessions.id, verified.payload.sid));
+  }
+  await db.delete(sessions).where(eq(sessions.tokenHash, hashSessionToken(rawToken)));
+}
+
+async function buildAuthContext(
+  db: AppDb,
+  params: {
+    sessionId: string;
+    userId: string;
+    email: string;
+    name: string;
+    activeWorkspaceId: string | null;
+    demoModeEnabled: boolean;
+  }
 ): Promise<AuthContext | null> {
-  if (!rawToken) return null;
-  const tokenHash = hashSessionToken(rawToken);
-  const now = new Date();
-
-  const rows = await db
-    .select({
-      sessionId: sessions.id,
-      activeWorkspaceId: sessions.activeWorkspaceId,
-      userId: users.id,
-      email: users.email,
-      name: users.name,
-      isActive: users.isActive,
-    })
-    .from(sessions)
-    .innerJoin(users, eq(sessions.userId, users.id))
-    .where(and(eq(sessions.tokenHash, tokenHash), gt(sessions.expiresAt, now)))
-    .limit(1);
-
-  const row = rows[0];
-  if (!row || !row.isActive) return null;
-
-  const memberships = await db
+  const allMemberships = await db
     .select({
       workspaceId: workspaces.id,
       workspaceName: workspaces.name,
@@ -146,12 +244,17 @@ export async function resolveAuthContextFromToken(
     })
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
-    .where(eq(workspaceMembers.userId, row.userId));
+    .where(eq(workspaceMembers.userId, params.userId));
+
+  // Em produção com modo demo desactivado, nunca autorizar acesso a escritórios de demonstração
+  const memberships = params.demoModeEnabled
+    ? allMemberships
+    : allMemberships.filter((m) => !m.isDemo);
 
   if (memberships.length === 0) return null;
 
   const active =
-    memberships.find((m) => m.workspaceId === row.activeWorkspaceId) ?? memberships[0];
+    memberships.find((m) => m.workspaceId === params.activeWorkspaceId) ?? memberships[0];
 
   let allowedCompanyIds: string[] | null = null;
   if (active.role !== "ADMIN" && !active.allCompanies) {
@@ -161,7 +264,7 @@ export async function resolveAuthContextFromToken(
       .where(
         and(
           eq(companyAccess.workspaceId, active.workspaceId),
-          eq(companyAccess.userId, row.userId)
+          eq(companyAccess.userId, params.userId)
         )
       );
     allowedCompanyIds = accessRows.map((a) => a.companyId);
@@ -169,11 +272,11 @@ export async function resolveAuthContextFromToken(
 
   return {
     user: {
-      id: row.userId,
-      email: row.email,
-      name: row.name,
+      id: params.userId,
+      email: params.email,
+      name: params.name,
     },
-    sessionId: row.sessionId,
+    sessionId: params.sessionId,
     workspace: {
       id: active.workspaceId,
       name: active.workspaceName,
@@ -194,12 +297,146 @@ export async function resolveAuthContextFromToken(
   };
 }
 
-export async function getOptionalSession(): Promise<AuthContext | null> {
+/**
+ * Fonte única de verdade para validação de sessão no servidor (API routes e SSR).
+ * - Valida assinatura HMAC-SHA256 e expiração do token.
+ * - Valida registo de sessão na base de dados (revogação imediata no logout em PostgreSQL/local).
+ * - Apenas no modo demonstração efémero serverless (`pglite-vercel-demo` + `SOMAQUI_DEMO_MODE=true`),
+ *   re-hidrata a sessão de utilizadores demo activos com UUID determinístico quando a função serverless
+ *   tem um /tmp independente.
+ */
+export async function resolveSessionFromToken(
+  db: AppDb,
+  rawToken: string | undefined | null,
+  options?: {
+    storageMode?: StorageMode;
+    demoModeEnabled?: boolean;
+    nowMs?: number;
+  }
+): Promise<SessionResolution> {
+  if (!rawToken) return { status: "anonymous" };
+
+  const nowMs = options?.nowMs ?? Date.now();
+  const verified = verifySignedSessionToken(rawToken, { nowMs });
+  if (!verified.ok) {
+    return { status: verified.reason === "expired" ? "expired" : "invalid" };
+  }
+
+  const demoModeEnabled = options?.demoModeEnabled ?? isDemoModeEnabled();
+  const tokenHash = hashSessionToken(rawToken);
+  const now = new Date(nowMs);
+
+  const rows = await db
+    .select({
+      sessionId: sessions.id,
+      activeWorkspaceId: sessions.activeWorkspaceId,
+      userId: users.id,
+      email: users.email,
+      name: users.name,
+      isActive: users.isActive,
+    })
+    .from(sessions)
+    .innerJoin(users, eq(sessions.userId, users.id))
+    .where(and(eq(sessions.tokenHash, tokenHash), gt(sessions.expiresAt, now)))
+    .limit(1);
+
+  const row = rows[0];
+  if (row) {
+    if (!row.isActive) return { status: "invalid" };
+
+    const ctx = await buildAuthContext(db, {
+      sessionId: row.sessionId,
+      userId: row.userId,
+      email: row.email,
+      name: row.name,
+      activeWorkspaceId: row.activeWorkspaceId,
+      demoModeEnabled,
+    });
+    if (!ctx) return { status: "invalid" };
+    return { status: "authenticated", ctx, payload: verified.payload };
+  }
+
+  // Re-hidratação controlada APENAS para ambiente demonstração temporário serverless
+  // onde cada função Vercel possui o seu próprio /tmp PGlite.
+  const canRehydrateEphemeralDemo =
+    options?.storageMode?.driver === "pglite-vercel-demo" &&
+    demoModeEnabled &&
+    verified.payload.demo === true &&
+    !revokedDemoSessionIds.has(verified.payload.sid);
+
+  if (!canRehydrateEphemeralDemo) {
+    return { status: "expired" };
+  }
+
+  const userRows = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      isActive: users.isActive,
+    })
+    .from(users)
+    .where(eq(users.email, verified.payload.email))
+    .limit(1);
+
+  const demoUser = userRows[0];
+  if (!demoUser || !demoUser.isActive) {
+    return { status: "invalid" };
+  }
+
+  const ctx = await buildAuthContext(db, {
+    sessionId: verified.payload.sid,
+    userId: demoUser.id,
+    email: demoUser.email,
+    name: demoUser.name,
+    activeWorkspaceId: verified.payload.wsId,
+    demoModeEnabled: true,
+  });
+
+  // Nunca permitir re-hidratação para escritórios reais (não-demo)
+  if (!ctx || !ctx.workspace.isDemo) {
+    return { status: "invalid" };
+  }
+
+  // Persistir no /tmp desta instância para que operações seguintes (ex.: troca de escritório) encontrem o registo
+  await db
+    .insert(sessions)
+    .values({
+      id: verified.payload.sid,
+      userId: demoUser.id,
+      tokenHash,
+      activeWorkspaceId: ctx.workspace.id,
+      expiresAt: new Date(verified.payload.exp),
+    })
+    .onConflictDoNothing();
+
+  return { status: "authenticated", ctx, payload: verified.payload };
+}
+
+export async function resolveAuthContextFromToken(
+  db: AppDb,
+  rawToken: string | undefined | null,
+  options?: { storageMode?: StorageMode; demoModeEnabled?: boolean }
+): Promise<AuthContext | null> {
+  const res = await resolveSessionFromToken(db, rawToken, options);
+  return res.status === "authenticated" ? res.ctx : null;
+}
+
+export async function getSessionResolution(): Promise<SessionResolution> {
   const cookieStore = await cookies();
   const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (!rawToken) return null;
-  const db = await getDb();
-  return resolveAuthContextFromToken(db, rawToken);
+  if (!rawToken) return { status: "anonymous" };
+
+  const [db, storageMode] = await Promise.all([getDb(), getStorageMode()]);
+  return resolveSessionFromToken(db, rawToken, {
+    storageMode,
+    demoModeEnabled: storageMode.demoMode,
+  });
+}
+
+export async function getOptionalSession(): Promise<AuthContext | null> {
+  const res = await getSessionResolution();
+  return res.status === "authenticated" ? res.ctx : null;
 }
 
 export async function requireSession(): Promise<{ db: AppDb; ctx: AuthContext }> {
@@ -208,15 +445,26 @@ export async function requireSession(): Promise<{ db: AppDb; ctx: AuthContext }>
   if (!rawToken) {
     throw new UnauthorizedError();
   }
-  const db = await getDb();
-  const ctx = await resolveAuthContextFromToken(db, rawToken);
-  if (!ctx) {
-    throw new UnauthorizedError();
+  const [db, storageMode] = await Promise.all([getDb(), getStorageMode()]);
+  const res = await resolveSessionFromToken(db, rawToken, {
+    storageMode,
+    demoModeEnabled: storageMode.demoMode,
+  });
+  if (res.status !== "authenticated") {
+    throw new UnauthorizedError(
+      res.status === "expired"
+        ? "A sua sessão expirou ou foi terminada. Inicie sessão novamente."
+        : "Sessão inválida. Inicie sessão novamente."
+    );
   }
-  return { db, ctx };
+  return { db, ctx: res.ctx };
 }
 
-export function assertRole(ctx: AuthContext, allowedRoles: readonly Role[], actionLabel?: string): void {
+export function assertRole(
+  ctx: AuthContext,
+  allowedRoles: readonly Role[],
+  actionLabel?: string
+): void {
   if (!allowedRoles.includes(ctx.role)) {
     throw new ForbiddenError(
       actionLabel

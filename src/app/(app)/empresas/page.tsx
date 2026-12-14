@@ -1,9 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Building2, Plus, Search, X } from "lucide-react";
+import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
+import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 
 interface Company {
@@ -17,10 +20,12 @@ interface Company {
   createdAt: string;
 }
 
-export default function EmpresasPage() {
+function EmpresasInner() {
+  const searchParams = useSearchParams();
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [search, setSearch] = useState(searchParams.get("search") ?? "");
   const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "ARCHIVED" | "ALL">("ACTIVE");
   const [showCreate, setShowCreate] = useState(false);
 
@@ -34,17 +39,18 @@ export default function EmpresasPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const params = new URLSearchParams({ status: statusFilter });
       if (search.trim()) params.set("search", search.trim());
-      const [compRes, meRes] = await Promise.all([
-        fetch(`/api/companies?${params}`),
-        fetch("/api/auth/me"),
+      const [compData, meData] = await Promise.all([
+        apiFetchJson<{ companies?: Company[] }>(`/api/companies?${params}`),
+        apiFetchJson<{ role?: string }>("/api/auth/me"),
       ]);
-      const compData = await compRes.json();
-      const meData = await meRes.json();
       setCompanies(compData.companies ?? []);
       if (meData.role) setRole(meData.role);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Erro ao carregar empresas.");
     } finally {
       setLoading(false);
     }
@@ -222,6 +228,7 @@ export default function EmpresasPage() {
       </div>
 
       {/* Lista */}
+      {loadError ? <LoadErrorBanner message={loadError} onRetry={loadData} /> : null}
       <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
         {loading ? (
           <div className="p-8 text-sm text-[#5A6578]">A carregar empresas...</div>
@@ -284,5 +291,13 @@ export default function EmpresasPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function EmpresasPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-[#5A6578]">A carregar empresas...</div>}>
+      <EmpresasInner />
+    </Suspense>
   );
 }

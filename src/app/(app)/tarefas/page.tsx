@@ -3,7 +3,9 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Calendar, CheckSquare, Plus, X } from "lucide-react";
+import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
+import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 
 interface TaskItem {
@@ -42,6 +44,7 @@ function TarefasInner() {
   const [companies, setCompanies] = useState<Option[]>([]);
   const [members, setMembers] = useState<MemberOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [companyFilter, setCompanyFilter] = useState(searchParams.get("companyId") ?? "");
   const [statusFilter, setStatusFilter] = useState(searchParams.get("status") ?? "ALL");
@@ -58,22 +61,24 @@ function TarefasInner() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const qs = new URLSearchParams();
       if (companyFilter) qs.set("companyId", companyFilter);
       if (statusFilter && statusFilter !== "ALL") qs.set("status", statusFilter);
 
-      const [tRes, cRes, mRes] = await Promise.all([
-        fetch(`/api/tasks?${qs}`),
-        fetch("/api/companies?status=ACTIVE"),
-        fetch("/api/workspace/members"),
+      const [tJson, cJson, mJson] = await Promise.all([
+        apiFetchJson<{ tasks?: TaskItem[] }>(`/api/tasks?${qs}`),
+        apiFetchJson<{ companies?: Option[] }>("/api/companies?status=ACTIVE"),
+        apiFetchJson<{ members?: MemberOption[] }>("/api/workspace/members"),
       ]);
-      const [tJson, cJson, mJson] = await Promise.all([tRes.json(), cRes.json(), mRes.json()]);
       setTasks(tJson.tasks ?? []);
       const comps: Option[] = cJson.companies ?? [];
       setCompanies(comps);
       setMembers(mJson.members ?? []);
       if (!fCompany && comps.length > 0) setFCompany(companyFilter || comps[0].id);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Erro ao carregar tarefas.");
     } finally {
       setLoading(false);
     }
@@ -315,6 +320,8 @@ function TarefasInner() {
           </div>
         ) : null}
       </div>
+
+      {loadError ? <LoadErrorBanner message={loadError} onRetry={load} /> : null}
 
       <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
         {loading ? (

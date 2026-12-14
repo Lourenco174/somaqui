@@ -18,6 +18,46 @@ import { STARTER_ACCOUNTS, STARTER_JOURNALS } from "./starter-data";
 import { hashPassword } from "@/lib/auth";
 import { recordAudit } from "@/services/audit";
 
+/**
+ * UUIDs determinísticos (v4 válidos) para o ambiente de demonstração.
+ * Garante que todas as instâncias serverless em modo demonstração partilham
+ * exactamente os mesmos identificadores para escritórios, utilizadores e entidades demo.
+ */
+function demoUuid(groupHex4: string, seq: number): string {
+  const tail = seq.toString(16).padStart(12, "0");
+  return `10000000-${groupHex4}-4000-8000-${tail}`;
+}
+
+export const DEMO_IDS = {
+  wsMain: demoUuid("0001", 1),
+  wsOther: demoUuid("0001", 2),
+  userAdmin: demoUuid("0002", 1),
+  userAccountant: demoUuid("0002", 2),
+  userTech: demoUuid("0002", 3),
+  userOther: demoUuid("0002", 4),
+  company1: demoUuid("0003", 1),
+  company2: demoUuid("0003", 2),
+  companyOther: demoUuid("0003", 3),
+  periodC1Oct: demoUuid("0004", 1),
+  periodC1Nov: demoUuid("0004", 2),
+  periodC2Nov: demoUuid("0004", 3),
+  tplC1Services: demoUuid("0005", 1),
+  tplC1Receipt: demoUuid("0005", 2),
+  docC1Oct1: demoUuid("0006", 1),
+  docC1Nov1: demoUuid("0006", 2),
+  docC1Nov2: demoUuid("0006", 3),
+  docC1Nov2Dup: demoUuid("0006", 4),
+  docC2Nov1: demoUuid("0006", 5),
+  entryC1_1: demoUuid("0007", 1),
+  entryC1_2: demoUuid("0007", 2),
+  entryC1_3: demoUuid("0007", 3),
+  entryC1_4: demoUuid("0007", 4),
+  entryC2_1: demoUuid("0007", 5),
+  taskC1_1: demoUuid("0008", 1),
+  taskC1_2: demoUuid("0008", 2),
+  taskC2_1: demoUuid("0008", 3),
+} as const;
+
 export const DEMO_ACCOUNTS_INFO = [
   {
     role: "ADMIN",
@@ -40,6 +80,13 @@ export const DEMO_ACCOUNTS_INFO = [
     email: "tecnico@somaqui.demo",
     password: "Somaqui2026!",
   },
+] as const;
+
+export const DEMO_USER_EMAILS = [
+  "admin@somaqui.demo",
+  "contabilista@somaqui.demo",
+  "tecnico@somaqui.demo",
+  "outro@somaqui.demo",
 ] as const;
 
 export async function seedDemoIfEmpty(db: AppDb): Promise<boolean> {
@@ -66,6 +113,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   const [ws1] = await db
     .insert(workspaces)
     .values({
+      id: DEMO_IDS.wsMain,
       name: "Kwanza & Rigor — Contabilidade (Demo)",
       slug: "kwanza-rigor-demo",
       countryCode: "AO",
@@ -79,44 +127,87 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   const [adminUser] = await db
     .insert(users)
     .values({
+      id: DEMO_IDS.userAdmin,
       email: "admin@somaqui.demo",
       name: "Helena Tchimboto",
       passwordHash: demoPasswordHash,
       isActive: true,
     })
+    .onConflictDoNothing()
     .returning();
+
+  const resolvedAdmin =
+    adminUser ??
+    (
+      await db
+        .select()
+        .from(users)
+        .where(eq(users.email, "admin@somaqui.demo"))
+        .limit(1)
+    )[0];
 
   const [accountantUser] = await db
     .insert(users)
     .values({
+      id: DEMO_IDS.userAccountant,
       email: "contabilista@somaqui.demo",
       name: "Mateus Cassule",
       passwordHash: demoPasswordHash,
       isActive: true,
     })
+    .onConflictDoNothing()
     .returning();
+
+  const resolvedAccountant =
+    accountantUser ??
+    (
+      await db
+        .select()
+        .from(users)
+        .where(eq(users.email, "contabilista@somaqui.demo"))
+        .limit(1)
+    )[0];
 
   const [techUser] = await db
     .insert(users)
     .values({
+      id: DEMO_IDS.userTech,
       email: "tecnico@somaqui.demo",
       name: "Ana Domingos",
       passwordHash: demoPasswordHash,
       isActive: true,
     })
+    .onConflictDoNothing()
     .returning();
 
+  const resolvedTech =
+    techUser ??
+    (
+      await db
+        .select()
+        .from(users)
+        .where(eq(users.email, "tecnico@somaqui.demo"))
+        .limit(1)
+    )[0];
+
   await db.insert(workspaceMembers).values([
-    { workspaceId: ws1.id, userId: adminUser.id, role: "ADMIN", allCompanies: true },
-    { workspaceId: ws1.id, userId: accountantUser.id, role: "ACCOUNTANT", allCompanies: true },
-    { workspaceId: ws1.id, userId: techUser.id, role: "TECHNICIAN", allCompanies: true },
+    { workspaceId: ws1.id, userId: resolvedAdmin.id, role: "ADMIN", allCompanies: true },
+    { workspaceId: ws1.id, userId: resolvedAccountant.id, role: "ACCOUNTANT", allCompanies: true },
+    { workspaceId: ws1.id, userId: resolvedTech.id, role: "TECHNICIAN", allCompanies: true },
   ]);
 
-  // Helper para criar estrutura base de empresa demo
-  async function setupCompanyBase(params: { name: string; nif: string; notes: string }) {
+  // Helper para criar estrutura base de empresa demo com IDs determinísticos
+  async function setupCompanyBase(params: {
+    id: string;
+    companySeq: number;
+    name: string;
+    nif: string;
+    notes: string;
+  }) {
     const [comp] = await db
       .insert(companies)
       .values({
+        id: params.id,
         workspaceId: ws1.id,
         name: params.name,
         nif: params.nif,
@@ -124,15 +215,17 @@ export async function seedDemoData(db: AppDb): Promise<void> {
         status: "ACTIVE",
         notes: params.notes,
         isDemo: true,
-        createdBy: adminUser.id,
+        createdBy: resolvedAdmin.id,
       })
       .returning();
 
     const accMap = new Map<string, string>();
-    for (const a of STARTER_ACCOUNTS) {
+    for (let i = 0; i < STARTER_ACCOUNTS.length; i++) {
+      const a = STARTER_ACCOUNTS[i];
       const [row] = await db
         .insert(accounts)
         .values({
+          id: demoUuid("0010", params.companySeq * 100 + i + 1),
           workspaceId: ws1.id,
           companyId: comp.id,
           code: a.code,
@@ -148,10 +241,12 @@ export async function seedDemoData(db: AppDb): Promise<void> {
     }
 
     const jMap = new Map<string, string>();
-    for (const j of STARTER_JOURNALS) {
+    for (let i = 0; i < STARTER_JOURNALS.length; i++) {
+      const j = STARTER_JOURNALS[i];
       const [row] = await db
         .insert(journals)
         .values({
+          id: demoUuid("0011", params.companySeq * 100 + i + 1),
           workspaceId: ws1.id,
           companyId: comp.id,
           code: j.code,
@@ -167,6 +262,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
 
   // Empresa Demo 1: Kwanza Logística, Lda. (Luanda)
   const { comp: c1, accMap: a1, jMap: j1 } = await setupCompanyBase({
+    id: DEMO_IDS.company1,
+    companySeq: 1,
     name: "Kwanza Logística, Lda. (Demo)",
     nif: "5401000011",
     notes: "Dados fictícios de demonstração — transporte e logística em Luanda. Moeda AOA.",
@@ -176,6 +273,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   const [p1Oct] = await db
     .insert(accountingPeriods)
     .values({
+      id: DEMO_IDS.periodC1Oct,
       workspaceId: ws1.id,
       companyId: c1.id,
       name: "Outubro 2026",
@@ -183,13 +281,14 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       endDate: "2026-10-31",
       status: "CLOSED",
       closedAt: new Date("2026-11-05T16:30:00Z"),
-      closedBy: accountantUser.id,
+      closedBy: resolvedAccountant.id,
     })
     .returning();
 
   const [p1Nov] = await db
     .insert(accountingPeriods)
     .values({
+      id: DEMO_IDS.periodC1Nov,
       workspaceId: ws1.id,
       companyId: c1.id,
       name: "Novembro 2026",
@@ -202,6 +301,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   // Modelos reutilizáveis em c1
   await db.insert(entryTemplates).values([
     {
+      id: DEMO_IDS.tplC1Services,
       workspaceId: ws1.id,
       companyId: c1.id,
       journalId: j1.get("COMPRAS")!,
@@ -211,9 +311,10 @@ export async function seedDemoData(db: AppDb): Promise<void> {
         { accountId: a1.get("5100")!, description: "Fornecimentos e serviços externos", side: "DEBIT" },
         { accountId: a1.get("2100")!, description: "Fornecedor — conta corrente", side: "CREDIT" },
       ],
-      createdBy: accountantUser.id,
+      createdBy: resolvedAccountant.id,
     },
     {
+      id: DEMO_IDS.tplC1Receipt,
       workspaceId: ws1.id,
       companyId: c1.id,
       journalId: j1.get("TESOURARIA")!,
@@ -223,7 +324,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
         { accountId: a1.get("1200")!, description: "Depósito bancário recebido", side: "DEBIT" },
         { accountId: a1.get("1300")!, description: "Liquidação de saldo de cliente", side: "CREDIT" },
       ],
-      createdBy: accountantUser.id,
+      createdBy: resolvedAccountant.id,
     },
   ]);
 
@@ -231,6 +332,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   const [docOct1] = await db
     .insert(documents)
     .values({
+      id: DEMO_IDS.docC1Oct1,
       workspaceId: ws1.id,
       companyId: c1.id,
       periodId: p1Oct.id,
@@ -238,18 +340,19 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       docNumber: "FT 2026/104",
       docDate: "2026-10-14",
       description: "Prestação de serviços de transporte — Cliente Talatona Distribuição (Demo)",
-      amountMinor: 1_850_000_00, // 1 850 000,00 Kz
+      amountMinor: 1_850_000_00,
       currency: "AOA",
       status: "POSTED",
-      assignedToUserId: techUser.id,
+      assignedToUserId: resolvedTech.id,
       notes: "Documento fictício de demonstração.",
-      createdBy: techUser.id,
+      createdBy: resolvedTech.id,
     })
     .returning();
 
   const [docNov1] = await db
     .insert(documents)
     .values({
+      id: DEMO_IDS.docC1Nov1,
       workspaceId: ws1.id,
       companyId: c1.id,
       periodId: p1Nov.id,
@@ -257,18 +360,19 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       docNumber: "FT-FORN 889",
       docDate: "2026-11-08",
       description: "Manutenção de frota — Oficina Viana Sul (Demo)",
-      amountMinor: 425_500_00, // 425 500,00 Kz
+      amountMinor: 425_500_00,
       currency: "AOA",
       status: "IN_REVIEW",
-      assignedToUserId: techUser.id,
+      assignedToUserId: resolvedTech.id,
       notes: "Preparado pela técnica para revisão do contabilista.",
-      createdBy: techUser.id,
+      createdBy: resolvedTech.id,
     })
     .returning();
 
   const [docNov2] = await db
     .insert(documents)
     .values({
+      id: DEMO_IDS.docC1Nov2,
       workspaceId: ws1.id,
       companyId: c1.id,
       periodId: p1Nov.id,
@@ -279,14 +383,15 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       amountMinor: 148_000_00,
       currency: "AOA",
       status: "TO_PROCESS",
-      assignedToUserId: techUser.id,
+      assignedToUserId: resolvedTech.id,
       notes: "Recebido por e-mail; falta classificar e lançar.",
-      createdBy: techUser.id,
+      createdBy: resolvedTech.id,
     })
     .returning();
 
   // Possível duplicado sinalizado para demonstração de revisão humana
   await db.insert(documents).values({
+    id: DEMO_IDS.docC1Nov2Dup,
     workspaceId: ws1.id,
     companyId: c1.id,
     periodId: p1Nov.id,
@@ -297,18 +402,19 @@ export async function seedDemoData(db: AppDb): Promise<void> {
     amountMinor: 148_000_00,
     currency: "AOA",
     status: "PENDING",
-    assignedToUserId: techUser.id,
+    assignedToUserId: resolvedTech.id,
     notes: "Sinalizado automaticamente como possível duplicado para revisão humana.",
     duplicateOfDocumentId: docNov2.id,
     duplicateReason:
       'Possível duplicado: já existe Fatura n.º "FT-FORN 912" (18/11/2026, 148 000,00 Kz) nesta empresa. Reveja antes de lançar.',
-    createdBy: techUser.id,
+    createdBy: resolvedTech.id,
   });
 
-  // Lançamento #1 em Outubro (POSTED — cria saldo de abertura real para Novembro!)
+  // Lançamento #1 em Outubro (POSTED — cria saldo de abertura real para Novembro)
   const [e1] = await db
     .insert(journalEntries)
     .values({
+      id: DEMO_IDS.entryC1_1,
       workspaceId: ws1.id,
       companyId: c1.id,
       periodId: p1Oct.id,
@@ -319,8 +425,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       status: "POSTED",
       totalDebitMinor: 5_000_000_00,
       totalCreditMinor: 5_000_000_00,
-      createdBy: accountantUser.id,
-      postedBy: accountantUser.id,
+      createdBy: resolvedAccountant.id,
+      postedBy: resolvedAccountant.id,
       postedAt: new Date("2026-10-02T10:00:00Z"),
     })
     .returning();
@@ -354,6 +460,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   const [e2] = await db
     .insert(journalEntries)
     .values({
+      id: DEMO_IDS.entryC1_2,
       workspaceId: ws1.id,
       companyId: c1.id,
       periodId: p1Oct.id,
@@ -365,10 +472,10 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       status: "POSTED",
       totalDebitMinor: 1_850_000_00,
       totalCreditMinor: 1_850_000_00,
-      createdBy: techUser.id,
-      submittedBy: techUser.id,
+      createdBy: resolvedTech.id,
+      submittedBy: resolvedTech.id,
       submittedAt: new Date("2026-10-15T09:00:00Z"),
-      postedBy: accountantUser.id,
+      postedBy: resolvedAccountant.id,
       postedAt: new Date("2026-10-15T14:20:00Z"),
     })
     .returning();
@@ -404,6 +511,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   const [e3] = await db
     .insert(journalEntries)
     .values({
+      id: DEMO_IDS.entryC1_3,
       workspaceId: ws1.id,
       companyId: c1.id,
       periodId: p1Nov.id,
@@ -415,8 +523,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       status: "POSTED",
       totalDebitMinor: 1_200_000_00,
       totalCreditMinor: 1_200_000_00,
-      createdBy: techUser.id,
-      postedBy: accountantUser.id,
+      createdBy: resolvedTech.id,
+      postedBy: resolvedAccountant.id,
       postedAt: new Date("2026-11-04T15:10:00Z"),
     })
     .returning();
@@ -448,10 +556,11 @@ export async function seedDemoData(db: AppDb): Promise<void> {
     },
   ]);
 
-  // Lançamento #4 em Novembro (SUBMITTED — à espera de revisão do contabilista!)
+  // Lançamento #4 em Novembro (SUBMITTED — à espera de revisão do contabilista)
   const [e4] = await db
     .insert(journalEntries)
     .values({
+      id: DEMO_IDS.entryC1_4,
       workspaceId: ws1.id,
       companyId: c1.id,
       periodId: p1Nov.id,
@@ -463,8 +572,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       status: "SUBMITTED",
       totalDebitMinor: 425_500_00,
       totalCreditMinor: 425_500_00,
-      createdBy: techUser.id,
-      submittedBy: techUser.id,
+      createdBy: resolvedTech.id,
+      submittedBy: resolvedTech.id,
       submittedAt: new Date("2026-11-10T11:30:00Z"),
     })
     .returning();
@@ -499,6 +608,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   // Tarefas em c1
   await db.insert(tasks).values([
     {
+      id: DEMO_IDS.taskC1_1,
       workspaceId: ws1.id,
       companyId: c1.id,
       periodId: p1Nov.id,
@@ -508,10 +618,11 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       dueDate: "2026-12-18",
       status: "TODO",
       priority: "HIGH",
-      assignedToUserId: techUser.id,
-      createdBy: accountantUser.id,
+      assignedToUserId: resolvedTech.id,
+      createdBy: resolvedAccountant.id,
     },
     {
+      id: DEMO_IDS.taskC1_2,
       workspaceId: ws1.id,
       companyId: c1.id,
       periodId: p1Nov.id,
@@ -520,13 +631,15 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       dueDate: "2026-12-16",
       status: "IN_PROGRESS",
       priority: "MEDIUM",
-      assignedToUserId: accountantUser.id,
-      createdBy: techUser.id,
+      assignedToUserId: resolvedAccountant.id,
+      createdBy: resolvedTech.id,
     },
   ]);
 
   // Empresa Demo 2: Benguela Serviços Técnicos, Lda.
   const { comp: c2, accMap: a2, jMap: j2 } = await setupCompanyBase({
+    id: DEMO_IDS.company2,
+    companySeq: 2,
     name: "Benguela Serviços Técnicos, Lda. (Demo)",
     nif: "5401000022",
     notes: "Dados fictícios de demonstração — manutenção industrial em Benguela.",
@@ -535,6 +648,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   const [p2Nov] = await db
     .insert(accountingPeriods)
     .values({
+      id: DEMO_IDS.periodC2Nov,
       workspaceId: ws1.id,
       companyId: c2.id,
       name: "Novembro 2026",
@@ -547,6 +661,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   const [docC2] = await db
     .insert(documents)
     .values({
+      id: DEMO_IDS.docC2Nov1,
       workspaceId: ws1.id,
       companyId: c2.id,
       periodId: p2Nov.id,
@@ -557,15 +672,16 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       amountMinor: 35_000_00,
       currency: "AOA",
       status: "TO_PROCESS",
-      assignedToUserId: techUser.id,
+      assignedToUserId: resolvedTech.id,
       notes: "Extrato de Novembro recebido.",
-      createdBy: techUser.id,
+      createdBy: resolvedTech.id,
     })
     .returning();
 
   const [eC2] = await db
     .insert(journalEntries)
     .values({
+      id: DEMO_IDS.entryC2_1,
       workspaceId: ws1.id,
       companyId: c2.id,
       periodId: p2Nov.id,
@@ -576,8 +692,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       status: "POSTED",
       totalDebitMinor: 950_000_00,
       totalCreditMinor: 950_000_00,
-      createdBy: accountantUser.id,
-      postedBy: accountantUser.id,
+      createdBy: resolvedAccountant.id,
+      postedBy: resolvedAccountant.id,
       postedAt: new Date("2026-11-06T12:00:00Z"),
     })
     .returning();
@@ -608,6 +724,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   ]);
 
   await db.insert(tasks).values({
+    id: DEMO_IDS.taskC2_1,
     workspaceId: ws1.id,
     companyId: c2.id,
     periodId: p2Nov.id,
@@ -617,16 +734,16 @@ export async function seedDemoData(db: AppDb): Promise<void> {
     dueDate: "2026-12-20",
     status: "TODO",
     priority: "MEDIUM",
-    assignedToUserId: techUser.id,
-    createdBy: accountantUser.id,
+    assignedToUserId: resolvedTech.id,
+    createdBy: resolvedAccountant.id,
   });
 
   // Registos de auditoria iniciais (demonstrativos)
   await recordAudit(db, {
     workspaceId: ws1.id,
     companyId: c1.id,
-    actorUserId: accountantUser.id,
-    actorName: accountantUser.name,
+    actorUserId: resolvedAccountant.id,
+    actorName: resolvedAccountant.name,
     action: "PERIOD_CLOSED",
     entityType: "period",
     entityId: p1Oct.id,
@@ -636,8 +753,8 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   await recordAudit(db, {
     workspaceId: ws1.id,
     companyId: c1.id,
-    actorUserId: techUser.id,
-    actorName: techUser.name,
+    actorUserId: resolvedTech.id,
+    actorName: resolvedTech.name,
     action: "ENTRY_SUBMITTED",
     entityType: "journal_entry",
     entityId: e4.id,
@@ -648,6 +765,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   const [ws2] = await db
     .insert(workspaces)
     .values({
+      id: DEMO_IDS.wsOther,
       name: "Atlântico Consultoria (Demo Isolado)",
       slug: "atlantico-demo",
       countryCode: "AO",
@@ -659,21 +777,34 @@ export async function seedDemoData(db: AppDb): Promise<void> {
   const [otherUser] = await db
     .insert(users)
     .values({
+      id: DEMO_IDS.userOther,
       email: "outro@somaqui.demo",
       name: "Carlos Mukendi",
       passwordHash: demoPasswordHash,
       isActive: true,
     })
+    .onConflictDoNothing()
     .returning();
+
+  const resolvedOther =
+    otherUser ??
+    (
+      await db
+        .select()
+        .from(users)
+        .where(eq(users.email, "outro@somaqui.demo"))
+        .limit(1)
+    )[0];
 
   await db.insert(workspaceMembers).values({
     workspaceId: ws2.id,
-    userId: otherUser.id,
+    userId: resolvedOther.id,
     role: "ADMIN",
     allCompanies: true,
   });
 
   await db.insert(companies).values({
+    id: DEMO_IDS.companyOther,
     workspaceId: ws2.id,
     name: "Namibe Comércio Geral, Lda. (Demo Isolado)",
     nif: "5409999900",
@@ -681,23 +812,45 @@ export async function seedDemoData(db: AppDb): Promise<void> {
     status: "ACTIVE",
     notes: "Empresa pertencente a outro escritório — invisível para Kwanza & Rigor.",
     isDemo: true,
-    createdBy: otherUser.id,
+    createdBy: resolvedOther.id,
   });
 }
 
+/**
+ * Remove exclusivamente os escritórios marcados como demonstração (`is_demo = true`)
+ * e os utilizadores demo que não pertençam a nenhum escritório operacional real.
+ */
 export async function clearDemoData(db: AppDb): Promise<number> {
   const deleted = await db
     .delete(workspaces)
     .where(eq(workspaces.isDemo, true))
     .returning({ id: workspaces.id });
-  // Limpar utilizadores demo que não pertençam a nenhum escritório real
-  for (const email of [
-    "admin@somaqui.demo",
-    "contabilista@somaqui.demo",
-    "tecnico@somaqui.demo",
-    "outro@somaqui.demo",
-  ]) {
-    await db.delete(users).where(eq(users.email, email));
+
+  for (const email of DEMO_USER_EMAILS) {
+    const [u] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+    if (!u) continue;
+    const remainingMemberships = await db
+      .select({ id: workspaceMembers.id })
+      .from(workspaceMembers)
+      .where(eq(workspaceMembers.userId, u.id))
+      .limit(1);
+    if (remainingMemberships.length === 0) {
+      await db.delete(users).where(eq(users.id, u.id));
+    }
   }
+
   return deleted.length;
+}
+
+/**
+ * Repõe o ambiente de demonstração para o estado inicial sem tocar em escritórios reais.
+ */
+export async function resetDemoData(db: AppDb): Promise<{ removedWorkspaces: number }> {
+  const removedWorkspaces = await clearDemoData(db);
+  await seedDemoData(db);
+  return { removedWorkspaces };
 }

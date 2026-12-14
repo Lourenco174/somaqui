@@ -12,7 +12,7 @@ import {
   Plus,
 } from "lucide-react";
 import { getDb } from "@/db";
-import { getOptionalSession } from "@/lib/auth";
+import { getSessionResolution } from "@/lib/auth";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
 import { getDashboardOverview } from "@/services/report-service";
@@ -23,8 +23,11 @@ import { redirect } from "next/navigation";
 export const dynamic = "force-dynamic";
 
 export default async function OverviewPage() {
-  const ctx = await getOptionalSession();
-  if (!ctx) redirect("/login");
+  const resolution = await getSessionResolution();
+  if (resolution.status !== "authenticated") {
+    redirect(resolution.status === "anonymous" ? "/login" : "/login?reason=expired");
+  }
+  const { ctx } = resolution;
   const db = await getDb();
   const data = await getDashboardOverview(db, ctx);
 

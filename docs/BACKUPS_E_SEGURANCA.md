@@ -2,7 +2,10 @@
 
 Este documento define a política operacional mínima recomendada para operar o **Somaqui** em ambiente de produção com dados reais de escritórios de contabilidade em Angola.
 
-## 1. Isolamento e Controlo de Acesso
+## 1. Isolamento, Sessões e Controlo de Acesso
+- **Sessão unificada e cookies seguros:** o cookie `somaqui_session` é emitido com `HttpOnly=true`, `SameSite=Lax`, `Path=/` e `Secure=true` em produção/HTTPS (Vercel). O token contém assinatura HMAC-SHA256 (`SESSION_SECRET`) e identificador de sessão validado na tabela `sessions` do PostgreSQL partilhado, garantindo que logout revoga imediatamente o acesso em todas as instâncias serverless.
+- **Falha segura em produção (Fail-Closed):** sem `DATABASE_URL` configurada em produção e sem `SOMAQUI_DEMO_MODE=true` explícito, a aplicação recusa operar com HTTP 503 em vez de recorrer silenciosamente a armazenamento temporário (`/tmp` ou memória).
+- **Delimitação de demonstração:** quando `SOMAQUI_DEMO_MODE=false`, as contas públicas de demonstração não são semeadas nem aceites pelo login, e os escritórios `is_demo = true` ficam inacessíveis.
 - **Multi-escritório (`workspace_id`):** todas as tabelas de negócio contêm `workspace_id` (e `company_id` nas entidades por empresa) com verificação obrigatória no servidor antes de qualquer leitura ou escrita.
 - **Menor privilégio (RBAC):**
   - `ADMIN`: gestão do escritório, utilizadores, permissões, empresas e períodos.

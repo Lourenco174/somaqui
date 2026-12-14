@@ -12,7 +12,9 @@ import {
   Plus,
   Unlock,
 } from "lucide-react";
+import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
+import { apiFetchJson, ClientApiError } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
 
@@ -99,6 +101,7 @@ export default function CompanyDetailPage() {
   const [role, setRole] = useState<string>("TECHNICIAN");
   const [tab, setTab] = useState<TabId>("resumo");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Forms
@@ -122,22 +125,22 @@ export default function CompanyDetailPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const [res, meRes] = await Promise.all([
-        fetch(`/api/companies/${companyId}`),
-        fetch("/api/auth/me"),
+      const [payload, me] = await Promise.all([
+        apiFetchJson<CompanyDetailPayload>(`/api/companies/${companyId}`),
+        apiFetchJson<{ role?: string }>("/api/auth/me"),
       ]);
-      const me = await meRes.json();
       if (me.role) setRole(me.role);
-      if (!res.ok) {
-        setData(null);
-        return;
-      }
-      const payload: CompanyDetailPayload = await res.json();
       setData(payload);
       setEditName(payload.company.name);
       setEditNif(payload.company.nif);
       setEditNotes(payload.company.notes);
+    } catch (err) {
+      setData(null);
+      if (!(err instanceof ClientApiError && (err.status === 404 || err.status === 403))) {
+        setLoadError(err instanceof Error ? err.message : "Erro ao carregar empresa.");
+      }
     } finally {
       setLoading(false);
     }
@@ -163,6 +166,7 @@ export default function CompanyDetailPage() {
   }
 
   if (loading) return <div className="p-6 text-sm text-[#5A6578]">A carregar empresa...</div>;
+  if (loadError) return <LoadErrorBanner message={loadError} onRetry={load} />;
   if (!data) {
     return (
       <div className="rounded-xl border border-[#E5E1D7] bg-white p-8 text-center space-y-3">

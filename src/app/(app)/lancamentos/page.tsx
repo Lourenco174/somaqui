@@ -13,7 +13,9 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
+import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 import { formatKz, minorToInputString, parseMoneyToMinor } from "@/lib/money";
 
@@ -97,6 +99,7 @@ function LancamentosInner() {
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [periods, setPeriods] = useState<PeriodOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [companyFilter, setCompanyFilter] = useState(initialCompany);
   const [statusFilter, setStatusFilter] = useState(initialStatus);
@@ -124,17 +127,17 @@ function LancamentosInner() {
 
   const loadList = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const qs = new URLSearchParams();
       if (companyFilter) qs.set("companyId", companyFilter);
       if (statusFilter && statusFilter !== "ALL") qs.set("status", statusFilter);
 
-      const [eRes, cRes, pRes] = await Promise.all([
-        fetch(`/api/entries?${qs}`),
-        fetch("/api/companies?status=ACTIVE"),
-        fetch("/api/periods"),
+      const [eJson, cJson, pJson] = await Promise.all([
+        apiFetchJson<{ entries?: EntrySummary[] }>(`/api/entries?${qs}`),
+        apiFetchJson<{ companies?: CompanyOption[] }>("/api/companies?status=ACTIVE"),
+        apiFetchJson<{ periods?: PeriodOption[] }>("/api/periods"),
       ]);
-      const [eJson, cJson, pJson] = await Promise.all([eRes.json(), cRes.json(), pRes.json()]);
       setEntries(eJson.entries ?? []);
       const comps: CompanyOption[] = cJson.companies ?? [];
       const pers: PeriodOption[] = pJson.periods ?? [];
@@ -150,6 +153,8 @@ function LancamentosInner() {
           setFDate(openP.startDate);
         }
       }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Erro ao carregar lançamentos.");
     } finally {
       setLoading(false);
     }
@@ -702,6 +707,7 @@ function LancamentosInner() {
       </div>
 
       {/* Tabela de lançamentos */}
+      {loadError ? <LoadErrorBanner message={loadError} onRetry={loadList} /> : null}
       <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
         {loading ? (
           <div className="p-8 text-sm text-[#5A6578]">A carregar lançamentos...</div>

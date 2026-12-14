@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Building2, Plus, Shield, Users } from "lucide-react";
+import { LoadErrorBanner } from "@/components/load-error-banner";
+import { apiFetchJson } from "@/lib/client-api";
 
 interface MemberItem {
   memberId: string;
@@ -30,6 +32,7 @@ export default function EquipaPage() {
   const [companies, setCompanies] = useState<CompanyOpt[]>([]);
   const [myRole, setMyRole] = useState<string>("TECHNICIAN");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   // Novo utilizador
@@ -45,16 +48,18 @@ export default function EquipaPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const [mRes, cRes, meRes] = await Promise.all([
-        fetch("/api/workspace/members"),
-        fetch("/api/companies?status=ALL"),
-        fetch("/api/auth/me"),
+      const [mJson, cJson, meJson] = await Promise.all([
+        apiFetchJson<{ members?: MemberItem[] }>("/api/workspace/members"),
+        apiFetchJson<{ companies?: CompanyOpt[] }>("/api/companies?status=ALL"),
+        apiFetchJson<{ role?: string }>("/api/auth/me"),
       ]);
-      const [mJson, cJson, meJson] = await Promise.all([mRes.json(), cRes.json(), meRes.json()]);
       setMembers(mJson.members ?? []);
       setCompanies(cJson.companies ?? []);
       if (meJson.role) setMyRole(meJson.role);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Erro ao carregar equipa.");
     } finally {
       setLoading(false);
     }
@@ -125,6 +130,7 @@ export default function EquipaPage() {
   }
 
   if (loading) return <div className="p-6 text-sm text-[#5A6578]">A carregar equipa...</div>;
+  if (loadError) return <LoadErrorBanner message={loadError} onRetry={load} />;
   if (myRole !== "ADMIN") {
     return (
       <div className="rounded-xl border border-[#E5E1D7] bg-white p-8 text-center space-y-2">

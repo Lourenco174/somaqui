@@ -51,6 +51,12 @@ export class ValidationError extends AppError {
   }
 }
 
+export class ConfigurationError extends AppError {
+  constructor(message: string, details?: Record<string, unknown>) {
+    super(message, 503, "STORAGE_NOT_CONFIGURED", details);
+  }
+}
+
 export function handleApiError(err: unknown): NextResponse {
   if (err instanceof AppError) {
     return NextResponse.json(

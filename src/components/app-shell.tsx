@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   BarChart3,
   BookOpen,
@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  RotateCcw,
   Users,
   X,
 } from "lucide-react";
@@ -53,29 +54,55 @@ export function AppShell({
   children,
 }: NavSessionProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [resettingDemo, setResettingDemo] = useState(false);
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-    router.refresh();
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } finally {
+      window.location.assign("/login");
+    }
   }
 
   async function handleSwitchWorkspace(workspaceId: string) {
     if (workspaceId === workspace.id) return;
     setSwitching(true);
     try {
-      await fetch("/api/workspaces/switch", {
+      const res = await fetch("/api/workspaces/switch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ workspaceId }),
       });
-      router.push("/");
-      router.refresh();
+      if (res.status === 401) {
+        window.location.assign("/login?reason=expired");
+        return;
+      }
+      window.location.assign("/");
     } finally {
       setSwitching(false);
+    }
+  }
+
+  async function handleResetDemo() {
+    if (
+      !window.confirm(
+        "Repor os dados fictícios do ambiente de demonstração para o estado inicial? Escritórios reais não são afectados."
+      )
+    ) {
+      return;
+    }
+    setResettingDemo(true);
+    try {
+      const res = await fetch("/api/demo/reset", { method: "POST" });
+      if (res.ok) {
+        window.location.assign("/");
+      }
+    } finally {
+      setResettingDemo(false);
     }
   }
 
@@ -91,9 +118,22 @@ export function AppShell({
                 ? "Ambiente de demonstração com dados fictícios (não representa clientes reais nem certificação AGT)."
                 : "MVP Somaqui — planos de contas e relatórios sujeitos a validação por contabilista em Angola."}
             </span>
-            {!storage.isPersistent ? (
-              <span className="text-[#9EEBD9] font-medium">{storage.label}</span>
-            ) : null}
+            <div className="flex items-center gap-3">
+              {!storage.isPersistent ? (
+                <span className="text-[#9EEBD9] font-medium">{storage.label}</span>
+              ) : null}
+              {workspace.isDemo && storage.demoMode && role === "ADMIN" ? (
+                <button
+                  type="button"
+                  disabled={resettingDemo}
+                  onClick={handleResetDemo}
+                  className="inline-flex items-center gap-1 rounded border border-[#16B89A]/50 bg-[#16B89A]/15 hover:bg-[#16B89A]/25 px-2 py-0.5 text-[11px] font-medium text-[#9EEBD9] cursor-pointer disabled:opacity-60"
+                >
+                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                  {resettingDemo ? "A repor..." : "Repor demo"}
+                </button>
+              ) : null}
+            </div>
           </div>
         </div>
       ) : null}
@@ -178,10 +218,11 @@ export function AppShell({
 
             <button
               type="button"
+              disabled={loggingOut}
               onClick={handleLogout}
               title="Terminar sessão"
               aria-label="Terminar sessão"
-              className="inline-flex items-center justify-center rounded-lg border border-[#E5E1D7] p-2 text-[#4A576B] hover:bg-[#FAF8F2] hover:text-[#17243A] cursor-pointer"
+              className="inline-flex items-center justify-center rounded-lg border border-[#E5E1D7] p-2 text-[#4A576B] hover:bg-[#FAF8F2] hover:text-[#17243A] cursor-pointer disabled:opacity-50"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
             </button>

@@ -12,7 +12,9 @@ import {
   Send,
   Trash2,
 } from "lucide-react";
+import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
+import { apiFetchJson, ClientApiError } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
 
@@ -65,6 +67,7 @@ export default function EntryDetailPage() {
   const [entry, setEntry] = useState<EntryDetail | null>(null);
   const [role, setRole] = useState<string>("TECHNICIAN");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const [showReverse, setShowReverse] = useState(false);
@@ -74,20 +77,20 @@ export default function EntryDetailPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const [res, meRes] = await Promise.all([
-        fetch(`/api/entries/${entryId}`),
-        fetch("/api/auth/me"),
+      const [data, me] = await Promise.all([
+        apiFetchJson<{ entry: EntryDetail }>(`/api/entries/${entryId}`),
+        apiFetchJson<{ role?: string }>("/api/auth/me"),
       ]);
-      const me = await meRes.json();
       if (me.role) setRole(me.role);
-      if (!res.ok) {
-        setEntry(null);
-        return;
-      }
-      const data = await res.json();
       setEntry(data.entry);
       setReverseDate(data.entry.entryDate);
+    } catch (err) {
+      setEntry(null);
+      if (!(err instanceof ClientApiError && err.status === 404)) {
+        setLoadError(err instanceof Error ? err.message : "Erro ao carregar lançamento.");
+      }
     } finally {
       setLoading(false);
     }
@@ -122,6 +125,7 @@ export default function EntryDetailPage() {
   }
 
   if (loading) return <div className="p-6 text-sm text-[#5A6578]">A carregar lançamento...</div>;
+  if (loadError) return <LoadErrorBanner message={loadError} onRetry={load} />;
   if (!entry) {
     return (
       <div className="rounded-xl border border-[#E5E1D7] bg-white p-8 text-center space-y-3">

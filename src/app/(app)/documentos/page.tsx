@@ -4,7 +4,9 @@ import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, FileText, Info, Plus, Search, X } from "lucide-react";
+import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
+import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 import { formatKz, parseMoneyToMinor } from "@/lib/money";
 
@@ -45,6 +47,7 @@ function DocumentosInner() {
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
   const [periods, setPeriods] = useState<PeriodOption[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [companyFilter, setCompanyFilter] = useState(searchParams.get("companyId") ?? "");
   const [statusFilter, setStatusFilter] = useState(searchParams.get("status") ?? "ALL");
@@ -66,6 +69,7 @@ function DocumentosInner() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const qs = new URLSearchParams();
       if (companyFilter) qs.set("companyId", companyFilter);
@@ -73,12 +77,11 @@ function DocumentosInner() {
       if (search.trim()) qs.set("search", search.trim());
       if (onlyDuplicates) qs.set("duplicates", "true");
 
-      const [dRes, cRes, pRes] = await Promise.all([
-        fetch(`/api/documents?${qs}`),
-        fetch("/api/companies?status=ACTIVE"),
-        fetch("/api/periods"),
+      const [dJson, cJson, pJson] = await Promise.all([
+        apiFetchJson<{ documents?: DocItem[] }>(`/api/documents?${qs}`),
+        apiFetchJson<{ companies?: CompanyOption[] }>("/api/companies?status=ACTIVE"),
+        apiFetchJson<{ periods?: PeriodOption[] }>("/api/periods"),
       ]);
-      const [dJson, cJson, pJson] = await Promise.all([dRes.json(), cRes.json(), pRes.json()]);
       setDocs(dJson.documents ?? []);
       const comps: CompanyOption[] = cJson.companies ?? [];
       const pers: PeriodOption[] = pJson.periods ?? [];
@@ -91,6 +94,8 @@ function DocumentosInner() {
         const openPeriod = pers.find((p) => p.companyId === defaultComp && p.status === "OPEN");
         if (openPeriod) setFPeriodId(openPeriod.id);
       }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Erro ao carregar documentos.");
     } finally {
       setLoading(false);
     }
@@ -395,6 +400,7 @@ function DocumentosInner() {
       </div>
 
       {/* Lista de documentos */}
+      {loadError ? <LoadErrorBanner message={loadError} onRetry={load} /> : null}
       <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
         {loading ? (
           <div className="p-8 text-sm text-[#5A6578]">A carregar documentos...</div>

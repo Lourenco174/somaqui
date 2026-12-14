@@ -4,6 +4,8 @@ import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Download, History } from "lucide-react";
+import { LoadErrorBanner } from "@/components/load-error-banner";
+import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
 import { StatusBadge } from "@/components/status-badge";
@@ -51,56 +53,79 @@ function RelatoriosInner() {
   const [journalData, setJournalData] = useState<any>(null);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Carregar empresas e períodos inicialmente
   useEffect(() => {
+    let active = true;
     (async () => {
-      const [cRes, pRes] = await Promise.all([
-        fetch("/api/companies?status=ALL"),
-        fetch("/api/periods"),
-      ]);
-      const [cJson, pJson] = await Promise.all([cRes.json(), pRes.json()]);
-      const comps: CompanyOpt[] = cJson.companies ?? [];
-      const pers: PeriodOpt[] = pJson.periods ?? [];
-      setCompanies(comps);
-      setPeriods(pers);
+      try {
+        const [cJson, pJson] = await Promise.all([
+          apiFetchJson<{ companies?: CompanyOpt[] }>("/api/companies?status=ALL"),
+          apiFetchJson<{ periods?: PeriodOpt[] }>("/api/periods"),
+        ]);
+        if (!active) return;
+        const comps: CompanyOpt[] = cJson.companies ?? [];
+        const pers: PeriodOpt[] = pJson.periods ?? [];
+        setCompanies(comps);
+        setPeriods(pers);
 
-      const chosenCompany = companyId || comps[0]?.id || "";
-      if (chosenCompany && !companyId) {
-        setCompanyId(chosenCompany);
-      }
-      if (chosenCompany && !periodId) {
-        const openP = pers.find((p) => p.companyId === chosenCompany && p.status === "OPEN");
-        if (openP) setPeriodId(openP.id);
+        const chosenCompany = companyId || comps[0]?.id || "";
+        if (chosenCompany && !companyId) {
+          setCompanyId(chosenCompany);
+        }
+        if (chosenCompany && !periodId) {
+          const openP = pers.find((p) => p.companyId === chosenCompany && p.status === "OPEN");
+          if (openP) setPeriodId(openP.id);
+        }
+      } catch (err) {
+        if (active) {
+          setLoadError(err instanceof Error ? err.message : "Erro ao carregar filtros dos relatórios.");
+        }
       }
     })();
+    return () => {
+      active = false;
+    };
   }, [companyId, periodId]);
 
   // Carregar contas e diários quando muda a empresa
   useEffect(() => {
     if (!companyId) return;
+    let active = true;
     (async () => {
-      const [aRes, jRes] = await Promise.all([
-        fetch(`/api/accounts?companyId=${companyId}`),
-        fetch(`/api/journals?companyId=${companyId}`),
-      ]);
-      const [aJson, jJson] = await Promise.all([aRes.json(), jRes.json()]);
-      const accs: AccountOpt[] = aJson.accounts ?? [];
-      setAccounts(accs);
-      setJournals(jJson.journals ?? []);
-      if (!accountId && accs.length > 0) setAccountId(accs[0].id);
+      try {
+        const [aJson, jJson] = await Promise.all([
+          apiFetchJson<{ accounts?: AccountOpt[] }>(`/api/accounts?companyId=${companyId}`),
+          apiFetchJson<{ journals?: JournalOpt[] }>(`/api/journals?companyId=${companyId}`),
+        ]);
+        if (!active) return;
+        const accs: AccountOpt[] = aJson.accounts ?? [];
+        setAccounts(accs);
+        setJournals(jJson.journals ?? []);
+        if (!accountId && accs.length > 0) setAccountId(accs[0].id);
+      } catch (err) {
+        if (active) {
+          setLoadError(err instanceof Error ? err.message : "Erro ao carregar contas e diários.");
+        }
+      }
     })();
+    return () => {
+      active = false;
+    };
   }, [companyId, accountId]);
 
   const loadReport = useCallback(async () => {
+    setLoadError(null);
     if (tab === "audit") {
       setLoading(true);
       try {
         const qs = new URLSearchParams();
         if (companyId) qs.set("companyId", companyId);
-        const res = await fetch(`/api/audit?${qs}`);
-        const data = await res.json();
+        const data = await apiFetchJson<{ logs?: any[] }>(`/api/audit?${qs}`);
         setAuditLogs(data.logs ?? []);
+      } catch (err) {
+        setLoadError(err instanceof Error ? err.message : "Erro ao carregar trilho de auditoria.");
       } finally {
         setLoading(false);
       }
@@ -115,17 +140,16 @@ function RelatoriosInner() {
       if (journalId) qs.set("journalId", journalId);
 
       if (tab === "trial-balance") {
-        const res = await fetch(`/api/reports/trial-balance?${qs}`);
-        setTrialData(await res.json());
+        setTrialData(await apiFetchJson(`/api/reports/trial-balance?${qs}`));
       } else if (tab === "journal") {
         if (accountId) qs.set("accountId", accountId);
-        const res = await fetch(`/api/reports/journal?${qs}`);
-        setJournalData(await res.json());
+        setJournalData(await apiFetchJson(`/api/reports/journal?${qs}`));
       } else if (tab === "ledger" && accountId) {
         qs.set("accountId", accountId);
-        const res = await fetch(`/api/reports/ledger?${qs}`);
-        setLedgerData(await res.json());
+        setLedgerData(await apiFetchJson(`/api/reports/ledger?${qs}`));
       }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Erro ao gerar relatório.");
     } finally {
       setLoading(false);
     }
@@ -289,6 +313,7 @@ function RelatoriosInner() {
       </div>
 
       {/* CONTEÚDO: BALANCETE */}
+      {loadError ? <LoadErrorBanner message={loadError} onRetry={loadReport} /> : null}
       {tab === "trial-balance" ? (
         <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
           {loading || !trialData ? (

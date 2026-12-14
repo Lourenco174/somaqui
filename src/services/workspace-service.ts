@@ -4,7 +4,6 @@ import type { AppDb } from "@/db";
 import {
   companies,
   companyAccess,
-  sessions,
   users,
   workspaceMembers,
   workspaces,
@@ -13,9 +12,11 @@ import {
   assertRole,
   createSessionRecord,
   hashPassword,
+  rotateSessionWorkspace,
   verifyPassword,
   type AuthContext,
 } from "@/lib/auth";
+import { isDemoModeEnabled } from "@/lib/env";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "@/lib/errors";
 import { slugify } from "@/lib/format";
 import type { Role } from "@/lib/validation";
@@ -85,13 +86,17 @@ export async function registerWorkspaceAndAdmin(
     after: { name: ws.name, slug: ws.slug, defaultCurrency: ws.defaultCurrency },
   });
 
-  const session = await createSessionRecord(db, user.id, ws.id);
+  const session = await createSessionRecord(db, user.id, ws.id, {
+    email: user.email,
+    isDemoWorkspace: false,
+  });
   return { workspace: ws, user, session };
 }
 
 export async function loginWithEmailPassword(
   db: AppDb,
-  input: { email: string; password: string }
+  input: { email: string; password: string },
+  opts?: { demoModeEnabled?: boolean }
 ) {
   const emailNormalized = input.email.trim().toLowerCase();
   const rows = await db
@@ -105,20 +110,39 @@ export async function loginWithEmailPassword(
     throw new UnauthorizedError("E-mail ou palavra-passe incorrectos.");
   }
 
-  const memberships = await db
-    .select({ workspaceId: workspaceMembers.workspaceId })
+  const allMemberships = await db
+    .select({
+      workspaceId: workspaceMembers.workspaceId,
+      isDemo: workspaces.isDemo,
+    })
     .from(workspaceMembers)
-    .where(eq(workspaceMembers.userId, user.id))
-    .limit(1);
+    .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
+    .where(eq(workspaceMembers.userId, user.id));
 
-  if (memberships.length === 0) {
+  if (allMemberships.length === 0) {
     throw new UnauthorizedError("Esta conta não pertence a nenhum escritório activo.");
   }
 
-  const session = await createSessionRecord(db, user.id, memberships[0].workspaceId);
+  const demoAllowed = opts?.demoModeEnabled ?? isDemoModeEnabled();
+  const allowedMemberships = demoAllowed
+    ? allMemberships
+    : allMemberships.filter((m) => !m.isDemo);
+
+  if (allowedMemberships.length === 0) {
+    throw new UnauthorizedError(
+      "As contas de demonstração estão desactivadas neste ambiente de produção."
+    );
+  }
+
+  const chosen = allowedMemberships[0];
+  const session = await createSessionRecord(db, user.id, chosen.workspaceId, {
+    email: user.email,
+    isDemoWorkspace: chosen.isDemo,
+  });
   return {
     user: { id: user.id, email: user.email, name: user.name },
-    workspaceId: memberships[0].workspaceId,
+    workspaceId: chosen.workspaceId,
+    isDemoWorkspace: chosen.isDemo,
     session,
   };
 }
@@ -126,11 +150,16 @@ export async function loginWithEmailPassword(
 export async function switchActiveWorkspace(
   db: AppDb,
   ctx: AuthContext,
-  targetWorkspaceId: string
+  targetWorkspaceId: string,
+  opts?: { demoModeEnabled?: boolean }
 ) {
   const member = await db
-    .select({ workspaceId: workspaceMembers.workspaceId })
+    .select({
+      workspaceId: workspaceMembers.workspaceId,
+      isDemo: workspaces.isDemo,
+    })
     .from(workspaceMembers)
+    .innerJoin(workspaces, eq(workspaceMembers.workspaceId, workspaces.id))
     .where(
       and(
         eq(workspaceMembers.userId, ctx.user.id),
@@ -143,10 +172,13 @@ export async function switchActiveWorkspace(
     throw new NotFoundError("Escritório não encontrado ou sem acesso.");
   }
 
-  await db
-    .update(sessions)
-    .set({ activeWorkspaceId: targetWorkspaceId })
-    .where(eq(sessions.id, ctx.sessionId));
+  const demoAllowed = opts?.demoModeEnabled ?? isDemoModeEnabled();
+  if (!demoAllowed && member[0].isDemo) {
+    throw new NotFoundError("Escritório de demonstração indisponível neste ambiente.");
+  }
+
+  const rotated = await rotateSessionWorkspace(db, ctx, targetWorkspaceId, member[0].isDemo);
+  return rotated;
 }
 
 export async function createWorkspaceForExistingAdmin(
@@ -179,10 +211,7 @@ export async function createWorkspaceForExistingAdmin(
     allCompanies: true,
   });
 
-  await db
-    .update(sessions)
-    .set({ activeWorkspaceId: ws.id })
-    .where(eq(sessions.id, ctx.sessionId));
+  const rotated = await rotateSessionWorkspace(db, ctx, ws.id, false);
 
   await recordAudit(db, {
     workspaceId: ws.id,
@@ -195,7 +224,7 @@ export async function createWorkspaceForExistingAdmin(
     after: { name: ws.name, slug: ws.slug },
   });
 
-  return ws;
+  return { workspace: ws, session: rotated };
 }
 
 export async function listWorkspaceMembers(db: AppDb, ctx: AuthContext) {
