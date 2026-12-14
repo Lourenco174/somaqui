@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+:root {
+  --somaqui-ivory: #faf8f2;
+  --somaqui-night: #17243a;
+  --somaqui-night-soft: #263957;
+  --somaqui-mint: #16b89a;
+  --somaqui-mint-dark: #0e8a73;
+  --somaqui-border: #e5e1d7;
+  --somaqui-muted: #5a6578;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--somaqui-ivory);
+  color: var(--somaqui-night);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Foco acessível visível para navegação por teclado */
+:focus-visible {
+  outline: 2px solid var(--somaqui-mint);
+  outline-offset: 2px;
+}

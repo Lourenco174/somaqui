@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Next.js
+.next/
+out/
+
+# Local runtime data & environment secrets
+.env
+.env.local
+.env.*.local
+.data/
+
+# Vercel
+.vercel/
+
+# Logs & misc
+*.log
+.DS_Store
+Thumbs.db
+coverage/

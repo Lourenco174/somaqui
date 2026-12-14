@@ -1,0 +1,288 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { Building2, Plus, Search, X } from "lucide-react";
+import { StatusBadge } from "@/components/status-badge";
+import { formatDateAO } from "@/lib/format";
+
+interface Company {
+  id: string;
+  name: string;
+  nif: string;
+  defaultCurrency: string;
+  status: string;
+  notes: string;
+  isDemo: boolean;
+  createdAt: string;
+}
+
+export default function EmpresasPage() {
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "ARCHIVED" | "ALL">("ACTIVE");
+  const [showCreate, setShowCreate] = useState(false);
+
+  const [name, setName] = useState("");
+  const [nif, setNif] = useState("");
+  const [notes, setNotes] = useState("");
+  const [seedStarterChart, setSeedStarterChart] = useState(true);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [role, setRole] = useState<string>("TECHNICIAN");
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({ status: statusFilter });
+      if (search.trim()) params.set("search", search.trim());
+      const [compRes, meRes] = await Promise.all([
+        fetch(`/api/companies?${params}`),
+        fetch("/api/auth/me"),
+      ]);
+      const compData = await compRes.json();
+      const meData = await meRes.json();
+      setCompanies(compData.companies ?? []);
+      if (meData.role) setRole(meData.role);
+    } finally {
+      setLoading(false);
+    }
+  }, [search, statusFilter]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/companies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          nif,
+          defaultCurrency: "AOA",
+          notes,
+          seedStarterChart,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFormError(data.error ?? "Erro ao criar empresa.");
+        return;
+      }
+      setName("");
+      setNif("");
+      setNotes("");
+      setShowCreate(false);
+      await loadData();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const canManage = role === "ADMIN" || role === "ACCOUNTANT";
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-[#17243A]">
+            Empresas-clientes
+          </h1>
+          <p className="text-sm text-[#5A6578] mt-0.5">
+            Cada empresa tem períodos, plano de contas, documentos, tarefas e lançamentos isolados.
+          </p>
+        </div>
+        {canManage ? (
+          <button
+            type="button"
+            onClick={() => setShowCreate((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-medium text-white cursor-pointer self-start"
+          >
+            {showCreate ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4 text-[#16B89A]" />}
+            <span>{showCreate ? "Fechar formulário" : "Nova empresa"}</span>
+          </button>
+        ) : null}
+      </div>
+
+      {showCreate ? (
+        <form
+          onSubmit={handleCreate}
+          className="rounded-xl border border-[#16B89A]/50 bg-white p-5 space-y-4"
+        >
+          <h2 className="text-base font-semibold text-[#17243A]">Registar nova empresa-cliente</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-2">
+              <label htmlFor="c-name" className="block text-xs font-semibold text-[#17243A] mb-1">
+                Denominação social
+              </label>
+              <input
+                id="c-name"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Ex.: Huambo Comércio e Serviços, Lda."
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="c-nif" className="block text-xs font-semibold text-[#17243A] mb-1">
+                NIF (registo manual)
+              </label>
+              <input
+                id="c-nif"
+                required
+                value={nif}
+                onChange={(e) => setNif(e.target.value)}
+                placeholder="Ex.: 5401000033"
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono"
+              />
+              <p className="text-[11px] text-[#5A6578] mt-1">Sem validação online de NIF no MVP.</p>
+            </div>
+          </div>
+          <div>
+            <label htmlFor="c-notes" className="block text-xs font-semibold text-[#17243A] mb-1">
+              Observações internas do escritório
+            </label>
+            <textarea
+              id="c-notes"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Notas sobre regime, contacto ou rotina de fecho..."
+              className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+            />
+          </div>
+          <label className="inline-flex items-start gap-2 text-xs text-[#4A576B] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={seedStarterChart}
+              onChange={(e) => setSeedStarterChart(e.target.checked)}
+              className="mt-0.5 accent-[#16B89A]"
+            />
+            <span>
+              Criar plano de contas base configurável (marcado como <em>Por validar</em> até revisão
+              de contabilista em Angola) e diários iniciais em AOA.
+            </span>
+          </label>
+          {formError ? (
+            <div role="alert" className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-sm text-rose-900">
+              {formError}
+            </div>
+          ) : null}
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
+            >
+              {submitting ? "A guardar..." : "Guardar empresa"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreate(false)}
+              className="rounded-lg border border-[#E5E1D7] px-4 py-2 text-sm text-[#4A576B] hover:bg-[#FAF8F2] cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      {/* Filtros */}
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search
+            className="h-4 w-4 text-[#6D7A8E] absolute left-3 top-1/2 -translate-y-1/2"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Pesquisar empresa por nome ou NIF..."
+            className="w-full rounded-lg border border-[#E5E1D7] bg-white pl-9 pr-3 py-2 text-sm"
+          />
+        </div>
+        <select
+          aria-label="Filtrar estado das empresas"
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as "ACTIVE" | "ARCHIVED" | "ALL")}
+          className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
+        >
+          <option value="ACTIVE">Activas</option>
+          <option value="ARCHIVED">Arquivadas</option>
+          <option value="ALL">Todas</option>
+        </select>
+      </div>
+
+      {/* Lista */}
+      <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
+        {loading ? (
+          <div className="p-8 text-sm text-[#5A6578]">A carregar empresas...</div>
+        ) : companies.length === 0 ? (
+          <div className="p-10 text-center space-y-2">
+            <Building2 className="h-8 w-8 text-[#94A3B8] mx-auto" aria-hidden="true" />
+            <p className="text-sm font-medium text-[#17243A]">Nenhuma empresa encontrada.</p>
+            <p className="text-xs text-[#5A6578]">
+              Ajuste os filtros ou registe uma nova empresa-cliente para começar.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-[#FAF8F2] text-xs uppercase tracking-wider text-[#5A6578] border-b border-[#ECE8DF]">
+                <tr>
+                  <th className="px-5 py-3 font-semibold">Empresa</th>
+                  <th className="px-4 py-3 font-semibold">NIF</th>
+                  <th className="px-4 py-3 font-semibold">Moeda</th>
+                  <th className="px-4 py-3 font-semibold">Estado</th>
+                  <th className="px-4 py-3 font-semibold">Criada em</th>
+                  <th className="px-5 py-3 font-semibold text-right">Detalhe</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ECE8DF]">
+                {companies.map((c) => (
+                  <tr key={c.id} className="hover:bg-[#FAF8F2]/60">
+                    <td className="px-5 py-3.5">
+                      <Link
+                        href={`/empresas/${c.id}`}
+                        className="font-semibold text-[#17243A] hover:text-[#0E8A73]"
+                      >
+                        {c.name}
+                      </Link>
+                      {c.notes ? (
+                        <p className="text-xs text-[#5A6578] line-clamp-1 mt-0.5">{c.notes}</p>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3.5 font-mono text-xs text-[#4A576B]">{c.nif}</td>
+                    <td className="px-4 py-3.5 text-xs font-medium">{c.defaultCurrency}</td>
+                    <td className="px-4 py-3.5">
+                      <StatusBadge status={c.status} />
+                    </td>
+                    <td className="px-4 py-3.5 text-xs text-[#5A6578]">
+                      {formatDateAO(c.createdAt)}
+                    </td>
+                    <td className="px-5 py-3.5 text-right">
+                      <Link
+                        href={`/empresas/${c.id}`}
+                        className="text-xs font-semibold text-[#17243A] hover:text-[#0E8A73]"
+                      >
+                        Gerir →
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

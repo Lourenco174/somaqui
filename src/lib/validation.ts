@@ -1,0 +1,259 @@
+import { z } from "zod";
+
+export const ROLE_VALUES = ["ADMIN", "ACCOUNTANT", "TECHNICIAN"] as const;
+export type Role = (typeof ROLE_VALUES)[number];
+
+export const COMPANY_STATUS_VALUES = ["ACTIVE", "ARCHIVED"] as const;
+export type CompanyStatus = (typeof COMPANY_STATUS_VALUES)[number];
+
+export const PERIOD_STATUS_VALUES = ["OPEN", "CLOSED"] as const;
+export type PeriodStatus = (typeof PERIOD_STATUS_VALUES)[number];
+
+export const ACCOUNT_TYPE_VALUES = [
+  "ASSET",
+  "LIABILITY",
+  "EQUITY",
+  "REVENUE",
+  "EXPENSE",
+] as const;
+export type AccountType = (typeof ACCOUNT_TYPE_VALUES)[number];
+
+export const NORMAL_BALANCE_VALUES = ["DEBIT", "CREDIT"] as const;
+export type NormalBalance = (typeof NORMAL_BALANCE_VALUES)[number];
+
+export const DOCUMENT_STATUS_VALUES = [
+  "TO_PROCESS",
+  "IN_REVIEW",
+  "PENDING",
+  "POSTED",
+] as const;
+export type DocumentStatus = (typeof DOCUMENT_STATUS_VALUES)[number];
+
+export const TASK_STATUS_VALUES = ["TODO", "IN_PROGRESS", "WAITING", "DONE"] as const;
+export type TaskStatus = (typeof TASK_STATUS_VALUES)[number];
+
+export const TASK_PRIORITY_VALUES = ["LOW", "MEDIUM", "HIGH"] as const;
+export type TaskPriority = (typeof TASK_PRIORITY_VALUES)[number];
+
+export const ENTRY_STATUS_VALUES = ["DRAFT", "SUBMITTED", "POSTED", "REVERSED"] as const;
+export type EntryStatus = (typeof ENTRY_STATUS_VALUES)[number];
+
+const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
+
+export const loginSchema = z.object({
+  email: z.string().trim().email("Indique um e-mail válido."),
+  password: z.string().min(6, "A palavra-passe deve ter pelo menos 6 caracteres."),
+});
+
+export const registerWorkspaceSchema = z.object({
+  workspaceName: z.string().trim().min(2, "Indique o nome do escritório.").max(120),
+  adminName: z.string().trim().min(2, "Indique o seu nome completo.").max(120),
+  email: z.string().trim().email("Indique um e-mail válido."),
+  password: z.string().min(8, "A palavra-passe deve ter pelo menos 8 caracteres.").max(128),
+});
+
+export const createUserSchema = z.object({
+  name: z.string().trim().min(2, "Nome obrigatório.").max(120),
+  email: z.string().trim().email("E-mail inválido."),
+  password: z.string().min(8, "Palavra-passe com mínimo de 8 caracteres.").max(128),
+  role: z.enum(ROLE_VALUES),
+  allCompanies: z.boolean().default(true),
+  companyIds: z.array(z.string().uuid()).optional(),
+});
+
+export const updateMemberSchema = z.object({
+  role: z.enum(ROLE_VALUES).optional(),
+  allCompanies: z.boolean().optional(),
+  companyIds: z.array(z.string().uuid()).optional(),
+  isActive: z.boolean().optional(),
+});
+
+export const companySchema = z.object({
+  name: z.string().trim().min(2, "Indique a denominação da empresa.").max(160),
+  nif: z
+    .string()
+    .trim()
+    .min(5, "Indique o NIF (texto livre, sem validação online).")
+    .max(40),
+  defaultCurrency: z.string().trim().min(3).max(6).default("AOA"),
+  notes: z.string().trim().max(2000).optional().default(""),
+  seedStarterChart: z.boolean().optional().default(true),
+});
+
+export const updateCompanySchema = z.object({
+  name: z.string().trim().min(2).max(160).optional(),
+  nif: z.string().trim().min(5).max(40).optional(),
+  defaultCurrency: z.string().trim().min(3).max(6).optional(),
+  status: z.enum(COMPANY_STATUS_VALUES).optional(),
+  notes: z.string().trim().max(2000).optional(),
+});
+
+export const periodSchema = z
+  .object({
+    companyId: z.string().uuid("Empresa inválida."),
+    name: z.string().trim().min(2, "Indique o nome do período (ex.: Novembro 2026).").max(80),
+    startDate: z.string().regex(isoDateRegex, "Data de início inválida (AAAA-MM-DD)."),
+    endDate: z.string().regex(isoDateRegex, "Data de fim inválida (AAAA-MM-DD)."),
+  })
+  .refine((v) => v.startDate <= v.endDate, {
+    message: "A data de início deve ser anterior ou igual à data de fim.",
+    path: ["endDate"],
+  });
+
+export const reopenPeriodSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(8, "Indique o motivo da reabertura (mínimo 8 caracteres) para registo em auditoria.")
+    .max(500),
+});
+
+export const accountSchema = z.object({
+  companyId: z.string().uuid("Empresa inválida."),
+  code: z
+    .string()
+    .trim()
+    .min(1, "Indique o código da conta.")
+    .max(24)
+    .regex(/^[0-9A-Za-z.\-]+$/, "Código deve conter apenas números, letras, pontos ou hífen."),
+  name: z.string().trim().min(2, "Indique a designação da conta.").max(160),
+  type: z.enum(ACCOUNT_TYPE_VALUES),
+  normalBalance: z.enum(NORMAL_BALANCE_VALUES),
+  parentCode: z.string().trim().max(24).optional().nullable(),
+  notes: z.string().trim().max(500).optional().default(""),
+});
+
+export const updateAccountSchema = z.object({
+  name: z.string().trim().min(2).max(160).optional(),
+  type: z.enum(ACCOUNT_TYPE_VALUES).optional(),
+  normalBalance: z.enum(NORMAL_BALANCE_VALUES).optional(),
+  isActive: z.boolean().optional(),
+  validationStatus: z.enum(["PENDING_VALIDATION", "VALIDATED"]).optional(),
+  notes: z.string().trim().max(500).optional(),
+});
+
+export const journalSchema = z.object({
+  companyId: z.string().uuid("Empresa inválida."),
+  code: z
+    .string()
+    .trim()
+    .min(1, "Indique o código do diário.")
+    .max(16)
+    .regex(/^[A-Za-z0-9\-]+$/, "Use apenas letras ou números no código do diário."),
+  name: z.string().trim().min(2, "Indique o nome do diário.").max(100),
+});
+
+export const documentSchema = z.object({
+  companyId: z.string().uuid("Selecione a empresa."),
+  periodId: z.string().uuid("Selecione o período contabilístico."),
+  docType: z.string().trim().min(2, "Indique o tipo de documento.").max(60),
+  docNumber: z.string().trim().min(1, "Indique o número do documento.").max(80),
+  docDate: z.string().regex(isoDateRegex, "Data do documento inválida."),
+  description: z.string().trim().min(2, "Indique uma descrição clara.").max(300),
+  amountMinor: z
+    .number()
+    .int("O valor interno deve ser inteiro em cêntimos.")
+    .nonnegative("O valor não pode ser negativo."),
+  status: z.enum(DOCUMENT_STATUS_VALUES).optional().default("TO_PROCESS"),
+  assignedToUserId: z.string().uuid().optional().nullable(),
+  notes: z.string().trim().max(2000).optional().default(""),
+});
+
+export const updateDocumentSchema = z.object({
+  docType: z.string().trim().min(2).max(60).optional(),
+  docNumber: z.string().trim().min(1).max(80).optional(),
+  docDate: z.string().regex(isoDateRegex).optional(),
+  description: z.string().trim().min(2).max(300).optional(),
+  amountMinor: z.number().int().nonnegative().optional(),
+  status: z.enum(DOCUMENT_STATUS_VALUES).optional(),
+  assignedToUserId: z.string().uuid().optional().nullable(),
+  notes: z.string().trim().max(2000).optional(),
+  confirmNotDuplicate: z.boolean().optional(),
+});
+
+export const taskSchema = z.object({
+  companyId: z.string().uuid("Selecione a empresa."),
+  periodId: z.string().uuid().optional().nullable(),
+  documentId: z.string().uuid().optional().nullable(),
+  title: z.string().trim().min(2, "Indique o título da tarefa.").max(200),
+  description: z.string().trim().max(2000).optional().default(""),
+  dueDate: z.string().regex(isoDateRegex, "Prazo inválido.").optional().nullable(),
+  status: z.enum(TASK_STATUS_VALUES).optional().default("TODO"),
+  priority: z.enum(TASK_PRIORITY_VALUES).optional().default("MEDIUM"),
+  assignedToUserId: z.string().uuid().optional().nullable(),
+});
+
+export const updateTaskSchema = z.object({
+  title: z.string().trim().min(2).max(200).optional(),
+  description: z.string().trim().max(2000).optional(),
+  dueDate: z.string().regex(isoDateRegex).optional().nullable(),
+  status: z.enum(TASK_STATUS_VALUES).optional(),
+  priority: z.enum(TASK_PRIORITY_VALUES).optional(),
+  assignedToUserId: z.string().uuid().optional().nullable(),
+});
+
+export const entryLineInputSchema = z
+  .object({
+    accountId: z.string().uuid("Selecione uma conta válida."),
+    description: z.string().trim().min(1, "Descrição da linha obrigatória.").max(300),
+    sourceDocumentId: z.string().uuid().optional().nullable(),
+    lineDate: z.string().regex(isoDateRegex, "Data da linha inválida.").optional(),
+    debitMinor: z.number().int().nonnegative("Débito não pode ser negativo."),
+    creditMinor: z.number().int().nonnegative("Crédito não pode ser negativo."),
+  })
+  .refine(
+    (line) =>
+      (line.debitMinor > 0 && line.creditMinor === 0) ||
+      (line.creditMinor > 0 && line.debitMinor === 0),
+    {
+      message: "Cada linha deve ter valor positivo em Débito OU em Crédito (nunca ambos ou zero).",
+    }
+  );
+
+export const createEntrySchema = z.object({
+  companyId: z.string().uuid("Selecione a empresa."),
+  periodId: z.string().uuid("Selecione o período."),
+  journalId: z.string().uuid("Selecione o diário."),
+  entryDate: z.string().regex(isoDateRegex, "Data do lançamento inválida."),
+  description: z.string().trim().min(2, "Indique a descrição do lançamento.").max(300),
+  sourceDocumentId: z.string().uuid().optional().nullable(),
+  lines: z
+    .array(entryLineInputSchema)
+    .min(2, "Um lançamento em partidas dobradas requer pelo menos 2 linhas."),
+});
+
+export const updateEntrySchema = z.object({
+  journalId: z.string().uuid().optional(),
+  entryDate: z.string().regex(isoDateRegex).optional(),
+  description: z.string().trim().min(2).max(300).optional(),
+  sourceDocumentId: z.string().uuid().optional().nullable(),
+  lines: z
+    .array(entryLineInputSchema)
+    .min(2, "Um lançamento requer pelo menos 2 linhas.")
+    .optional(),
+});
+
+export const reverseEntrySchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Indique o motivo do estorno (mínimo 5 caracteres).")
+    .max(500),
+  reversalDate: z.string().regex(isoDateRegex, "Data do estorno inválida.").optional(),
+});
+
+export const entryTemplateSchema = z.object({
+  companyId: z.string().uuid("Selecione a empresa."),
+  journalId: z.string().uuid("Selecione o diário."),
+  name: z.string().trim().min(2, "Nome do modelo obrigatório.").max(120),
+  description: z.string().trim().max(300).optional().default(""),
+  lines: z
+    .array(
+      z.object({
+        accountId: z.string().uuid(),
+        description: z.string().trim().min(1).max(300),
+        side: z.enum(["DEBIT", "CREDIT"]),
+      })
+    )
+    .min(2, "Um modelo deve ter pelo menos 2 linhas (débito e crédito)."),
+});

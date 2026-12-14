@@ -1,0 +1,244 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  BarChart3,
+  BookOpen,
+  Building2,
+  CheckSquare,
+  FileText,
+  Info,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Users,
+  X,
+} from "lucide-react";
+import { SomaquiWordmark } from "./somaqui-logo";
+import type { StorageMode } from "@/db";
+import type { Role } from "@/lib/validation";
+
+interface NavSessionProps {
+  user: { id: string; name: string; email: string };
+  workspace: { id: string; name: string; slug: string; defaultCurrency: string; isDemo: boolean };
+  role: Role;
+  workspaces: { id: string; name: string; slug: string; role: Role; isDemo: boolean }[];
+  storage: StorageMode;
+  children: React.ReactNode;
+}
+
+const NAV_ITEMS = [
+  { href: "/", label: "Visão geral", Icon: LayoutDashboard },
+  { href: "/empresas", label: "Empresas", Icon: Building2 },
+  { href: "/documentos", label: "Documentos", Icon: FileText },
+  { href: "/tarefas", label: "Tarefas", Icon: CheckSquare },
+  { href: "/lancamentos", label: "Lançamentos", Icon: BookOpen },
+  { href: "/relatorios", label: "Relatórios", Icon: BarChart3 },
+];
+
+const ROLE_LABELS: Record<Role, string> = {
+  ADMIN: "Administrador",
+  ACCOUNTANT: "Contabilista",
+  TECHNICIAN: "Técnico",
+};
+
+export function AppShell({
+  user,
+  workspace,
+  role,
+  workspaces,
+  storage,
+  children,
+}: NavSessionProps) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  }
+
+  async function handleSwitchWorkspace(workspaceId: string) {
+    if (workspaceId === workspace.id) return;
+    setSwitching(true);
+    try {
+      await fetch("/api/workspaces/switch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId }),
+      });
+      router.push("/");
+      router.refresh();
+    } finally {
+      setSwitching(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FAF8F2] text-[#17243A]">
+      {/* Faixa transparente de ambiente demonstração ou armazenamento temporário */}
+      {workspace.isDemo || !storage.isPersistent ? (
+        <div className="bg-[#17243A] text-[#FAF8F2] text-xs px-4 py-1.5">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5">
+              <Info className="h-3.5 w-3.5 text-[#16B89A] shrink-0" aria-hidden="true" />
+              {workspace.isDemo
+                ? "Ambiente de demonstração com dados fictícios (não representa clientes reais nem certificação AGT)."
+                : "MVP Somaqui — planos de contas e relatórios sujeitos a validação por contabilista em Angola."}
+            </span>
+            {!storage.isPersistent ? (
+              <span className="text-[#9EEBD9] font-medium">{storage.label}</span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Barra superior limpa e previsível */}
+      <header className="sticky top-0 z-30 border-b border-[#E5E1D7] bg-white/95 backdrop-blur-xs">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-4 min-w-0">
+            <Link
+              href="/"
+              className="shrink-0 focus-visible:outline-2 rounded-md"
+              aria-label="Somaqui — Ir para Visão geral"
+            >
+              <SomaquiWordmark className="h-7 w-auto" />
+            </Link>
+
+            <nav className="hidden lg:flex items-center gap-0.5" aria-label="Navegação principal">
+              {NAV_ITEMS.map(({ href, label, Icon }) => {
+                const isActive =
+                  href === "/" ? pathname === "/" : pathname.startsWith(href);
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      isActive
+                        ? "bg-[#17243A] text-white"
+                        : "text-[#4A576B] hover:bg-[#FAF8F2] hover:text-[#17243A]"
+                    }`}
+                  >
+                    <Icon
+                      className={`h-3.5 w-3.5 shrink-0 ${isActive ? "text-[#16B89A]" : "text-[#6D7A8E]"}`}
+                      aria-hidden="true"
+                    />
+                    <span>{label}</span>
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Selector de escritório */}
+            {workspaces.length > 1 ? (
+              <select
+                aria-label="Escritório activo"
+                value={workspace.id}
+                disabled={switching}
+                onChange={(e) => handleSwitchWorkspace(e.target.value)}
+                className="hidden xl:block max-w-[165px] truncate rounded-lg border border-[#E5E1D7] bg-[#FAF8F2] px-2.5 py-1.5 text-xs font-medium text-[#17243A]"
+              >
+                {workspaces.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="hidden xl:inline-block max-w-[165px] truncate rounded-lg border border-[#E5E1D7] bg-[#FAF8F2] px-2.5 py-1.5 text-xs font-medium text-[#17243A]">
+                {workspace.name}
+              </span>
+            )}
+
+            {role === "ADMIN" ? (
+              <Link
+                href="/equipa"
+                className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                  pathname.startsWith("/equipa")
+                    ? "border-[#17243A] bg-[#17243A] text-white"
+                    : "border-[#E5E1D7] bg-white text-[#17243A] hover:bg-[#FAF8F2]"
+                }`}
+              >
+                <Users className="h-3.5 w-3.5 text-[#16B89A]" aria-hidden="true" />
+                <span>Equipa</span>
+              </Link>
+            ) : null}
+
+            <div className="hidden sm:flex flex-col items-end leading-tight whitespace-nowrap">
+              <span className="text-xs font-semibold text-[#17243A]">{user.name}</span>
+              <span className="text-[11px] text-[#5A6578]">{ROLE_LABELS[role]}</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Terminar sessão"
+              aria-label="Terminar sessão"
+              className="inline-flex items-center justify-center rounded-lg border border-[#E5E1D7] p-2 text-[#4A576B] hover:bg-[#FAF8F2] hover:text-[#17243A] cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileOpen((v) => !v)}
+              aria-label="Abrir menu de navegação"
+              className="lg:hidden inline-flex items-center justify-center rounded-lg border border-[#E5E1D7] p-2 text-[#17243A] cursor-pointer"
+            >
+              {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Menu tablet / mobile */}
+        {mobileOpen ? (
+          <div className="lg:hidden border-t border-[#E5E1D7] bg-white px-4 py-3 space-y-1">
+            <div className="pb-2 mb-2 border-b border-[#ECE8DF] text-xs text-[#5A6578]">
+              <strong className="text-[#17243A]">{workspace.name}</strong> · {user.name} (
+              {ROLE_LABELS[role]})
+            </div>
+            {NAV_ITEMS.map(({ href, label, Icon }) => {
+              const isActive = href === "/" ? pathname === "/" : pathname.startsWith(href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={() => setMobileOpen(false)}
+                  className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${
+                    isActive
+                      ? "bg-[#17243A] text-white"
+                      : "text-[#4A576B] hover:bg-[#FAF8F2]"
+                  }`}
+                >
+                  <Icon
+                    className={`h-4 w-4 ${isActive ? "text-[#16B89A]" : "text-[#6D7A8E]"}`}
+                  />
+                  {label}
+                </Link>
+              );
+            })}
+            {role === "ADMIN" ? (
+              <Link
+                href="/equipa"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#4A576B] hover:bg-[#FAF8F2]"
+              >
+                <Users className="h-4 w-4 text-[#16B89A]" />
+                Equipa e Permissões
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
+      </header>
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">{children}</main>
+    </div>
+  );
+}

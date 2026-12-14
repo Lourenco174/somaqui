@@ -1,0 +1,333 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { Building2, Plus, Shield, Users } from "lucide-react";
+
+interface MemberItem {
+  memberId: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: "ADMIN" | "ACCOUNTANT" | "TECHNICIAN";
+  allCompanies: boolean;
+  companyIds: string[] | null;
+  isActive: boolean;
+}
+
+interface CompanyOpt {
+  id: string;
+  name: string;
+}
+
+const ROLE_LABELS = {
+  ADMIN: "Administrador do escritório",
+  ACCOUNTANT: "Contabilista / Supervisor",
+  TECHNICIAN: "Técnico contabilístico",
+};
+
+export default function EquipaPage() {
+  const [members, setMembers] = useState<MemberItem[]>([]);
+  const [companies, setCompanies] = useState<CompanyOpt[]>([]);
+  const [myRole, setMyRole] = useState<string>("TECHNICIAN");
+  const [loading, setLoading] = useState(true);
+  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  // Novo utilizador
+  const [uName, setUName] = useState("");
+  const [uEmail, setUEmail] = useState("");
+  const [uPass, setUPass] = useState("");
+  const [uRole, setURole] = useState<"ADMIN" | "ACCOUNTANT" | "TECHNICIAN">("TECHNICIAN");
+  const [uAllCompanies, setUAllCompanies] = useState(true);
+  const [uCompanyIds, setUCompanyIds] = useState<string[]>([]);
+
+  // Novo escritório
+  const [wsName, setWsName] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [mRes, cRes, meRes] = await Promise.all([
+        fetch("/api/workspace/members"),
+        fetch("/api/companies?status=ALL"),
+        fetch("/api/auth/me"),
+      ]);
+      const [mJson, cJson, meJson] = await Promise.all([mRes.json(), cRes.json(), meRes.json()]);
+      setMembers(mJson.members ?? []);
+      setCompanies(cJson.companies ?? []);
+      if (meJson.role) setMyRole(meJson.role);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function handleAddUser(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    const res = await fetch("/api/workspace/members", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: uName,
+        email: uEmail,
+        password: uPass,
+        role: uRole,
+        allCompanies: uRole === "ADMIN" ? true : uAllCompanies,
+        companyIds: uAllCompanies ? undefined : uCompanyIds,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setMsg({ type: "err", text: data.error ?? "Erro ao adicionar utilizador." });
+      return;
+    }
+    setUName("");
+    setUEmail("");
+    setUPass("");
+    setUCompanyIds([]);
+    setMsg({ type: "ok", text: "Utilizador adicionado com permissões verificadas no servidor." });
+    await load();
+  }
+
+  async function handleUpdateRole(memberId: string, role: string) {
+    setMsg(null);
+    const res = await fetch(`/api/workspace/members/${memberId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setMsg({ type: "err", text: data.error ?? "Não foi possível actualizar o perfil." });
+      return;
+    }
+    setMsg({ type: "ok", text: "Perfil actualizado e registado na auditoria." });
+    await load();
+  }
+
+  async function handleCreateWorkspace(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    const res = await fetch("/api/workspaces", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: wsName }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setMsg({ type: "err", text: data.error ?? "Erro ao criar escritório." });
+      return;
+    }
+    window.location.href = "/";
+  }
+
+  if (loading) return <div className="p-6 text-sm text-[#5A6578]">A carregar equipa...</div>;
+  if (myRole !== "ADMIN") {
+    return (
+      <div className="rounded-xl border border-[#E5E1D7] bg-white p-8 text-center space-y-2">
+        <Shield className="h-7 w-7 text-[#6D7A8E] mx-auto" />
+        <p className="text-sm font-semibold text-[#17243A]">Acesso reservado a Administradores</p>
+        <p className="text-xs text-[#5A6578]">
+          Apenas o administrador do escritório pode gerir utilizadores, permissões e escritórios.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-[#17243A]">
+          Equipa, permissões e escritórios
+        </h1>
+        <p className="text-sm text-[#5A6578] mt-0.5">
+          Controlo de acesso por perfil e empresa-cliente, verificado no servidor em cada pedido.
+        </p>
+      </div>
+
+      {msg ? (
+        <div
+          role="alert"
+          className={`rounded-lg border px-4 py-2.5 text-sm ${
+            msg.type === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+              : "border-rose-200 bg-rose-50 text-rose-900"
+          }`}
+        >
+          {msg.text}
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Adicionar membro */}
+        <form
+          onSubmit={handleAddUser}
+          className="lg:col-span-7 rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4"
+        >
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <Users className="h-4 w-4 text-[#16B89A]" /> Adicionar utilizador ao escritório
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Nome completo</label>
+              <input
+                required
+                value={uName}
+                onChange={(e) => setUName(e.target.value)}
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">E-mail</label>
+              <input
+                type="email"
+                required
+                value={uEmail}
+                onChange={(e) => setUEmail(e.target.value)}
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Palavra-passe inicial</label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={uPass}
+                onChange={(e) => setUPass(e.target.value)}
+                placeholder="Mínimo 8 caracteres"
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Perfil de permissões</label>
+              <select
+                value={uRole}
+                onChange={(e) => setURole(e.target.value as any)}
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              >
+                <option value="ADMIN">Administrador do escritório</option>
+                <option value="ACCOUNTANT">Contabilista / Supervisor</option>
+                <option value="TECHNICIAN">Técnico contabilístico</option>
+              </select>
+            </div>
+          </div>
+
+          {uRole !== "ADMIN" ? (
+            <div className="space-y-2 border-t border-[#ECE8DF] pt-3">
+              <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={uAllCompanies}
+                  onChange={(e) => setUAllCompanies(e.target.checked)}
+                  className="accent-[#16B89A]"
+                />
+                <span>Acesso a todas as empresas-clientes deste escritório</span>
+              </label>
+              {!uAllCompanies ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pl-4">
+                  {companies.map((c) => (
+                    <label key={c.id} className="inline-flex items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={uCompanyIds.includes(c.id)}
+                        onChange={(e) =>
+                          setUCompanyIds((prev) =>
+                            e.target.checked ? [...prev, c.id] : prev.filter((x) => x !== c.id)
+                          )
+                        }
+                        className="accent-[#16B89A]"
+                      />
+                      <span>{c.name}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          <button
+            type="submit"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
+          >
+            <Plus className="h-4 w-4 text-[#16B89A]" /> Criar utilizador
+          </button>
+        </form>
+
+        {/* Criar novo escritório isolado */}
+        <form
+          onSubmit={handleCreateWorkspace}
+          className="lg:col-span-5 rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4 self-start"
+        >
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <Building2 className="h-4 w-4 text-[#16B89A]" /> Novo escritório separado
+          </h2>
+          <p className="text-xs text-[#5A6578] leading-relaxed">
+            Cada escritório tem base de empresas, utilizadores, lançamentos e auditoria 100%
+            separados.
+          </p>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Nome do novo escritório</label>
+            <input
+              required
+              value={wsName}
+              onChange={(e) => setWsName(e.target.value)}
+              placeholder="Ex.: Benguela Contas & Gestão"
+              className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+            />
+          </div>
+          <button
+            type="submit"
+            className="rounded-lg border border-[#17243A] text-[#17243A] hover:bg-[#17243A] hover:text-white px-4 py-2 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            Criar e mudar para o escritório
+          </button>
+        </form>
+      </div>
+
+      {/* Lista de membros */}
+      <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-x-auto">
+        <table className="w-full text-sm text-left">
+          <thead className="bg-[#FAF8F2] text-xs uppercase text-[#5A6578] border-b border-[#ECE8DF]">
+            <tr>
+              <th className="px-5 py-3">Utilizador</th>
+              <th className="px-4 py-3">E-mail</th>
+              <th className="px-4 py-3">Empresas autorizadas</th>
+              <th className="px-5 py-3">Perfil</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#ECE8DF]">
+            {members.map((m) => (
+              <tr key={m.memberId}>
+                <td className="px-5 py-3 font-semibold">{m.name}</td>
+                <td className="px-4 py-3 font-mono text-xs text-[#4A576B]">{m.email}</td>
+                <td className="px-4 py-3 text-xs text-[#5A6578]">
+                  {m.allCompanies
+                    ? "Todas as empresas do escritório"
+                    : `${m.companyIds?.length ?? 0} empresa(s) específica(s)`}
+                </td>
+                <td className="px-5 py-3">
+                  <select
+                    aria-label={`Perfil de ${m.name}`}
+                    value={m.role}
+                    onChange={(e) => handleUpdateRole(m.memberId, e.target.value)}
+                    className="rounded-lg border border-[#E5E1D7] bg-[#FAF8F2] px-2.5 py-1.5 text-xs font-medium"
+                  >
+                    {Object.entries(ROLE_LABELS).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

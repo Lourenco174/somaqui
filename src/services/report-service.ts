@@ -1,0 +1,542 @@
+import { and, asc, desc, eq, gte, inArray, lt, lte } from "drizzle-orm";
+import type { AppDb } from "@/db";
+import {
+  accountingPeriods,
+  accounts,
+  auditLogs,
+  companies,
+  documents,
+  journalEntries,
+  journalEntryLines,
+  journals,
+  tasks,
+} from "@/db/schema";
+import { assertCompanyAccess, getAccessibleCompanyIds, type AuthContext } from "@/lib/auth";
+import { NotFoundError } from "@/lib/errors";
+
+// Lançamentos oficiais no razão/diário/balancete:
+// Tanto POSTED quanto REVERSED permanecem nos livros (o lançamento de estorno POSTED anula o efeito líquido de forma auditável).
+const LEDGER_EFFECTIVE_STATUSES = ["POSTED", "REVERSED"] as const;
+
+export async function getJournalReport(
+  db: AppDb,
+  ctx: AuthContext,
+  params: {
+    companyId: string;
+    periodId?: string;
+    journalId?: string;
+    accountId?: string;
+  }
+) {
+  await assertCompanyAccess(db, ctx, params.companyId);
+
+  const conditions = [
+    eq(journalEntries.workspaceId, ctx.workspace.id),
+    eq(journalEntries.companyId, params.companyId),
+    inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
+  ];
+  if (params.periodId) conditions.push(eq(journalEntries.periodId, params.periodId));
+  if (params.journalId) conditions.push(eq(journalEntries.journalId, params.journalId));
+  if (params.accountId) conditions.push(eq(journalEntryLines.accountId, params.accountId));
+
+  const rows = await db
+    .select({
+      entryId: journalEntries.id,
+      entryNumber: journalEntries.entryNumber,
+      entryDate: journalEntries.entryDate,
+      entryStatus: journalEntries.status,
+      entryDescription: journalEntries.description,
+      journalCode: journals.code,
+      journalName: journals.name,
+      periodName: accountingPeriods.name,
+      lineId: journalEntryLines.id,
+      lineNumber: journalEntryLines.lineNumber,
+      lineDate: journalEntryLines.lineDate,
+      lineDescription: journalEntryLines.description,
+      accountId: accounts.id,
+      accountCode: accounts.code,
+      accountName: accounts.name,
+      debitMinor: journalEntryLines.debitMinor,
+      creditMinor: journalEntryLines.creditMinor,
+      sourceDocumentId: journalEntryLines.sourceDocumentId,
+      sourceDocumentNumber: documents.docNumber,
+      sourceDocumentType: documents.docType,
+    })
+    .from(journalEntryLines)
+    .innerJoin(journalEntries, eq(journalEntryLines.entryId, journalEntries.id))
+    .innerJoin(accounts, eq(journalEntryLines.accountId, accounts.id))
+    .innerJoin(journals, eq(journalEntries.journalId, journals.id))
+    .innerJoin(accountingPeriods, eq(journalEntries.periodId, accountingPeriods.id))
+    .leftJoin(documents, eq(journalEntryLines.sourceDocumentId, documents.id))
+    .where(and(...conditions))
+    .orderBy(
+      asc(journalEntries.entryDate),
+      asc(journalEntries.entryNumber),
+      asc(journalEntryLines.lineNumber)
+    );
+
+  let totalDebitMinor = 0;
+  let totalCreditMinor = 0;
+  for (const r of rows) {
+    totalDebitMinor += r.debitMinor;
+    totalCreditMinor += r.creditMinor;
+  }
+
+  return {
+    rows,
+    totals: {
+      totalDebitMinor,
+      totalCreditMinor,
+      isBalanced: totalDebitMinor === totalCreditMinor,
+    },
+  };
+}
+
+export async function getAccountLedger(
+  db: AppDb,
+  ctx: AuthContext,
+  params: {
+    companyId: string;
+    accountId: string;
+    periodId?: string;
+    journalId?: string;
+  }
+) {
+  await assertCompanyAccess(db, ctx, params.companyId);
+
+  const [account] = await db
+    .select()
+    .from(accounts)
+    .where(
+      and(
+        eq(accounts.id, params.accountId),
+        eq(accounts.companyId, params.companyId),
+        eq(accounts.workspaceId, ctx.workspace.id)
+      )
+    )
+    .limit(1);
+
+  if (!account) throw new NotFoundError("Conta não encontrada nesta empresa.");
+
+  let startDate: string | null = null;
+  let endDate: string | null = null;
+  let periodName: string | null = null;
+
+  if (params.periodId) {
+    const [period] = await db
+      .select()
+      .from(accountingPeriods)
+      .where(
+        and(
+          eq(accountingPeriods.id, params.periodId),
+          eq(accountingPeriods.companyId, params.companyId),
+          eq(accountingPeriods.workspaceId, ctx.workspace.id)
+        )
+      )
+      .limit(1);
+    if (!period) throw new NotFoundError("Período não encontrado nesta empresa.");
+    startDate = period.startDate;
+    endDate = period.endDate;
+    periodName = period.name;
+  }
+
+  // Saldo de abertura: todos os movimentos publicados anteriores à data de início do período
+  let openingDebitMinor = 0;
+  let openingCreditMinor = 0;
+  if (startDate) {
+    const priorRows = await db
+      .select({
+        debitMinor: journalEntryLines.debitMinor,
+        creditMinor: journalEntryLines.creditMinor,
+      })
+      .from(journalEntryLines)
+      .innerJoin(journalEntries, eq(journalEntryLines.entryId, journalEntries.id))
+      .where(
+        and(
+          eq(journalEntries.workspaceId, ctx.workspace.id),
+          eq(journalEntries.companyId, params.companyId),
+          eq(journalEntryLines.accountId, account.id),
+          inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
+          lt(journalEntries.entryDate, startDate)
+        )
+      );
+
+    for (const r of priorRows) {
+      openingDebitMinor += r.debitMinor;
+      openingCreditMinor += r.creditMinor;
+    }
+  }
+
+  const openingNetMinor = openingDebitMinor - openingCreditMinor; // >0 devedor, <0 credor
+
+  const moveConditions = [
+    eq(journalEntries.workspaceId, ctx.workspace.id),
+    eq(journalEntries.companyId, params.companyId),
+    eq(journalEntryLines.accountId, account.id),
+    inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
+  ];
+  if (startDate && endDate) {
+    moveConditions.push(gte(journalEntries.entryDate, startDate));
+    moveConditions.push(lte(journalEntries.entryDate, endDate));
+  }
+  if (params.journalId) {
+    moveConditions.push(eq(journalEntries.journalId, params.journalId));
+  }
+
+  const rawMovements = await db
+    .select({
+      entryId: journalEntries.id,
+      entryNumber: journalEntries.entryNumber,
+      entryDate: journalEntries.entryDate,
+      entryStatus: journalEntries.status,
+      entryDescription: journalEntries.description,
+      journalCode: journals.code,
+      lineId: journalEntryLines.id,
+      lineDescription: journalEntryLines.description,
+      debitMinor: journalEntryLines.debitMinor,
+      creditMinor: journalEntryLines.creditMinor,
+      sourceDocumentId: journalEntryLines.sourceDocumentId,
+      sourceDocumentNumber: documents.docNumber,
+      sourceDocumentType: documents.docType,
+    })
+    .from(journalEntryLines)
+    .innerJoin(journalEntries, eq(journalEntryLines.entryId, journalEntries.id))
+    .innerJoin(journals, eq(journalEntries.journalId, journals.id))
+    .leftJoin(documents, eq(journalEntryLines.sourceDocumentId, documents.id))
+    .where(and(...moveConditions))
+    .orderBy(
+      asc(journalEntries.entryDate),
+      asc(journalEntries.entryNumber),
+      asc(journalEntryLines.lineNumber)
+    );
+
+  let runningNetMinor = openingNetMinor;
+  let periodDebitMinor = 0;
+  let periodCreditMinor = 0;
+
+  const movements = rawMovements.map((m) => {
+    periodDebitMinor += m.debitMinor;
+    periodCreditMinor += m.creditMinor;
+    runningNetMinor += m.debitMinor - m.creditMinor;
+    return {
+      ...m,
+      runningBalanceMinor: runningNetMinor,
+    };
+  });
+
+  return {
+    account,
+    periodName,
+    opening: {
+      debitMinor: openingNetMinor > 0 ? openingNetMinor : 0,
+      creditMinor: openingNetMinor < 0 ? Math.abs(openingNetMinor) : 0,
+      netMinor: openingNetMinor,
+    },
+    movements,
+    totals: {
+      periodDebitMinor,
+      periodCreditMinor,
+      closingDebitMinor: runningNetMinor > 0 ? runningNetMinor : 0,
+      closingCreditMinor: runningNetMinor < 0 ? Math.abs(runningNetMinor) : 0,
+      closingNetMinor: runningNetMinor,
+    },
+  };
+}
+
+export async function getTrialBalance(
+  db: AppDb,
+  ctx: AuthContext,
+  params: {
+    companyId: string;
+    periodId?: string;
+    journalId?: string;
+  }
+) {
+  await assertCompanyAccess(db, ctx, params.companyId);
+
+  let startDate: string | null = null;
+  let endDate: string | null = null;
+  let period: { id: string; name: string; startDate: string; endDate: string; status: string } | null =
+    null;
+
+  if (params.periodId) {
+    const [p] = await db
+      .select()
+      .from(accountingPeriods)
+      .where(
+        and(
+          eq(accountingPeriods.id, params.periodId),
+          eq(accountingPeriods.companyId, params.companyId),
+          eq(accountingPeriods.workspaceId, ctx.workspace.id)
+        )
+      )
+      .limit(1);
+    if (!p) throw new NotFoundError("Período contabilístico não encontrado.");
+    period = { id: p.id, name: p.name, startDate: p.startDate, endDate: p.endDate, status: p.status };
+    startDate = p.startDate;
+    endDate = p.endDate;
+  }
+
+  const companyAccounts = await db
+    .select()
+    .from(accounts)
+    .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, params.companyId)))
+    .orderBy(asc(accounts.code));
+
+  const lineConditions = [
+    eq(journalEntries.workspaceId, ctx.workspace.id),
+    eq(journalEntries.companyId, params.companyId),
+    inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
+  ];
+  if (endDate) {
+    lineConditions.push(lte(journalEntries.entryDate, endDate));
+  }
+  if (params.journalId) {
+    lineConditions.push(eq(journalEntries.journalId, params.journalId));
+  }
+
+  const allLines = await db
+    .select({
+      accountId: journalEntryLines.accountId,
+      entryDate: journalEntries.entryDate,
+      debitMinor: journalEntryLines.debitMinor,
+      creditMinor: journalEntryLines.creditMinor,
+    })
+    .from(journalEntryLines)
+    .innerJoin(journalEntries, eq(journalEntryLines.entryId, journalEntries.id))
+    .where(and(...lineConditions));
+
+  const accTotals = new Map<
+    string,
+    { openD: number; openC: number; moveD: number; moveC: number }
+  >();
+
+  for (const l of allLines) {
+    const bucket = accTotals.get(l.accountId) ?? { openD: 0, openC: 0, moveD: 0, moveC: 0 };
+    if (startDate && l.entryDate < startDate) {
+      bucket.openD += l.debitMinor;
+      bucket.openC += l.creditMinor;
+    } else {
+      bucket.moveD += l.debitMinor;
+      bucket.moveC += l.creditMinor;
+    }
+    accTotals.set(l.accountId, bucket);
+  }
+
+  const rows = [];
+  let sumOpenDebit = 0;
+  let sumOpenCredit = 0;
+  let sumMoveDebit = 0;
+  let sumMoveCredit = 0;
+  let sumCloseDebit = 0;
+  let sumCloseCredit = 0;
+
+  for (const acc of companyAccounts) {
+    const t = accTotals.get(acc.id);
+    if (!t) continue;
+    const openNet = t.openD - t.openC;
+    const openingDebitMinor = openNet > 0 ? openNet : 0;
+    const openingCreditMinor = openNet < 0 ? Math.abs(openNet) : 0;
+
+    const closeNet = openNet + t.moveD - t.moveC;
+    const closingDebitMinor = closeNet > 0 ? closeNet : 0;
+    const closingCreditMinor = closeNet < 0 ? Math.abs(closeNet) : 0;
+
+    sumOpenDebit += openingDebitMinor;
+    sumOpenCredit += openingCreditMinor;
+    sumMoveDebit += t.moveD;
+    sumMoveCredit += t.moveC;
+    sumCloseDebit += closingDebitMinor;
+    sumCloseCredit += closingCreditMinor;
+
+    rows.push({
+      accountId: acc.id,
+      code: acc.code,
+      name: acc.name,
+      type: acc.type,
+      validationStatus: acc.validationStatus,
+      openingDebitMinor,
+      openingCreditMinor,
+      periodDebitMinor: t.moveD,
+      periodCreditMinor: t.moveC,
+      closingDebitMinor,
+      closingCreditMinor,
+    });
+  }
+
+  return {
+    period,
+    rows,
+    totals: {
+      openingDebitMinor: sumOpenDebit,
+      openingCreditMinor: sumOpenCredit,
+      periodDebitMinor: sumMoveDebit,
+      periodCreditMinor: sumMoveCredit,
+      closingDebitMinor: sumCloseDebit,
+      closingCreditMinor: sumCloseCredit,
+      isReconciled:
+        sumOpenDebit === sumOpenCredit &&
+        sumMoveDebit === sumMoveCredit &&
+        sumCloseDebit === sumCloseCredit,
+    },
+  };
+}
+
+export async function getDashboardOverview(db: AppDb, ctx: AuthContext) {
+  const accessibleIds = await getAccessibleCompanyIds(db, ctx);
+  if (accessibleIds.length === 0) {
+    return {
+      counts: {
+        docsToProcess: 0,
+        docsDuplicates: 0,
+        pendingTasks: 0,
+        overdueTasks: 0,
+        entriesAwaitingReview: 0,
+        openPeriods: 0,
+        activeCompanies: 0,
+      },
+      companiesCloseStatus: [],
+      urgentTasks: [],
+      entriesToReview: [],
+      recentActivity: [],
+    };
+  }
+
+  const [wsCompanies, wsDocs, wsTasks, wsEntries, wsPeriods, recentAudit] = await Promise.all([
+    db
+      .select()
+      .from(companies)
+      .where(
+        and(eq(companies.workspaceId, ctx.workspace.id), inArray(companies.id, accessibleIds))
+      )
+      .orderBy(asc(companies.name)),
+    db
+      .select({
+        id: documents.id,
+        companyId: documents.companyId,
+        status: documents.status,
+        duplicateOfDocumentId: documents.duplicateOfDocumentId,
+        duplicateReviewedAt: documents.duplicateReviewedAt,
+      })
+      .from(documents)
+      .where(
+        and(eq(documents.workspaceId, ctx.workspace.id), inArray(documents.companyId, accessibleIds))
+      ),
+    db
+      .select({
+        id: tasks.id,
+        companyId: tasks.companyId,
+        title: tasks.title,
+        dueDate: tasks.dueDate,
+        status: tasks.status,
+        priority: tasks.priority,
+      })
+      .from(tasks)
+      .where(
+        and(eq(tasks.workspaceId, ctx.workspace.id), inArray(tasks.companyId, accessibleIds))
+      )
+      .orderBy(asc(tasks.dueDate)),
+    db
+      .select({
+        id: journalEntries.id,
+        companyId: journalEntries.companyId,
+        periodId: journalEntries.periodId,
+        entryNumber: journalEntries.entryNumber,
+        entryDate: journalEntries.entryDate,
+        description: journalEntries.description,
+        status: journalEntries.status,
+        totalDebitMinor: journalEntries.totalDebitMinor,
+      })
+      .from(journalEntries)
+      .where(
+        and(
+          eq(journalEntries.workspaceId, ctx.workspace.id),
+          inArray(journalEntries.companyId, accessibleIds)
+        )
+      )
+      .orderBy(desc(journalEntries.createdAt)),
+    db
+      .select()
+      .from(accountingPeriods)
+      .where(
+        and(
+          eq(accountingPeriods.workspaceId, ctx.workspace.id),
+          inArray(accountingPeriods.companyId, accessibleIds)
+        )
+      )
+      .orderBy(desc(accountingPeriods.startDate)),
+    db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.workspaceId, ctx.workspace.id))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(12),
+  ]);
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const companyMap = new Map(wsCompanies.map((c) => [c.id, c]));
+
+  const docsToProcess = wsDocs.filter((d) => d.status !== "POSTED");
+  const docsDuplicates = wsDocs.filter((d) => d.duplicateOfDocumentId && !d.duplicateReviewedAt);
+  const pendingTasks = wsTasks.filter((t) => t.status !== "DONE");
+  const overdueTasks = pendingTasks.filter((t) => t.dueDate && t.dueDate < todayIso);
+  const entriesAwaitingReview = wsEntries.filter((e) => e.status === "SUBMITTED");
+  const openPeriods = wsPeriods.filter((p) => p.status === "OPEN");
+
+  // Estado de fecho por empresa activa
+  const companiesCloseStatus = wsCompanies
+    .filter((c) => c.status === "ACTIVE")
+    .map((c) => {
+      const cPeriods = wsPeriods.filter((p) => p.companyId === c.id);
+      const latestOpen = cPeriods.find((p) => p.status === "OPEN") ?? cPeriods[0] ?? null;
+      const cPendingDocs = docsToProcess.filter((d) => d.companyId === c.id).length;
+      const cDups = docsDuplicates.filter((d) => d.companyId === c.id).length;
+      const cPendingTasks = pendingTasks.filter((t) => t.companyId === c.id).length;
+      const cAwaitingEntries = entriesAwaitingReview.filter((e) => e.companyId === c.id).length;
+
+      let closeState: "BLOCKED" | "IN_PROGRESS" | "READY" | "CLOSED" = "READY";
+      if (!latestOpen || latestOpen.status === "CLOSED") {
+        closeState = "CLOSED";
+      } else if (cDups > 0 || cPendingDocs > 0) {
+        closeState = "BLOCKED";
+      } else if (cAwaitingEntries > 0 || cPendingTasks > 0) {
+        closeState = "IN_PROGRESS";
+      }
+
+      return {
+        companyId: c.id,
+        companyName: c.name,
+        nif: c.nif,
+        currentPeriodId: latestOpen?.id ?? null,
+        currentPeriodName: latestOpen?.name ?? "Sem período",
+        currentPeriodStatus: latestOpen?.status ?? null,
+        pendingDocs: cPendingDocs,
+        duplicateAlerts: cDups,
+        pendingTasks: cPendingTasks,
+        awaitingReview: cAwaitingEntries,
+        closeState,
+      };
+    });
+
+  return {
+    counts: {
+      docsToProcess: docsToProcess.length,
+      docsDuplicates: docsDuplicates.length,
+      pendingTasks: pendingTasks.length,
+      overdueTasks: overdueTasks.length,
+      entriesAwaitingReview: entriesAwaitingReview.length,
+      openPeriods: openPeriods.length,
+      activeCompanies: wsCompanies.filter((c) => c.status === "ACTIVE").length,
+    },
+    companiesCloseStatus,
+    urgentTasks: pendingTasks.slice(0, 6).map((t) => ({
+      ...t,
+      companyName: companyMap.get(t.companyId)?.name ?? "Empresa",
+    })),
+    entriesToReview: entriesAwaitingReview.slice(0, 6).map((e) => ({
+      ...e,
+      companyName: companyMap.get(e.companyId)?.name ?? "Empresa",
+    })),
+    recentActivity: recentAudit,
+  };
+}
