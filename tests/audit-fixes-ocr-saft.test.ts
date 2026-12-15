@@ -6,12 +6,15 @@ import { resolveAuthContextFromToken } from "@/lib/auth";
 import { generatePdfBuffer } from "@/lib/pdf-generator";
 import { resolveAccountByPriority } from "@/components/fast-entry-grid";
 import { bootstrapOwnerAccount, createOwnerBootstrapToken } from "@/services/bootstrap-service";
-import { createCompany } from "@/services/company-service";
-import { extractInvoiceMetadataAsync } from "@/services/document-vault-ocr";
+import { createCompany, createPeriod, listCompanies, listPeriods, updateCompany } from "@/services/company-service";
+import { createDocument, createTask, listDocuments, listTasks } from "@/services/document-task-service";
+import { extractInvoiceMetadataAsync, extractTextWithTesseract } from "@/services/document-vault-ocr";
+import { createJournalEntry, listJournalEntries } from "@/services/ledger-service";
 import {
   generateAngolaFiscalCalendarForCompany,
   getOfficeFiscalCalendarAndProfitability,
 } from "@/services/phase3-differentiation-service";
+import { getDashboardOverview } from "@/services/report-service";
 import { buildAndValidateSaftAo } from "@/services/saft-ao-service";
 
 describe("Auditoria Produção — OCR Real (PNG/PDF), Split 34.5.2.3, SAF-T e Calendário Fiscal", () => {
@@ -109,6 +112,159 @@ describe("Auditoria Produção — OCR Real (PNG/PDF), Split 34.5.2.3, SAF-T e C
       // TaxTable: nenhuma entrada ('ISE', '0.00') duplicada!
       const iseMatches = saft.xml.match(/<TaxCode>ISE<\/TaxCode>/g) ?? [];
       expect(iseMatches.length).toBe(1);
+    } finally {
+      await isolated.close();
+    }
+  });
+
+  it("5. PDF inline compacto (Base 100000.00 IVA 14% 14000.00 Total 114000.00 Kz) extrai Data, Base, IVA e Total sem nulls", async () => {
+    const pdfBuf = generatePdfBuffer({
+      title: "Factura ENDE",
+      companyName: "ENDE E.P.",
+      companyNif: "5401234567",
+      sections: [
+        {
+          type: "paragraph",
+          text: "ENDE E.P. NIF 5401234567 FT 2026/0010 Data 10/12/2026 Base 100000.00 IVA 14% 14000.00 Total 114000.00 Kz",
+        },
+      ],
+    });
+
+    const res = await extractInvoiceMetadataAsync(pdfBuf, "fatura_ende_inline.pdf", "application/pdf");
+    expect(res.extractionMethod).toBe("PDF_TEXT");
+    expect(res.supplierNif.value).toBe("5401234567");
+    expect(res.invoiceNumber.value).toBe("FT 2026/0010");
+    expect(res.issueDate.value).toBe("2026-12-10");
+    expect(res.baseMinor.value).toBe(10_000_000);
+    expect(res.vatMinor.value).toBe(1_400_000);
+    expect(res.vatRatePct.value).toBe(14);
+    expect(res.totalMinor.value).toBe(11_400_000);
+    expect(res.arithmeticMismatch).toBe(false);
+  });
+
+  it("6. CSV estruturado (2026-12-10;ENDE;114000) separa Data, Fornecedor limpo e Total sem misturar a linha inteira", async () => {
+    const csvBuf = Buffer.from("2026-12-10;ENDE;114000\n", "utf-8");
+    const res = await extractInvoiceMetadataAsync(csvBuf, "movimentos_ende.csv", "text/csv");
+    expect(res.extractionMethod).toBe("TEXT_PARSER");
+    expect(res.issueDate.value).toBe("2026-12-10");
+    expect(res.supplierName.value).toBe("ENDE");
+    expect(res.supplierName.value).not.toContain(";");
+    expect(res.totalMinor.value).toBe(11_400_000);
+  });
+
+  it("7. Timeout duro do OCR em imagem retorna imediatamente sem bloquear o servidor", async () => {
+    const pngPath = path.join(process.cwd(), "tests", "fixtures", "sample-invoice-angola.png");
+    const pngBuffer = fs.readFileSync(pngPath);
+    const t0 = Date.now();
+    const res = await extractTextWithTesseract(pngBuffer, 20);
+    const elapsed = Date.now() - t0;
+    expect(elapsed).toBeLessThan(2000);
+    expect(res?.timedOut).toBe(true);
+  });
+
+  it("8. Empresas arquivadas (ARCHIVED) ficam ocultas de KPIs globais, documentos, tarefas, lançamentos e períodos por defeito", async () => {
+    const isolated = await createIsolatedTestDb();
+    try {
+      const db = isolated.db;
+      const bootTok = await createOwnerBootstrapToken(db);
+      const boot = await bootstrapOwnerAccount(db, {
+        bootstrapToken: bootTok.rawToken,
+        workspaceName: "Escritório Filtro Arquivadas",
+        adminName: "Admin Filtro",
+        email: "filtro@somaqui.ao",
+        password: "PasswordForte#2026!",
+      });
+      const ctx = (await resolveAuthContextFromToken(db, boot.session.rawToken, {
+        demoModeEnabled: false,
+      }))!;
+
+      const company = await createCompany(db, ctx, {
+        name: "Empresa R3 Arquivável, Lda.",
+        nif: "5417000111",
+        sectorRegime: "COMMERCIAL_PGC",
+        seedStarterChart: true,
+      });
+      const existingPeriods = await listPeriods(db, ctx, company.id);
+      const period =
+        existingPeriods[0] ??
+        (await createPeriod(db, ctx, {
+          companyId: company.id,
+          name: "Dezembro 2026",
+          startDate: "2026-12-01",
+          endDate: "2026-12-31",
+        }));
+      await createDocument(db, ctx, {
+        companyId: company.id,
+        periodId: period.id,
+        docType: "INVOICE_PURCHASE",
+        docNumber: "FT 2026/99",
+        docDate: "2026-12-10",
+        description: "Factura ENDE",
+        amountMinor: 11_400_000,
+        status: "TO_PROCESS",
+      });
+      await createTask(db, ctx, {
+        companyId: company.id,
+        periodId: period.id,
+        title: "Conferir factura ENDE",
+        dueDate: "2026-12-20",
+      });
+
+      const { accounts, journals } = await import("@/db/schema");
+      const { and, eq } = await import("drizzle-orm");
+      const [cAcc] = await db
+        .select()
+        .from(accounts)
+        .where(and(eq(accounts.companyId, company.id), eq(accounts.postingPolicy, "POSTABLE")))
+        .limit(2);
+      const allPostable = await db
+        .select()
+        .from(accounts)
+        .where(and(eq(accounts.companyId, company.id), eq(accounts.postingPolicy, "POSTABLE")))
+        .limit(2);
+      const [jnl] = await db
+        .select()
+        .from(journals)
+        .where(eq(journals.companyId, company.id))
+        .limit(1);
+
+      if (cAcc && allPostable.length >= 2 && jnl) {
+        await createJournalEntry(db, ctx, {
+          companyId: company.id,
+          periodId: period.id,
+          journalId: jnl.id,
+          entryDate: "2026-12-10",
+          description: "Lançamento pré-arquivo",
+          lines: [
+            { accountId: allPostable[0].id, debitMinor: 100_000, creditMinor: 0, description: "D" },
+            { accountId: allPostable[1].id, debitMinor: 0, creditMinor: 100_000, description: "C" },
+          ],
+        });
+      }
+
+      // Antes de arquivar: KPIs e listas mostram os registos
+      const before = await getDashboardOverview(db, ctx);
+      expect(before.counts.activeCompanies).toBe(1);
+      expect(before.counts.docsToProcess).toBe(1);
+      expect(before.counts.pendingTasks).toBe(1);
+
+      // Arquivar empresa
+      await updateCompany(db, ctx, company.id, { status: "ARCHIVED" });
+
+      // Depois de arquivar: KPIs = 0 e listas globais vazias!
+      const after = await getDashboardOverview(db, ctx);
+      expect(after.counts.activeCompanies).toBe(0);
+      expect(after.counts.docsToProcess).toBe(0);
+      expect(after.counts.pendingTasks).toBe(0);
+      expect(after.counts.entriesAwaitingReview).toBe(0);
+      expect(after.counts.openPeriods).toBe(0);
+
+      expect((await listCompanies(db, ctx, { status: "ACTIVE" })).length).toBe(0);
+      expect((await listCompanies(db, ctx, { status: "ARCHIVED" })).length).toBe(1);
+      expect((await listDocuments(db, ctx, {})).length).toBe(0);
+      expect((await listTasks(db, ctx, {})).length).toBe(0);
+      expect((await listJournalEntries(db, ctx, {})).length).toBe(0);
+      expect((await listPeriods(db, ctx)).length).toBe(0);
     } finally {
       await isolated.close();
     }

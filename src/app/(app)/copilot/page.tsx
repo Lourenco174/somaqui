@@ -25,6 +25,7 @@ export default function CopilotPage() {
   const [draftResult, setDraftResult] = useState<any>(null);
 
   const [question, setQuestion] = useState("");
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [qaError, setQaError] = useState<string | null>(null);
   const [qaHistory, setQaHistory] = useState<
@@ -32,18 +33,33 @@ export default function CopilotPage() {
   >([]);
 
   useEffect(() => {
+    let storedCompanyId = "";
+    try {
+      storedCompanyId = window.localStorage.getItem("somaqui:selectedCompanyId") ?? "";
+    } catch {
+      // ignora armazenamento privado
+    }
     fetch("/api/companies", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
         const list = d.companies ?? [];
         setCompanies(list);
-        if (list.length > 0) setCompanyId(list[0].id);
+        if (list.length === 0) return;
+        const preferred =
+          (storedCompanyId && list.some((c: any) => c.id === storedCompanyId) && storedCompanyId) ||
+          list[0].id;
+        setCompanyId(preferred);
       })
       .catch(() => {});
   }, []);
 
   useEffect(() => {
     if (!companyId) return;
+    try {
+      window.localStorage.setItem("somaqui:selectedCompanyId", companyId);
+    } catch {
+      // ignora armazenamento privado
+    }
     fetch(`/api/periods?companyId=${companyId}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
@@ -95,16 +111,15 @@ export default function CopilotPage() {
 
   async function handleAsk(promptText?: string) {
     const q = (promptText ?? question).trim();
-    if (promptText !== undefined) {
-      setQuestion(promptText);
-    }
     setQaError(null);
-    if (!q) return;
+    if (!q || asking) return;
     const effectivePeriodId = periodId || periods[0]?.id || "";
     if (!companyId || !effectivePeriodId) {
       setQaError("Seleccione primeiro uma empresa com período contabilístico aberto.");
       return;
     }
+    setQuestion("");
+    setPendingQuestion(q);
     setAsking(true);
     try {
       const res = await fetch("/api/copilot/audit", {
@@ -115,13 +130,15 @@ export default function CopilotPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         setQaError(json.error ?? "Não foi possível obter resposta do Copilot.");
+        setQuestion(q);
         return;
       }
       setQaHistory((prev) => [json, ...prev]);
-      setQuestion("");
     } catch {
       setQaError("Erro de ligação ao consultar o Copilot. Tente novamente.");
+      setQuestion(q);
     } finally {
+      setPendingQuestion(null);
       setAsking(false);
     }
   }
@@ -331,6 +348,14 @@ export default function CopilotPage() {
             ) : null}
 
             <div className="space-y-3">
+              {pendingQuestion ? (
+                <div className="rounded-xl border border-[#D2E3FC] bg-[#F8FAFD] p-3.5 space-y-1.5 text-xs">
+                  <div className="font-medium text-[#202124]">{pendingQuestion}</div>
+                  <p className="text-[#1A73E8] animate-pulse">
+                    A consultar lançamentos e saldos reais...
+                  </p>
+                </div>
+              ) : null}
               {qaHistory.map((item, i) => (
                 <div key={i} className="rounded-xl border border-[#ECE8DF] bg-[#FAF8F2] p-3.5 space-y-2 text-xs">
                   <div className="font-semibold text-[#17243A]">{item.question}</div>

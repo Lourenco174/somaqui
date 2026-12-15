@@ -6,6 +6,8 @@ import {
   uploadDocumentFileToPrivateVault,
 } from "@/services/document-vault-service";
 
+export const maxDuration = 30;
+
 export async function GET(req: NextRequest) {
   try {
     const { db, ctx } = await requireSession();

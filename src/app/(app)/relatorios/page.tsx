@@ -49,6 +49,7 @@ function RelatoriosInner() {
 
   const [companyId, setCompanyId] = useState(searchParams.get("companyId") ?? "");
   const [periodId, setPeriodId] = useState(searchParams.get("periodId") ?? "");
+  const [includeArchived, setIncludeArchived] = useState(false);
   const [journalId, setJournalId] = useState("");
   const [ledgerAccountId, setLedgerAccountId] = useState(searchParams.get("accountId") ?? "");
   const [journalAccountId, setJournalAccountId] = useState("");
@@ -68,8 +69,9 @@ function RelatoriosInner() {
     let active = true;
     (async () => {
       try {
+        const statusParam = includeArchived ? "ALL" : "ACTIVE";
         const [cJson, pJson] = await Promise.all([
-          apiFetchJson<{ companies?: CompanyOpt[] }>("/api/companies?status=ALL"),
+          apiFetchJson<{ companies?: CompanyOpt[] }>(`/api/companies?status=${statusParam}`),
           apiFetchJson<{ periods?: PeriodOpt[] }>("/api/periods"),
         ]);
         if (!active) return;
@@ -78,11 +80,13 @@ function RelatoriosInner() {
         setCompanies(comps);
         setPeriods(pers);
 
-        const chosenCompany = companyId || comps[0]?.id || "";
-        if (chosenCompany && !companyId) {
+        const hasSelected = companyId && comps.some((c) => c.id === companyId);
+        const chosenCompany = hasSelected ? companyId : comps[0]?.id || "";
+        if (chosenCompany !== companyId) {
           setCompanyId(chosenCompany);
-        }
-        if (chosenCompany && !periodId) {
+          const openP = chosenCompany ? pickDefaultPeriod(pers, chosenCompany) : undefined;
+          setPeriodId(openP?.id ?? "");
+        } else if (chosenCompany && !periodId) {
           const openP = pickDefaultPeriod(pers, chosenCompany);
           if (openP) setPeriodId(openP.id);
         }
@@ -95,7 +99,7 @@ function RelatoriosInner() {
     return () => {
       active = false;
     };
-  }, [companyId, periodId]);
+  }, [companyId, periodId, includeArchived]);
 
   // Carregar contas e diários quando muda a empresa
   useEffect(() => {
@@ -103,14 +107,21 @@ function RelatoriosInner() {
     let active = true;
     (async () => {
       try {
-        const [aJson, jJson] = await Promise.all([
+        const [aJson, jJson, cpJson] = await Promise.all([
           apiFetchJson<{ accounts?: AccountOpt[] }>(`/api/accounts?companyId=${companyId}`),
           apiFetchJson<{ journals?: JournalOpt[] }>(`/api/journals?companyId=${companyId}`),
+          apiFetchJson<{ periods?: PeriodOpt[] }>(`/api/periods?companyId=${companyId}`),
         ]);
         if (!active) return;
         const accs: AccountOpt[] = aJson.accounts ?? [];
         setAccounts(accs);
         setJournals(jJson.journals ?? []);
+        if (cpJson.periods && cpJson.periods.length > 0) {
+          setPeriods((prev) => {
+            const others = prev.filter((p) => p.companyId !== companyId);
+            return [...others, ...(cpJson.periods ?? [])];
+          });
+        }
         if (!ledgerAccountId && accs.length > 0) setLedgerAccountId(accs[0].id);
       } catch (err) {
         if (active) {
@@ -235,33 +246,44 @@ function RelatoriosInner() {
       </div>
 
       {/* Abas */}
-      <div className="flex gap-1 border-b border-[#E5E1D7] overflow-x-auto" role="tablist">
-        {(
-          [
-            ["trial-balance", "Balancete por período"],
-            ["financial-statements", "Demonstrações Financeiras (PGCA)"],
-            ["ledger", "Razão por conta"],
-            ["journal", "Diário"],
-            ["saft", "SAF-T (AO) XML"],
-            ["telemetry", "Métricas de piloto"],
-            ["audit", "Trilho de auditoria"],
-          ] as [ReportTab, string][]
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            onClick={() => setTab(id)}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap cursor-pointer ${
-              tab === id
-                ? "border-[#16B89A] text-[#17243A]"
-                : "border-transparent text-[#5A6578] hover:text-[#17243A]"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E0E3EB]">
+        <div className="flex gap-1 overflow-x-auto" role="tablist">
+          {(
+            [
+              ["trial-balance", "Balancete"],
+              ["financial-statements", "Demonstrações (PGCA)"],
+              ["ledger", "Razão"],
+              ["journal", "Diário"],
+              ["saft", "SAF-T (AO)"],
+              ["telemetry", "Métricas"],
+              ["audit", "Auditoria"],
+            ] as [ReportTab, string][]
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => setTab(id)}
+              className={`px-3 py-2.5 text-[13px] font-medium border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
+                tab === id
+                  ? "border-[#1A73E8] text-[#1A73E8]"
+                  : "border-transparent text-[#5F6368] hover:text-[#202124]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="inline-flex items-center gap-1.5 pb-2 pr-1 text-xs text-[#5F6368] whitespace-nowrap cursor-pointer">
+          <input
+            type="checkbox"
+            checked={includeArchived}
+            onChange={(e) => setIncludeArchived(e.target.checked)}
+            className="rounded border-[#DADCE0] accent-[#1A73E8]"
+          />
+          Incluir arquivadas
+        </label>
       </div>
 
       {/* Filtros */}

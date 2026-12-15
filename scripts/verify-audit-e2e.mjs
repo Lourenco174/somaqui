@@ -58,8 +58,14 @@ async function main() {
     throw new Error("Inspector /documentos não exibiu FT 2026/0042 ou OCR Tesseract!");
   }
 
-  // 2. Folha Salarial em /fiscalidade
+  // 2. Folha Salarial em /fiscalidade + persistência da empresa e aba após reload
   await page.goto(`${BASE}/fiscalidade`, { waitUntil: "networkidle" });
+  const companySelect = page.locator('select[aria-label="Empresa"]').first();
+  const options = await companySelect.locator("option").evaluateAll((els) =>
+    els.map((el) => ({ value: el.value, label: el.textContent || "" }))
+  );
+  const chosenCompanyId = options.length > 1 ? options[1].value : options[0].value;
+  await companySelect.selectOption(chosenCompanyId);
   await page.click('button:has-text("Folha Salarial")');
   await page.fill('input[placeholder="Código (ex.: COL-01)"]', "COL-99");
   await page.fill('input[placeholder="Nome completo"]', "Maria Auditada");
@@ -70,10 +76,22 @@ async function main() {
   await page.click('button:has-text("Processar Folha")');
   await page.waitForSelector("text=Totais da Folha", { timeout: 15000 });
 
-  // 3. Chat do Copilot ao clicar na sugestão
+  // Recarregar /fiscalidade e confirmar que manteve a empresa seleccionada e a aba Folha Salarial!
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector("text=Maria Auditada", { timeout: 10000 });
+  const reloadedCompanyId = await page.locator('select[aria-label="Empresa"]').first().inputValue();
+  if (reloadedCompanyId !== chosenCompanyId) {
+    throw new Error(`/fiscalidade perdeu empresa após reload: esperado ${chosenCompanyId}, obtido ${reloadedCompanyId}`);
+  }
+
+  // 3. Chat do Copilot ao clicar na sugestão (limpa o input e responde com citações)
   await page.goto(`${BASE}/copilot`, { waitUntil: "networkidle" });
   await page.click('button:has-text("Quanto IVA estimado vou pagar este mês?")');
   await page.waitForSelector("text=Resultado estimado da DP IVA", { timeout: 15000 });
+  const copilotInputVal = await page.locator('input[placeholder*="Quanto IVA"]').inputValue();
+  if (copilotInputVal !== "") {
+    throw new Error(`Input do Copilot não foi limpo após sugestão: "${copilotInputVal}"`);
+  }
 
   // 4. Lançamentos: único compositor com abas Completo / Rápido (nunca ambos ao mesmo tempo)
   await page.goto(`${BASE}/lancamentos`, { waitUntil: "networkidle" });
@@ -115,14 +133,39 @@ async function main() {
     throw new Error(`POST /api/companies/[id]/archive falhou: ${JSON.stringify(archiveRes)}`);
   }
 
+  // 8. /relatorios: empresa arquivada oculta no selector por defeito + barra de abas com folga à direita em 1440px
+  await page.goto(`${BASE}/relatorios`, { waitUntil: "networkidle" });
+  const relCompaniesText = await page.locator('select[aria-label="Empresa"]').innerText();
+  if (relCompaniesText.includes("Empresa Arquivar Teste")) {
+    throw new Error("Empresa arquivada ainda aparece no selector de /relatorios por defeito!");
+  }
+  const tabGap = await page.evaluate(() => {
+    const tablist = document.querySelector('[role="tablist"]');
+    const lastTab = tablist?.querySelector('button[role="tab"]:last-child');
+    if (!tablist || !lastTab) return { overflow: true, rightMargin: -1 };
+    const tlRect = tablist.getBoundingClientRect();
+    const lastRect = lastTab.getBoundingClientRect();
+    return {
+      overflow: tablist.scrollWidth > tablist.clientWidth + 2,
+      rightMargin: Math.round(window.innerWidth - lastRect.right),
+      tablistWidth: Math.round(tlRect.width),
+    };
+  });
+  if (tabGap.overflow || tabGap.rightMargin < 24) {
+    throw new Error(`Barra de abas em /relatorios ainda apertada em 1440px: ${JSON.stringify(tabGap)}`);
+  }
+
   await browser.close();
   console.log("AUDIT_10_POINTS_E2E_ALL_OK:", {
     ocrRealPng: true,
     payrollTableAndRunVisible: true,
-    copilotSuggestionResponds: true,
+    fiscalidadePersistsCompanyOnReload: true,
+    copilotSuggestionRespondsAndClearsInput: true,
     unifiedEntryComposerTabs: true,
     fiscalCalendarAutoVisible: true,
     archivePostRoute200: true,
+    archivedHiddenInRelatorios: true,
+    relatoriosTabsFit1440: tabGap,
     loginFooterDiscreet: true,
   });
 }

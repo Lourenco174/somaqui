@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -38,6 +38,9 @@ interface Period {
   status: string;
 }
 
+const VALID_TABS: TabId[] = ["iva", "retencoes", "folha", "industrial", "activos", "efatura", "tabelas"];
+const SELECTED_COMPANY_STORAGE_KEY = "somaqui:selectedCompanyId";
+
 export default function FiscalidadePage() {
   const [tab, setTab] = useState<TabId>("iva");
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -48,6 +51,7 @@ export default function FiscalidadePage() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const submitLockRef = useRef(false);
 
   // Tab states
   const [vatData, setVatData] = useState<any>(null);
@@ -124,18 +128,56 @@ export default function FiscalidadePage() {
   });
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlTab = params.get("tab") as TabId | null;
+    if (urlTab && VALID_TABS.includes(urlTab)) {
+      setTab(urlTab);
+    }
+    const urlCompanyId = params.get("companyId") ?? "";
+    let storedCompanyId = "";
+    try {
+      storedCompanyId = window.localStorage.getItem(SELECTED_COMPANY_STORAGE_KEY) ?? "";
+    } catch {
+      // ignora restrições de armazenamento privado
+    }
+
     fetch("/api/companies", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
-        const list = d.companies ?? [];
+        const list: Company[] = d.companies ?? [];
         setCompanies(list);
-        if (list.length > 0) setCompanyId(list[0].id);
+        if (list.length === 0) return;
+        const preferred =
+          (urlCompanyId && list.some((c) => c.id === urlCompanyId) && urlCompanyId) ||
+          (storedCompanyId && list.some((c) => c.id === storedCompanyId) && storedCompanyId) ||
+          list[0].id;
+        setCompanyId(preferred);
       })
       .catch(() => {});
   }, []);
 
   useEffect(() => {
     if (!companyId) return;
+    try {
+      window.localStorage.setItem(SELECTED_COMPANY_STORAGE_KEY, companyId);
+    } catch {
+      // ignora restrições de armazenamento privado
+    }
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("companyId", companyId);
+      url.searchParams.set("tab", tab);
+      window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    } catch {
+      // ignora erro de history API
+    }
+  }, [companyId, tab]);
+
+  useEffect(() => {
+    if (!companyId) return;
+    setPeriods([]);
+    setPeriodId("");
+    setPayrollData(null);
     fetch(`/api/periods?companyId=${companyId}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
@@ -305,7 +347,18 @@ export default function FiscalidadePage() {
 
   async function handleAddEmployee(e: React.FormEvent) {
     e.preventDefault();
-    if (!companyId) return;
+    if (!companyId || submitLockRef.current) return;
+    const trimmedCode = empForm.code.trim();
+    if (
+      trimmedCode &&
+      (payrollData?.employees ?? []).some(
+        (emp: any) => String(emp.code ?? "").trim().toLowerCase() === trimmedCode.toLowerCase()
+      )
+    ) {
+      setError(`Já existe um colaborador com o código "${trimmedCode}" nesta empresa.`);
+      return;
+    }
+    submitLockRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -315,11 +368,11 @@ export default function FiscalidadePage() {
         body: JSON.stringify({
           action: "create_employee",
           companyId,
-          code: empForm.code,
-          fullName: empForm.fullName,
-          nif: empForm.nif,
-          inssNumber: empForm.inssNumber,
-          roleTitle: empForm.roleTitle,
+          code: trimmedCode,
+          fullName: empForm.fullName.trim(),
+          nif: empForm.nif.trim(),
+          inssNumber: empForm.inssNumber.trim(),
+          roleTitle: empForm.roleTitle.trim(),
           baseSalaryMinor: toMinor(empForm.baseSalaryKz),
           foodAllowanceMinor: toMinor(empForm.foodKz),
           transportAllowanceMinor: toMinor(empForm.transportKz),
@@ -350,12 +403,14 @@ export default function FiscalidadePage() {
     } catch (e: any) {
       setError(e.message);
     } finally {
+      submitLockRef.current = false;
       setBusy(false);
     }
   }
 
   async function handleProcessPayroll() {
-    if (!companyId || !periodId) return;
+    if (!companyId || !periodId || submitLockRef.current) return;
+    submitLockRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -382,6 +437,7 @@ export default function FiscalidadePage() {
     } catch (e: any) {
       setError(e.message);
     } finally {
+      submitLockRef.current = false;
       setBusy(false);
     }
   }
@@ -1025,7 +1081,7 @@ export default function FiscalidadePage() {
                 disabled={busy}
                 className="rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white px-4 py-2 font-medium cursor-pointer disabled:opacity-50"
               >
-                + Adicionar colaborador
+                {busy ? "A adicionar..." : "+ Adicionar colaborador"}
               </button>
             </div>
           </form>

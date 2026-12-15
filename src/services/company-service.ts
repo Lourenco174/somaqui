@@ -48,7 +48,8 @@ export async function listCompanies(
   ctx: AuthContext,
   filters?: { search?: string; status?: CompanyStatus | "ALL" }
 ) {
-  const accessibleIds = await getAccessibleCompanyIds(db, ctx);
+  const includeArchived = filters?.status === "ARCHIVED" || filters?.status === "ALL";
+  const accessibleIds = await getAccessibleCompanyIds(db, ctx, { includeArchived });
   if (accessibleIds.length === 0) return [];
 
   const conditions = [

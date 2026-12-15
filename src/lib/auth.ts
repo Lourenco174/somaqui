@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { cookies } from "next/headers";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import type { AppDb, StorageMode } from "@/db";
 import { getDb, getStorageMode } from "@/db";
 import {
@@ -610,14 +610,25 @@ export async function assertCompanyAccess(
 
 /**
  * Retorna os IDs das empresas acessíveis ao utilizador no escritório activo.
+ * Por defeito exclui empresas arquivadas (`status = 'ARCHIVED'`) de KPIs, listas operacionais e filtros.
  */
-export async function getAccessibleCompanyIds(db: AppDb, ctx: AuthContext): Promise<string[]> {
+export async function getAccessibleCompanyIds(
+  db: AppDb,
+  ctx: AuthContext,
+  opts?: { includeArchived?: boolean }
+): Promise<string[]> {
+  const includeArchived = opts?.includeArchived ?? false;
+  const conditions = [eq(companies.workspaceId, ctx.workspace.id)];
+  if (!includeArchived) {
+    conditions.push(eq(companies.status, "ACTIVE"));
+  }
   if (!ctx.allCompanies && ctx.allowedCompanyIds) {
-    return ctx.allowedCompanyIds;
+    if (ctx.allowedCompanyIds.length === 0) return [];
+    conditions.push(inArray(companies.id, ctx.allowedCompanyIds));
   }
   const rows = await db
     .select({ id: companies.id })
     .from(companies)
-    .where(eq(companies.workspaceId, ctx.workspace.id));
+    .where(and(...conditions));
   return rows.map((r) => r.id);
 }

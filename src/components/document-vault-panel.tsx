@@ -96,21 +96,39 @@ export function DocumentVaultPanel({ companyId }: Props) {
     setUploading(true);
     setMsg(null);
     setErr(null);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25_000);
     try {
       const form = new FormData();
       form.append("companyId", companyId);
       Array.from(fileList).forEach((f) => form.append("files", f));
-      const res = await fetch("/api/documents/files", { method: "POST", body: form });
+      const res = await fetch("/api/documents/files", {
+        method: "POST",
+        body: form,
+        signal: controller.signal,
+      });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Falha ao carregar ficheiros.");
+      const timedOutCount = (json.files ?? []).filter((f: any) =>
+        Boolean(f.ocrExtractedJson?.ocrTimedOut || f.ocrExtracted?.ocrTimedOut)
+      ).length;
       setMsg(
-        `${json.files.length} ficheiro(s) arquivado(s) com encriptação AES-256-GCM e extracção OCR/QR.`
+        timedOutCount > 0
+          ? `${json.files.length} ficheiro(s) arquivado(s) com encriptação AES-256-GCM. O OCR de ${timedOutCount} imagem(ns) atingiu o limite rápido — reveja os campos no inspector.`
+          : `${json.files.length} ficheiro(s) arquivado(s) com encriptação AES-256-GCM e extracção OCR/QR.`
       );
       if (json.files[0]) setSelectedFile(json.files[0]);
       await load();
     } catch (e: any) {
-      setErr(e.message);
+      if (e?.name === "AbortError") {
+        setErr(
+          "O carregamento excedeu o tempo limite. Tente novamente ou use um PDF/imagem mais leve."
+        );
+      } else {
+        setErr(e.message || "Falha ao carregar ficheiros.");
+      }
     } finally {
+      clearTimeout(timeoutId);
       setUploading(false);
     }
   }
@@ -200,7 +218,11 @@ export function DocumentVaultPanel({ companyId }: Props) {
               type="file"
               multiple
               accept="image/*,.pdf,.txt,.xml,.csv"
-              onChange={(e) => handleFilesUpload(e.target.files)}
+              disabled={uploading}
+              onChange={(e) => {
+                handleFilesUpload(e.target.files);
+                e.target.value = "";
+              }}
               className="sr-only"
             />
           </label>
@@ -242,7 +264,11 @@ export function DocumentVaultPanel({ companyId }: Props) {
           type="file"
           multiple
           accept="image/*,.pdf,.txt,.xml,.csv"
-          onChange={(e) => handleFilesUpload(e.target.files)}
+          disabled={uploading}
+          onChange={(e) => {
+            handleFilesUpload(e.target.files);
+            e.target.value = "";
+          }}
           className="sr-only"
         />
       </label>

@@ -82,7 +82,7 @@ export default function EquipaPage() {
     try {
       const [mJson, cJson, meJson, iJson, sJson] = await Promise.all([
         apiFetchJson<{ members?: MemberItem[] }>("/api/workspace/members"),
-        apiFetchJson<{ companies?: CompanyOpt[] }>("/api/companies?status=ALL"),
+        apiFetchJson<{ companies?: CompanyOpt[] }>("/api/companies?status=ACTIVE"),
         apiFetchJson<{ role?: string }>("/api/auth/me"),
         apiFetchJson<{ invitations?: InvitationItem[] }>("/api/workspace/invitations").catch(() => ({
           invitations: [],
