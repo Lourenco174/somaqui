@@ -168,6 +168,7 @@ export const companies = pgTable(
     nifStatus: text("nif_status").notNull().default("UNVERIFIED"),
     nifVerifiedAt: timestamp("nif_verified_at", { withTimezone: true }),
     nifVerificationSource: text("nif_verification_source").notNull().default(""),
+    inboxEmailAlias: text("inbox_email_alias").notNull().default(""),
     responsibleUserId: uuid("responsible_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -803,6 +804,9 @@ export const bankStatementLines = pgTable(
     matchConfidence: integer("match_confidence").notNull().default(0),
     matchExplanation: text("match_explanation").notNull().default(""),
     discrepancyMinor: bigint("discrepancy_minor", { mode: "number" }).notNull().default(0),
+    bankProfile: text("bank_profile").notNull().default("GENERIC"),
+    matchedEntryIdsJson: jsonb("matched_entry_ids_json").notNull().default([]),
+    autoClassification: text("auto_classification").notNull().default(""),
     reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -1381,4 +1385,99 @@ export const inventoryItems = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex("inventory_items_co_year_code_uidx").on(t.companyId, t.fiscalYear, t.productCode)]
+);
+
+// === FASE 2: Arquivo Digital Privado Encriptado, OCR/QR, Recorrentes e Importador SAF-T ===
+
+export const documentFiles = pgTable(
+  "document_files",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id").references(() => documents.id, { onDelete: "set null" }),
+    storageDriver: text("storage_driver").notNull().default("ENCRYPTED_VAULT"),
+    storageKey: text("storage_key").notNull(),
+    filename: text("filename").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    encryptionIv: text("encryption_iv").notNull().default(""),
+    encryptionTag: text("encryption_tag").notNull().default(""),
+    contentEncryptedBase64: text("content_encrypted_base64").notNull().default(""),
+    ingestionChannel: text("ingestion_channel").notNull().default("WEB_UPLOAD"),
+    ocrStatus: text("ocr_status").notNull().default("EXTRACTED"),
+    ocrExtractedJson: jsonb("ocr_extracted_json").notNull().default({}),
+    ocrConfidence: integer("ocr_confidence").notNull().default(0),
+    semanticDuplicateOfId: uuid("semantic_duplicate_of_id").references(() => documents.id, {
+      onDelete: "set null",
+    }),
+    semanticDuplicateReason: text("semantic_duplicate_reason").notNull().default(""),
+    uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("document_files_ws_co_idx").on(t.workspaceId, t.companyId, t.createdAt),
+    index("document_files_doc_idx").on(t.documentId),
+  ]
+);
+
+export const recurringEntryTemplates = pgTable(
+  "recurring_entry_templates",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    journalId: uuid("journal_id")
+      .notNull()
+      .references(() => journals.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    category: text("category").notNull().default("RECORRENTE"),
+    frequency: text("frequency").notNull().default("MONTHLY"),
+    dayOfMonth: integer("day_of_month").notNull().default(1),
+    startDate: text("start_date").notNull(),
+    endDate: text("end_date"),
+    totalInstallments: integer("total_installments"),
+    executedCount: integer("executed_count").notNull().default(0),
+    linesJson: jsonb("lines_json").notNull().default([]),
+    isActive: boolean("is_active").notNull().default(true),
+    lastRunPeriodId: uuid("last_run_period_id").references(() => accountingPeriods.id, {
+      onDelete: "set null",
+    }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("recurring_templates_ws_co_idx").on(t.workspaceId, t.companyId)]
+);
+
+export const saftImportBatches = pgTable(
+  "saft_import_batches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    periodId: uuid("period_id").references(() => accountingPeriods.id, { onDelete: "set null" }),
+    sourceSoftware: text("source_software").notNull().default("SAF-T (AO)"),
+    saftType: text("saft_type").notNull().default("F"),
+    filename: text("filename").notNull(),
+    totalInvoices: integer("total_invoices").notNull().default(0),
+    importedEntries: integer("imported_entries").notNull().default(0),
+    skippedDuplicates: integer("skipped_duplicates").notNull().default(0),
+    summaryJson: jsonb("summary_json").notNull().default({}),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("saft_import_batches_co_idx").on(t.workspaceId, t.companyId, t.createdAt)]
 );

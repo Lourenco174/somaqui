@@ -20,6 +20,11 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import { formatKz, parseMoneyToMinor } from "@/lib/money";
 import { recordAudit } from "./audit";
 import { parseTabularFile } from "./automation-service";
+import {
+  classifyAngolaBankMovement,
+  detectAngolaBankProfile,
+  findOneToManyMatches,
+} from "./angola-bank-parsers";
 import { createJournalEntry } from "./ledger-service";
 import { recordProductivityEvent } from "./telemetry-service";
 
@@ -143,6 +148,13 @@ export async function importAndReconcileBankStatement(
     used: false,
   }));
 
+  const detectedBank = detectAngolaBankProfile(
+    `${input.fileName} ${Object.keys(rows[0] ?? {}).join(" ")} ${rows
+      .slice(0, 5)
+      .map((r) => Object.values(r).join(" "))
+      .join(" ")}`
+  );
+
   const parsedLines: Array<{
     lineNumber: number;
     txDate: string;
@@ -155,6 +167,9 @@ export async function importAndReconcileBankStatement(
     matchConfidence: number;
     matchExplanation: string;
     discrepancyMinor: number;
+    bankProfile: string;
+    matchedEntryIdsJson: string[];
+    autoClassification: string;
   }> = [];
 
   for (let i = 0; i < rows.length; i++) {
@@ -198,6 +213,8 @@ export async function importAndReconcileBankStatement(
       }
     }
 
+    const feeClass = classifyAngolaBankMovement(description, amountMinor);
+
     // Correspondência explicável
     let bestExact = ledgerCandidates.find(
       (c) => !c.used && c.signedMinor === amountMinor && daysBetween(c.entryDate, txDate) <= 2
@@ -216,6 +233,9 @@ export async function importAndReconcileBankStatement(
         matchConfidence: 96,
         matchExplanation: `Correspondência exacta com Lançamento #${bestExact.entryNumber} (${bestExact.entryDate}, diferença de ${daysBetween(bestExact.entryDate, txDate)} dia(s), montante idêntico ${formatKz(Math.abs(amountMinor))}).`,
         discrepancyMinor: 0,
+        bankProfile: detectedBank.code,
+        matchedEntryIdsJson: [bestExact.entryId],
+        autoClassification: feeClass.category,
       });
       continue;
     }
@@ -240,6 +260,50 @@ export async function importAndReconcileBankStatement(
         matchConfidence: 78,
         matchExplanation: `Correspondência provável com Lançamento #${bestLikely.entryNumber} (${bestLikely.entryDate}): mesmo valor (${formatKz(Math.abs(amountMinor))}), desfasamento de ${daysBetween(bestLikely.entryDate, txDate)} dia(s).`,
         discrepancyMinor: 0,
+        bankProfile: detectedBank.code,
+        matchedEntryIdsJson: [bestLikely.entryId],
+        autoClassification: feeClass.category,
+      });
+      continue;
+    }
+
+    // Correspondência 1-para-N (1 transferência paga 2 a 4 lançamentos/facturas do mesmo sinal)
+    const oneToMany = findOneToManyMatches(
+      Math.abs(amountMinor),
+      ledgerCandidates
+        .filter(
+          (c) =>
+            !c.used &&
+            Math.sign(c.signedMinor) === Math.sign(amountMinor) &&
+            daysBetween(c.entryDate, txDate) <= 15
+        )
+        .map((c) => ({
+          id: c.entryId,
+          label: `#${c.entryNumber} (${formatKz(Math.abs(c.signedMinor))})`,
+          amountAbsMinor: Math.abs(c.signedMinor),
+          date: c.entryDate,
+        }))
+    );
+    if (oneToMany) {
+      for (const mid of oneToMany.matchedIds) {
+        const hit = ledgerCandidates.find((c) => c.entryId === mid && !c.used);
+        if (hit) hit.used = true;
+      }
+      parsedLines.push({
+        lineNumber,
+        txDate,
+        description,
+        reference,
+        amountMinor,
+        balanceAfterMinor,
+        matchStatus: "LIKELY",
+        matchedEntryId: oneToMany.matchedIds[0],
+        matchConfidence: 84,
+        matchExplanation: oneToMany.explanation,
+        discrepancyMinor: 0,
+        bankProfile: detectedBank.code,
+        matchedEntryIdsJson: oneToMany.matchedIds,
+        autoClassification: feeClass.category,
       });
       continue;
     }
@@ -269,6 +333,9 @@ export async function importAndReconcileBankStatement(
         matchConfidence: 55,
         matchExplanation: `Divergência face ao Lançamento #${bestDiscrepancy.entryNumber} (${bestDiscrepancy.entryDate}): extracto ${formatKz(amountMinor, { signed: true })} vs contabilidade ${formatKz(bestDiscrepancy.signedMinor, { signed: true })} (diferença ${formatKz(diff, { signed: true })}).`,
         discrepancyMinor: diff,
+        bankProfile: detectedBank.code,
+        matchedEntryIdsJson: [bestDiscrepancy.entryId],
+        autoClassification: feeClass.category,
       });
       continue;
     }
@@ -282,10 +349,14 @@ export async function importAndReconcileBankStatement(
       balanceAfterMinor,
       matchStatus: "UNMATCHED",
       matchedEntryId: null,
-      matchConfidence: 0,
+      matchConfidence: feeClass.suggestedPgcCode ? 70 : 0,
       matchExplanation:
-        "Sem movimento correspondente encontrado na contabilidade para esta data e valor.",
+        feeClass.explanation ||
+        `Sem movimento correspondente encontrado na contabilidade para esta data e valor (${detectedBank.name}).`,
       discrepancyMinor: 0,
+      bankProfile: detectedBank.code,
+      matchedEntryIdsJson: [],
+      autoClassification: feeClass.category,
     });
   }
 

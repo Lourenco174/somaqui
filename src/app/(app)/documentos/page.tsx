@@ -4,6 +4,7 @@ import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, Download, FileText, Info, Plus, Search, X } from "lucide-react";
+import { DocumentVaultPanel } from "@/components/document-vault-panel";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
 import { apiFetchJson } from "@/lib/client-api";
@@ -246,6 +247,10 @@ function DocumentosInner() {
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
           <span>{notice}</span>
         </div>
+      ) : null}
+
+      {fCompanyId || companyFilter ? (
+        <DocumentVaultPanel companyId={companyFilter || fCompanyId} />
       ) : null}
 
       {showForm ? (

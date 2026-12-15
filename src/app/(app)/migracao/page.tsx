@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Download, FolderSync, RotateCcw, Upload } from "lucide-react";
 import { FilePicker } from "@/components/file-picker";
+import { SaftBillingImporter } from "@/components/saft-billing-importer";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
@@ -248,6 +249,11 @@ export default function MigracaoELotesPage() {
           ))}
         </select>
       </div>
+
+      {/* Secção 0: Importador SAF-T Faturação */}
+      {companyId && periodId ? (
+        <SaftBillingImporter companyId={companyId} periodId={periodId} />
+      ) : null}
 
       {/* Secção 1: Lote de Documentos */}
       <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4">

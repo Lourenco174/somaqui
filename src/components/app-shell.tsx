@@ -20,9 +20,11 @@ import {
   LogOut,
   Menu,
   RotateCcw,
+  Sparkles,
   Users,
   X,
 } from "lucide-react";
+import { CommandPalette } from "./command-palette";
 import { SomaquiWordmark } from "./somaqui-logo";
 import type { StorageMode } from "@/db";
 import type { AuthLicenseSummary } from "@/lib/auth";
@@ -47,6 +49,7 @@ const NAV_ITEMS = [
   { href: "/lancamentos", label: "Lançamentos", Icon: BookOpen },
   { href: "/reconciliacao", label: "Reconciliação", Icon: ArrowLeftRight },
   { href: "/fiscalidade", label: "Fiscalidade AO", Icon: Landmark },
+  { href: "/copilot", label: "Copilot IA", Icon: Sparkles },
   { href: "/migracao", label: "Migração", Icon: FolderSync },
   { href: "/relatorios", label: "Relatórios", Icon: BarChart3 },
 ];
@@ -312,6 +315,7 @@ export function AppShell({
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
+              <CommandPalette />
               {workspaces.length > 1 ? (
                 <select
                   aria-label="Escritório activo"

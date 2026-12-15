@@ -13,6 +13,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { AccountCombobox } from "@/components/account-combobox";
+import { FastEntryGrid } from "@/components/fast-entry-grid";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
 import { apiFetchJson } from "@/lib/client-api";
@@ -351,15 +353,29 @@ function LancamentosInner() {
             e correcção apenas por estorno rastreável.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowComposer((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-medium text-white cursor-pointer self-start"
-        >
-          {showComposer ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4 text-[#16B89A]" />}
-          <span>{showComposer ? "Fechar compositor" : "Novo lançamento"}</span>
-        </button>
+        <div className="flex flex-wrap gap-2 self-start">
+          <button
+            type="button"
+            onClick={() => setShowComposer((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-medium text-white cursor-pointer"
+          >
+            {showComposer ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4 text-[#16B89A]" />}
+            <span>{showComposer ? "Fechar compositor" : "Novo lançamento"}</span>
+          </button>
+        </div>
       </div>
+
+      {/* GRELHA RÁPIDA POWER-USER + SPLIT IVA/RETENÇÃO */}
+      {showComposer && fCompanyId && fPeriodId && fJournalId ? (
+        <FastEntryGrid
+          companyId={fCompanyId}
+          periodId={fPeriodId}
+          journalId={fJournalId}
+          entryDate={fDate}
+          accounts={accounts}
+          onCreated={loadList}
+        />
+      ) : null}
 
       {/* COMPOSITOR DE PARTIDAS DOBRADAS */}
       {showComposer ? (
@@ -560,26 +576,18 @@ function LancamentosInner() {
                 <tbody className="divide-y divide-[#ECE8DF]">
                   {lines.map((line, idx) => (
                     <tr key={idx}>
-                      <td className="px-2.5 py-2">
-                        <select
-                          required
-                          aria-label={`Conta da linha ${idx + 1}`}
+                      <td className="px-2.5 py-2 min-w-[260px]">
+                        <AccountCombobox
+                          accounts={accounts}
                           value={line.accountId}
-                          onChange={(e) => {
-                            const val = e.target.value;
+                          companyId={fCompanyId}
+                          ariaLabel={`Conta da linha ${idx + 1}`}
+                          onChange={(val) => {
                             setLines((prev) =>
                               prev.map((l, i) => (i === idx ? { ...l, accountId: val } : l))
                             );
                           }}
-                          className="w-full min-w-[200px] rounded border border-[#D8D3C8] px-2.5 py-1.5 text-xs"
-                        >
-                          <option value="">Seleccione a conta...</option>
-                          {accounts.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.code} — {a.name}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       </td>
                       <td className="px-2.5 py-2">
                         <input
