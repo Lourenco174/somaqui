@@ -233,7 +233,7 @@ export async function buildAndValidateSaftAo(
     );
   }
 
-  // NIF da entidade produtora do software (sem valor hardcoded 999999999)
+  // NIF da entidade produtora do software (nunca misturar com o NIF da empresa cliente)
   const rawProducerNif =
     workspaceRow?.producerNif?.trim() ||
     process.env.SOMAQUI_PRODUCER_NIF?.trim() ||
@@ -244,9 +244,10 @@ export async function buildAndValidateSaftAo(
   if (producerNifCheck?.valid) {
     productCompanyTaxId = producerNifCheck.normalized;
   } else {
-    productCompanyTaxId = nifCheck.valid ? nifCheck.normalized : "5000000000";
+    // SAFAOtextTypeMandatoryMax20Car exige valor não vazio no XSD; "Desconhecido" evita misturar com NIF do cliente
+    productCompanyTaxId = "Desconhecido";
     warnings.push(
-      "NIF da entidade produtora do software (<ProductCompanyTaxID>) não configurado nas definições do escritório ou em SOMAQUI_PRODUCER_NIF. Configure o NIF real do produtor antes da submissão definitiva."
+      'NIF da entidade produtora do software (<ProductCompanyTaxID>) não configurado nas definições do escritório ou em SOMAQUI_PRODUCER_NIF. O XML usa "Desconhecido" (sem misturar com o NIF da empresa cliente) — configure o NIF real do produtor antes da submissão definitiva.'
     );
   }
 
@@ -692,9 +693,13 @@ export async function buildAndValidateSaftAo(
     xmlParts.push(`    </Supplier>`);
   }
 
-  // 2.4 TaxTable completa 2026 (14% NOR, 7% RED, 5% INT, 1% Cabinda OUT/AO-CAB, 0% ISE, IS, NS)
+  // 2.4 TaxTable completa 2026 sem duplicados (14% NOR, 7% RED, 5% INT, 1% Cabinda OUT/AO-CAB, 0% ISE, IS 1% OUT, NS)
   xmlParts.push(`    <TaxTable>`);
+  const seenTaxKeys = new Set<string>();
   for (const rate of ANGOLA_SAFT_TAX_TABLE_2026) {
+    const key = `${rate.taxType}:${rate.taxCountryRegion}:${rate.taxCode}:${rate.taxPercentage}`;
+    if (seenTaxKeys.has(key)) continue;
+    seenTaxKeys.add(key);
     xmlParts.push(`      <TaxTableEntry>`);
     xmlParts.push(`        <TaxType>${xmlEscape(rate.taxType)}</TaxType>`);
     xmlParts.push(`        <TaxCountryRegion>${xmlEscape(rate.taxCountryRegion)}</TaxCountryRegion>`);

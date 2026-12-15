@@ -12,10 +12,26 @@ export async function GET(req: NextRequest) {
     const { db, ctx } = await requireSession();
     const companyId = req.nextUrl.searchParams.get("companyId") ?? undefined;
     const yr = req.nextUrl.searchParams.get("fiscalYear");
-    const data = await getOfficeFiscalCalendarAndProfitability(db, ctx, {
+    const fiscalYear = yr ? Number(yr) : new Date().getFullYear();
+
+    let data = await getOfficeFiscalCalendarAndProfitability(db, ctx, {
       companyId,
-      fiscalYear: yr ? Number(yr) : undefined,
+      fiscalYear,
     });
+
+    // Se a empresa seleccionada ainda não tiver obrigações geradas para o exercício, gera automaticamente
+    if (
+      companyId &&
+      data.obligations.length === 0 &&
+      (ctx.role === "ADMIN" || ctx.role === "ACCOUNTANT")
+    ) {
+      await generateAngolaFiscalCalendarForCompany(db, ctx, { companyId, fiscalYear });
+      data = await getOfficeFiscalCalendarAndProfitability(db, ctx, {
+        companyId,
+        fiscalYear,
+      });
+    }
+
     return NextResponse.json(data);
   } catch (err) {
     return handleApiError(err);
@@ -27,11 +43,17 @@ export async function POST(req: NextRequest) {
     const { db, ctx } = await requireSession();
     const body = await req.json();
     if (!body.companyId) throw new ValidationError("Indique companyId.");
+    const companyId = String(body.companyId);
+    const fiscalYear = Number(body.fiscalYear ?? new Date().getFullYear());
     const res = await generateAngolaFiscalCalendarForCompany(db, ctx, {
-      companyId: String(body.companyId),
-      fiscalYear: Number(body.fiscalYear ?? new Date().getFullYear()),
+      companyId,
+      fiscalYear,
     });
-    return NextResponse.json(res, { status: 201 });
+    const calendar = await getOfficeFiscalCalendarAndProfitability(db, ctx, {
+      companyId,
+      fiscalYear,
+    });
+    return NextResponse.json({ ...res, calendar }, { status: 201 });
   } catch (err) {
     return handleApiError(err);
   }

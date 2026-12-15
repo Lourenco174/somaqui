@@ -84,16 +84,16 @@ export default async function OverviewPage() {
         </div>
       </div>
 
-      {/* Resumo minimalista em barra única (sem caixas pesadas) */}
+      {/* Resumo minimalista em grelha simétrica sem traços desiguais no mobile */}
       <section
         aria-label="Resumo do escritório"
-        className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E8EAED] rounded-2xl border border-[#E8EAED] bg-[#F8F9FA]/60"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E8EAED] overflow-hidden rounded-2xl border border-[#E8EAED]"
       >
         {summaryItems.map((item) => (
           <Link
             key={item.label}
             href={item.href}
-            className="px-5 py-4 hover:bg-[#F1F3F4]/80 transition-colors first:rounded-tl-2xl last:rounded-br-2xl"
+            className="bg-[#F8F9FA] hover:bg-[#F1F3F4] px-5 py-4 transition-colors"
           >
             <p className="text-xs text-[#5F6368]">{item.label}</p>
             <p

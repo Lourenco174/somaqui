@@ -26,6 +26,23 @@ function parseKzToMinor(v: string): number {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0;
 }
 
+export function resolveAccountByPriority(
+  accounts: ComboboxAccount[],
+  prefixes: string[]
+): string {
+  const postable = accounts.filter(
+    (a) => a.isActive !== false && a.postingPolicy !== "AGGREGATION"
+  );
+  // Respeita estritamente a ordem de prioridade de `prefixes` (correspondência exacta primeiro, depois subconta)
+  for (const p of prefixes) {
+    const exact = postable.find((a) => a.code === p);
+    if (exact) return exact.id;
+    const sub = postable.find((a) => a.code.startsWith(`${p}.`));
+    if (sub) return sub.id;
+  }
+  return "";
+}
+
 export function FastEntryGrid({
   companyId,
   periodId,
@@ -51,13 +68,7 @@ export function FastEntryGrid({
   const totalCreditMinor = lines.reduce((s, l) => s + parseKzToMinor(l.creditKz), 0);
   const diffMinor = totalDebitMinor - totalCreditMinor;
 
-  const findByPrefix = (prefixes: string[]) =>
-    accounts.find(
-      (a) =>
-        a.isActive !== false &&
-        a.postingPolicy !== "AGGREGATION" &&
-        prefixes.some((p) => a.code === p || a.code.startsWith(`${p}.`))
-    )?.id ?? "";
+  const findByPrefix = (prefixes: string[]) => resolveAccountByPriority(accounts, prefixes);
 
   function applyQuickVatSplit() {
     const grossMinor = parseKzToMinor(quickTotalKz);
@@ -72,7 +83,8 @@ export function FastEntryGrid({
     const payableMinor = grossMinor - iiMinor;
 
     const expId = findByPrefix([quickExpenseCode, "75.2.19", "75.2.12"]);
-    const vatId = findByPrefix(["34.5.2.3", "34.5.2.1", "34.5.1.3"]);
+    // Regime Geral: lançar directamente em IVA Dedutível (34.5.2.3) para evitar saldo residual em 34.5.1
+    const vatId = findByPrefix(["34.5.2.3", "34.5.2.2", "34.5.2.1", "34.5.2", "34.5.1.3"]);
     const supId = findByPrefix(["32.1.2.1", "32.1.2", "43.1.1"]);
     const iiId = findByPrefix(["34.1.4", "34.1.1", "34.1"]);
 

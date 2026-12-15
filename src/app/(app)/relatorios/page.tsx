@@ -226,9 +226,9 @@ function RelatoriosInner() {
         {csvHref ? (
           <a
             href={csvHref}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-medium text-white self-start"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-4 py-2 text-xs sm:text-sm font-medium text-white self-start whitespace-nowrap shrink-0"
           >
-            <Download className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
+            <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
             Exportar CSV (UTF-8)
           </a>
         ) : null}

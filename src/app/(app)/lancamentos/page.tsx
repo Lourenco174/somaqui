@@ -117,8 +117,9 @@ function LancamentosInner() {
   const [companyFilter, setCompanyFilter] = useState(initialCompany);
   const [statusFilter, setStatusFilter] = useState(initialStatus);
 
-  // Composer state
+  // Composer state (único painel com abas Rápido / Completo)
   const [showComposer, setShowComposer] = useState(Boolean(fromDocId));
+  const [composerMode, setComposerMode] = useState<"complete" | "fast">("complete");
   const [fCompanyId, setFCompanyId] = useState(initialCompany);
   const [fPeriodId, setFPeriodId] = useState(searchParams.get("periodId") ?? "");
   const [fJournalId, setFJournalId] = useState("");
@@ -366,35 +367,67 @@ function LancamentosInner() {
         </div>
       </div>
 
-      {/* GRELHA RÁPIDA POWER-USER + SPLIT IVA/RETENÇÃO */}
-      {showComposer && fCompanyId && fPeriodId && fJournalId ? (
-        <FastEntryGrid
-          companyId={fCompanyId}
-          periodId={fPeriodId}
-          journalId={fJournalId}
-          entryDate={fDate}
-          accounts={accounts}
-          onCreated={loadList}
-        />
-      ) : null}
-
-      {/* LANÇAMENTOS RECORRENTES, ACRÉSCIMOS E DIFERIMENTOS */}
-      {fCompanyId && fPeriodId && fJournalId ? (
-        <RecurringEntriesPanel
-          companyId={fCompanyId}
-          periodId={fPeriodId}
-          journalId={fJournalId}
-          accounts={accounts}
-          onExecuted={loadList}
-        />
-      ) : null}
-
-      {/* COMPOSITOR DE PARTIDAS DOBRADAS */}
+      {/* COMPOSITOR UNIFICADO DE LANÇAMENTOS (Abas: Completo / Rápido) */}
       {showComposer ? (
-        <form
-          onSubmit={(e) => handleSaveEntry(e, false)}
-          className="rounded-xl border border-[#16B89A]/60 bg-white p-5 space-y-5"
-        >
+        <div className="rounded-2xl border border-[#DADCE0] bg-white overflow-hidden">
+          <div className="px-4 sm:px-5 py-3 bg-[#F8F9FA] border-b border-[#E8EAED] flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex rounded-full bg-[#E8EAED]/80 p-1" role="tablist" aria-label="Modo de lançamento">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={composerMode === "complete"}
+                onClick={() => setComposerMode("complete")}
+                className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  composerMode === "complete"
+                    ? "bg-white text-[#1967D2] shadow-xs"
+                    : "text-[#5F6368] hover:text-[#202124]"
+                }`}
+              >
+                Completo (Formulário)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={composerMode === "fast"}
+                onClick={() => setComposerMode("fast")}
+                className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  composerMode === "fast"
+                    ? "bg-white text-[#1967D2] shadow-xs"
+                    : "text-[#5F6368] hover:text-[#202124]"
+                }`}
+              >
+                Rápido (Split IVA + Excel)
+              </button>
+            </div>
+            <span className="text-[11px] text-[#5F6368]">
+              {composerMode === "fast"
+                ? "Ideal para facturas rápidas com divisão automática de IVA (34.5.2.3) ou colagem do Excel."
+                : "Suporta documento de origem, terceiro (SAF-T), modelos reutilizáveis e submissão para revisão."}
+            </span>
+          </div>
+
+          {composerMode === "fast" ? (
+            <div className="p-4 sm:p-5">
+              {fCompanyId && fPeriodId && fJournalId ? (
+                <FastEntryGrid
+                  companyId={fCompanyId}
+                  periodId={fPeriodId}
+                  journalId={fJournalId}
+                  entryDate={fDate}
+                  accounts={accounts}
+                  onCreated={loadList}
+                />
+              ) : (
+                <p className="text-xs text-[#5F6368]">
+                  Seleccione uma empresa com período aberto para utilizar a Grelha Rápida.
+                </p>
+              )}
+            </div>
+          ) : (
+            <form
+              onSubmit={(e) => handleSaveEntry(e, false)}
+              className="p-4 sm:p-5 space-y-5"
+            >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECE8DF] pb-3">
             <div>
               <h2 className="text-base font-semibold text-[#17243A]">
@@ -817,12 +850,25 @@ function LancamentosInner() {
               type="button"
               disabled={submitting}
               onClick={(e) => handleSaveEntry(e, true)}
-              className="rounded-lg bg-[#16B89A] hover:bg-[#129A81] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
+              className="rounded-full bg-[#16B89A] hover:bg-[#129A81] px-4 py-2 text-sm font-medium text-white cursor-pointer"
             >
               Guardar e submeter para revisão
             </button>
           </div>
         </form>
+          )}
+        </div>
+      ) : null}
+
+      {/* LANÇAMENTOS RECORRENTES, ACRÉSCIMOS E DIFERIMENTOS */}
+      {fCompanyId && fPeriodId && fJournalId ? (
+        <RecurringEntriesPanel
+          companyId={fCompanyId}
+          periodId={fPeriodId}
+          journalId={fJournalId}
+          accounts={accounts}
+          onExecuted={loadList}
+        />
       ) : null}
 
       {/* Filtros da lista */}

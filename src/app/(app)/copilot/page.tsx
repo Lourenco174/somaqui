@@ -26,6 +26,7 @@ export default function CopilotPage() {
 
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
+  const [qaError, setQaError] = useState<string | null>(null);
   const [qaHistory, setQaHistory] = useState<
     Array<{ question: string; answer: string; citations: Array<{ label: string; href: string }> }>
   >([]);
@@ -48,7 +49,7 @@ export default function CopilotPage() {
       .then((d) => {
         const list = d.periods ?? [];
         setPeriods(list);
-        const def = pickDefaultPeriod(list);
+        const def = pickDefaultPeriod(list) ?? list[0] ?? null;
         setPeriodId(def?.id ?? "");
       })
       .catch(() => {});
@@ -94,19 +95,32 @@ export default function CopilotPage() {
 
   async function handleAsk(promptText?: string) {
     const q = (promptText ?? question).trim();
-    if (!q || !companyId || !periodId) return;
+    if (promptText !== undefined) {
+      setQuestion(promptText);
+    }
+    setQaError(null);
+    if (!q) return;
+    const effectivePeriodId = periodId || periods[0]?.id || "";
+    if (!companyId || !effectivePeriodId) {
+      setQaError("Seleccione primeiro uma empresa com período contabilístico aberto.");
+      return;
+    }
     setAsking(true);
     try {
       const res = await fetch("/api/copilot/audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "ask", companyId, periodId, question: q }),
+        body: JSON.stringify({ action: "ask", companyId, periodId: effectivePeriodId, question: q }),
       });
-      const json = await res.json();
-      if (res.ok) {
-        setQaHistory((prev) => [json, ...prev]);
-        setQuestion("");
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setQaError(json.error ?? "Não foi possível obter resposta do Copilot.");
+        return;
       }
+      setQaHistory((prev) => [json, ...prev]);
+      setQuestion("");
+    } catch {
+      setQaError("Erro de ligação ao consultar o Copilot. Tente novamente.");
     } finally {
       setAsking(false);
     }
@@ -278,8 +292,9 @@ export default function CopilotPage() {
                 <button
                   key={qq}
                   type="button"
+                  disabled={asking}
                   onClick={() => handleAsk(qq)}
-                  className="rounded-full border border-[#DCD6C8] bg-[#FAF8F2] hover:bg-[#E9F8F5] px-2.5 py-1 text-[11px] text-[#17243A] cursor-pointer"
+                  className="rounded-full border border-[#DADCE0] bg-[#F8F9FA] hover:bg-[#E8F0FE] hover:border-[#1A73E8]/40 px-3 py-1.5 text-[11px] text-[#202124] cursor-pointer disabled:opacity-50 transition-colors"
                 >
                   {qq}
                 </button>
@@ -297,17 +312,23 @@ export default function CopilotPage() {
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 placeholder="Ex.: Quanto IVA vou pagar este mês?"
-                className="flex-1 rounded-lg border border-[#DCD6C8] px-3 py-2 text-xs"
+                className="flex-1 rounded-full border border-[#DADCE0] px-3.5 py-2 text-xs"
               />
               <button
                 type="submit"
                 disabled={asking || !question.trim()}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#17243A] text-white px-3.5 py-2 text-xs font-medium cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white px-4 py-2 text-xs font-medium cursor-pointer disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                Perguntar
+                {asking ? "A analisar..." : "Perguntar"}
               </button>
             </form>
+
+            {qaError ? (
+              <div role="alert" className="rounded-xl bg-[#FCE8E6] px-3 py-2 text-xs text-[#C5221F]">
+                {qaError}
+              </div>
+            ) : null}
 
             <div className="space-y-3">
               {qaHistory.map((item, i) => (

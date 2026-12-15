@@ -26,6 +26,15 @@ interface Props {
 
 type VaultFilter = "ALL" | "HIGH_OCR" | "NEEDS_REVIEW" | "DUPLICATES";
 
+const METHOD_LABELS: Record<string, string> = {
+  QR_AGT: "QR Code AGT",
+  OCR_VISION: "Vision IA",
+  OCR_TESSERACT: "OCR Tesseract (PT)",
+  PDF_TEXT: "Leitor PDF",
+  TEXT_PARSER: "Parser de Texto",
+  FILENAME_HEURISTIC: "Nome do ficheiro",
+};
+
 function getFileVisual(filename: string) {
   const lower = filename.toLowerCase();
   if (lower.endsWith(".pdf")) {
@@ -372,7 +381,10 @@ export function DocumentVaultPanel({ companyId }: Props) {
             </div>
 
             {/* Inspector lateral direito estilo Google Drive */}
-            {selectedFile ? (
+            {selectedFile ? (() => {
+              const ex = selectedFile.ocrExtractedJson ?? selectedFile.ocrExtracted ?? null;
+              const methodLabel = METHOD_LABELS[ex?.extractionMethod ?? ""] ?? ex?.extractionMethod ?? "OCR";
+              return (
               <aside className="lg:col-span-5 rounded-2xl border border-[#E0E3EB] bg-[#F8FAFD] p-4 sm:p-5 space-y-4 text-xs">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -382,8 +394,7 @@ export function DocumentVaultPanel({ companyId }: Props) {
                     <div className="min-w-0">
                       <h3 className="font-medium text-sm text-[#1F1F1F] truncate">{selectedFile.filename}</h3>
                       <p className="text-[11px] text-[#444746]">
-                        Inspector OCR ({selectedFile.ocrExtractedJson?.extractionMethod ?? "OCR"}) ·{" "}
-                        {selectedFile.ocrConfidence ?? 0}% confiança
+                        {methodLabel} · {selectedFile.ocrConfidence ?? 0}% confiança
                       </p>
                     </div>
                   </div>
@@ -404,44 +415,70 @@ export function DocumentVaultPanel({ companyId }: Props) {
                   </div>
                 ) : null}
 
-                {selectedFile.ocrExtractedJson?.arithmeticMismatch ? (
+                {ex?.arithmeticMismatch ? (
                   <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-rose-950">
-                    {selectedFile.ocrExtractedJson.arithmeticNote}
+                    {ex.arithmeticNote}
                   </div>
                 ) : null}
 
                 <div className="rounded-2xl bg-white border border-[#E0E3EB] divide-y divide-[#EDF0F5]">
+                  {ex?.supplierName?.value ? (
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                      <span className="text-[#444746]">Fornecedor</span>
+                      <strong className="text-[#1F1F1F] text-right truncate max-w-[60%]">
+                        {ex.supplierName.value}
+                      </strong>
+                    </div>
+                  ) : null}
                   <div className="flex items-center justify-between px-3.5 py-2.5">
                     <span className="text-[#444746]">NIF Fornecedor</span>
                     <strong className="font-mono text-[#1F1F1F]">
-                      {selectedFile.ocrExtractedJson?.supplierNif?.value ?? "Por rever"}
+                      {ex?.supplierNif?.value ?? "Por rever"}
                     </strong>
                   </div>
                   <div className="flex items-center justify-between px-3.5 py-2.5">
                     <span className="text-[#444746]">N.º Factura</span>
                     <strong className="font-mono text-[#1F1F1F]">
-                      {selectedFile.ocrExtractedJson?.invoiceNumber?.value ?? "Por rever"}
+                      {ex?.invoiceNumber?.value ?? "Por rever"}
                     </strong>
                   </div>
                   <div className="flex items-center justify-between px-3.5 py-2.5">
                     <span className="text-[#444746]">Data de Emissão</span>
                     <strong className="text-[#1F1F1F]">
-                      {selectedFile.ocrExtractedJson?.issueDate?.value ?? "Por rever"}
+                      {ex?.issueDate?.value ?? "Por rever"}
                     </strong>
                   </div>
+                  {ex?.baseMinor?.value != null ? (
+                    <div className="flex items-center justify-between px-3.5 py-2.5">
+                      <span className="text-[#444746]">Base Tributável</span>
+                      <strong className="tabular-nums text-[#1F1F1F] whitespace-nowrap">
+                        {formatKz(ex.baseMinor.value)}
+                      </strong>
+                    </div>
+                  ) : null}
+                  {ex?.vatMinor?.value != null ? (
+                    <div className="flex items-center justify-between px-3.5 py-2.5">
+                      <span className="text-[#444746]">
+                        IVA{ex?.vatRatePct?.value != null ? ` (${ex.vatRatePct.value}%)` : ""}
+                      </span>
+                      <strong className="tabular-nums text-[#1F1F1F] whitespace-nowrap">
+                        {formatKz(ex.vatMinor.value)}
+                      </strong>
+                    </div>
+                  ) : null}
                   <div className="flex items-center justify-between px-3.5 py-2.5">
                     <span className="text-[#444746]">Total Extraído</span>
-                    <strong className="text-sm font-semibold tabular-nums text-[#0B57D0]">
-                      {selectedFile.ocrExtractedJson?.totalMinor?.value != null
-                        ? formatKz(selectedFile.ocrExtractedJson.totalMinor.value)
+                    <strong className="text-sm font-semibold tabular-nums text-[#0B57D0] whitespace-nowrap">
+                      {ex?.totalMinor?.value != null
+                        ? formatKz(ex.totalMinor.value)
                         : "Por rever"}
                     </strong>
                   </div>
                 </div>
 
-                {selectedFile.ocrExtractedJson?.suggestedWithholding ? (
+                {ex?.suggestedWithholding ? (
                   <div className="rounded-xl bg-[#E8F0FE] px-3 py-2 text-[11px] font-medium text-[#001D35]">
-                    {selectedFile.ocrExtractedJson.suggestedWithholding}
+                    {ex.suggestedWithholding}
                   </div>
                 ) : null}
 
@@ -466,7 +503,8 @@ export function DocumentVaultPanel({ companyId }: Props) {
                   ) : null}
                 </div>
               </aside>
-            ) : null}
+              );
+            })() : null}
           </div>
         </div>
       ) : null}

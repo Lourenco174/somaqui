@@ -144,6 +144,17 @@ export function AppShell({
 
   const initials = getInitials(user.name);
 
+  // Desambiguar escritórios com o mesmo nome no selector (evita "Empresa, Lda" repetido sem identificação)
+  const workspaceNameCounts = workspaces.reduce<Record<string, number>>((acc, w) => {
+    const k = w.name.trim().toLowerCase();
+    acc[k] = (acc[k] ?? 0) + 1;
+    return acc;
+  }, {});
+  const formatWorkspaceOption = (w: { name: string; slug: string }) => {
+    const count = workspaceNameCounts[w.name.trim().toLowerCase()] ?? 0;
+    return count > 1 ? `${w.name} (${w.slug.slice(-6)})` : w.name;
+  };
+
   function renderLink(
     item: { href: string; label: string; Icon: React.ComponentType<{ className?: string }> },
     closeMobile = false
@@ -279,7 +290,7 @@ export function AppShell({
             >
               {workspaces.map((ws) => (
                 <option key={ws.id} value={ws.id}>
-                  {ws.name}
+                  {formatWorkspaceOption(ws)}
                 </option>
               ))}
             </select>

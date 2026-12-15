@@ -630,27 +630,10 @@ export function LoginClient({
         </div>
       </div>
 
-      {/* Rodapé minimalista estilo Google */}
+      {/* Rodapé minimalista estilo Google (sem expor link de reposição Admin publicamente; acessível via ?mode=reset-admin) */}
       <footer className="w-full max-w-[840px] mt-4 px-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#5F6368]">
         <span>Português (Angola)</span>
-        <div className="flex items-center gap-4">
-          {canResetAdmin && mode !== "reset-admin" ? (
-            <button
-              type="button"
-              onClick={() => {
-                setMode("reset-admin");
-                setEmail("");
-                setPassword("");
-                setError(null);
-                setInfoMsg(null);
-              }}
-              className="hover:text-[#1A73E8] transition-colors cursor-pointer"
-            >
-              Repor conta Admin
-            </button>
-          ) : null}
-          <span>Somaqui</span>
-        </div>
+        <span>Somaqui</span>
       </footer>
     </main>
   );

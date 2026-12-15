@@ -24,13 +24,27 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  serverExternalPackages: ["@electric-sql/pglite", "pg"],
+  serverExternalPackages: [
+    "@electric-sql/pglite",
+    "pg",
+    "tesseract.js",
+    "tesseract.js-core",
+    "@tesseract.js-data/por",
+    "unpdf",
+    "pngjs",
+    "jpeg-js",
+    "jsqr",
+  ],
   outputFileTracingIncludes: {
     "/**": [
       "./drizzle/**/*",
       "./data/pgc-angola/**/*",
       "./data/saft-ao/**/*",
       "./node_modules/@electric-sql/pglite/dist/**/*",
+      "./node_modules/tesseract.js/**/*",
+      "./node_modules/tesseract.js-core/**/*",
+      "./node_modules/@tesseract.js-data/por/4.0.0/**/*",
+      "./node_modules/unpdf/**/*",
     ],
   },
   async headers() {

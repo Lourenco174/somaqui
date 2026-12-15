@@ -206,11 +206,11 @@ export const ANGOLA_SAFT_TAX_TABLE_2026: readonly SaftTaxTableRate[] = [
   {
     taxType: "IS",
     taxCountryRegion: "AO",
-    taxCode: "ISE",
-    description: "Imposto de Selo — Isento / Não liquidado na linha",
-    taxPercentage: "0.00",
+    taxCode: "OUT",
+    description: "Imposto de Selo — Taxa Geral 1% (Verba 23.3 — Recibos / Quitação)",
+    taxPercentage: "1.00",
     effectiveFrom: "2019-10-01",
-    legalBasis: "Código do Imposto de Selo",
+    legalBasis: "Código do Imposto de Selo (Verba 23.3)",
   },
   {
     taxType: "NS",

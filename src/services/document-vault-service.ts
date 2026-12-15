@@ -6,6 +6,13 @@ import { assertCompanyAccess, assertRole, type AuthContext } from "@/lib/auth";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { formatKz } from "@/lib/money";
 import { recordAudit } from "./audit";
+import {
+  extractInvoiceMetadataAsync,
+  parseInvoiceFieldsFromText,
+  type ExtractedInvoiceFields,
+} from "./document-vault-ocr";
+
+export type { ExtractedInvoiceFields };
 
 const ALLOWED_MIME_TYPES = new Set([
   "application/pdf",
@@ -98,35 +105,9 @@ export function verifySignedFileToken(params: {
   return crypto.timingSafeEqual(a, b);
 }
 
-export interface ExtractedInvoiceFields {
-  supplierNif: { value: string | null; confidence: number };
-  supplierName: { value: string | null; confidence: number };
-  invoiceNumber: { value: string | null; confidence: number };
-  series: { value: string | null; confidence: number };
-  issueDate: { value: string | null; confidence: number };
-  baseMinor: { value: number | null; confidence: number };
-  vatRatePct: { value: number | null; confidence: number };
-  vatMinor: { value: number | null; confidence: number };
-  totalMinor: { value: number | null; confidence: number };
-  suggestedWithholding: string | null;
-  arithmeticMismatch: boolean;
-  arithmeticNote: string;
-  overallConfidence: number;
-  extractionMethod: "QR_AGT" | "TEXT_PARSER" | "FILENAME_HEURISTIC";
-  fieldsNeedingReview: string[];
-}
-
-function parseKzNumberToMinor(raw: string): number | null {
-  const clean = raw.replace(/\s+/g, "").replace(/\.(?=\d{3}(?:[,.]|$))/g, "").replace(",", ".");
-  const n = Number(clean);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return Math.round(n * 100);
-}
-
 /**
- * Extrai campos estruturados de facturas angolanas a partir de QR Code (formato AGT/AT),
- * texto embebido em PDF/TXT ou nome de ficheiro. Nunca inventa valores ausentes:
- * campos não detectados retornam `null` com aviso explícito de revisão.
+ * Extracção síncrona rápida para textos/QR já em memória (compatibilidade com testes unitários).
+ * Para ficheiros binários reais (PNG/JPG/PDF), `uploadDocumentFileToPrivateVault` usa `extractInvoiceMetadataAsync`.
  */
 export function extractInvoiceMetadataFromBuffer(
   buffer: Buffer,
@@ -137,138 +118,7 @@ export function extractInvoiceMetadataFromBuffer(
     mimeType === "text/plain" || mimeType === "text/csv" || mimeType.includes("xml")
       ? buffer.toString("utf-8")
       : buffer.toString("latin1");
-
-  // 1. Tenta QR Code estruturado A:NIF*B:NIF_CLI*...*F:AAAAMMDD*G:DOC*N:IVA*O:TOTAL
-  const qrMatch = rawText.match(/A:([0-9A-Z]{9,14})\*[^\r\n]{10,400}/);
-  let supplierNif: string | null = null;
-  let supplierName: string | null = null;
-  let invoiceNumber: string | null = null;
-  let series: string | null = null;
-  let issueDate: string | null = null;
-  let baseMinor: number | null = null;
-  let vatMinor: number | null = null;
-  let totalMinor: number | null = null;
-  let vatRatePct: number | null = null;
-  let method: "QR_AGT" | "TEXT_PARSER" | "FILENAME_HEURISTIC" = "FILENAME_HEURISTIC";
-
-  if (qrMatch) {
-    method = "QR_AGT";
-    const pairs = Object.fromEntries(
-      qrMatch[0]
-        .split("*")
-        .map((seg) => {
-          const idx = seg.indexOf(":");
-          return idx > 0 ? [seg.slice(0, idx), seg.slice(idx + 1)] : ["", ""];
-        })
-        .filter(([k]) => Boolean(k))
-    );
-    supplierNif = pairs.A ?? null;
-    invoiceNumber = pairs.G ?? null;
-    if (invoiceNumber) {
-      series = invoiceNumber.split("/")[0]?.trim() ?? null;
-    }
-    if (pairs.F && /^\d{8}$/.test(pairs.F)) {
-      issueDate = `${pairs.F.slice(0, 4)}-${pairs.F.slice(4, 6)}-${pairs.F.slice(6, 8)}`;
-    }
-    if (pairs.N) vatMinor = parseKzNumberToMinor(pairs.N);
-    if (pairs.O) totalMinor = parseKzNumberToMinor(pairs.O);
-    if (totalMinor !== null && vatMinor !== null) {
-      baseMinor = Math.max(0, totalMinor - vatMinor);
-    }
-  } else {
-    // 2. Extracção textual determinística (PDF text stream ou ficheiro texto)
-    const searchable = `${rawText.slice(0, 60_000)}\n${filename}`;
-    const nifM = searchable.match(/(?:NIF|CONTRIBUINTE)[^0-9A-Z]{0,8}(5\d{9}|\d{9}[A-Z]{2}\d{3})/i);
-    if (nifM) {
-      supplierNif = nifM[1].toUpperCase();
-      method = "TEXT_PARSER";
-    }
-    const supM = searchable.match(/(?:FORNECEDOR|EMITENTE|RAZAO SOCIAL|DENOMINACAO)[:\s]+([A-Za-zÀ-ÿ0-9.,&\-\s]{3,70})/i);
-    if (supM) {
-      supplierName = supM[1].trim().split(/[\r\n]/)[0].trim();
-      method = "TEXT_PARSER";
-    }
-    const docM = searchable.match(/\b((?:FT|FR|FA|NC|ND|VD|REC)\s?[A-Z0-9]{0,6}\/?\d{1,8})\b/i);
-    if (docM) {
-      invoiceNumber = docM[1].trim().toUpperCase();
-      series = invoiceNumber.split("/")[0]?.trim() ?? null;
-      method = "TEXT_PARSER";
-    }
-    const dateIso = searchable.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
-    const datePt = searchable.match(/\b(\d{2})\/(\d{2})\/(20\d{2})\b/);
-    if (dateIso) issueDate = dateIso[1];
-    else if (datePt) issueDate = `${datePt[3]}-${datePt[2]}-${datePt[1]}`;
-
-    const baseM = searchable.match(/(?:BASE\s*TRIBUT[AÁ]VEL|SUBTOTAL|VALOR\s*L[IÍ]QUIDO|INCID[EÊ]NCIA)[:\s]*([0-9.,\s]+)(?:\s*(?:KZ|AOA))?/i);
-    const vatM = searchable.match(/(?:IVA\s*(?:\(?(14|7|5|1|0)%\)?)?)[:\s]+([0-9.,\s]+)(?:\s*(?:KZ|AOA))?/i);
-    const totM = searchable.match(/(?:TOTAL\s*(?:A\s*PAGAR|GERAL|FACTURA|DOCUMENTO)?)[:\s]+([0-9.,\s]+)(?:\s*(?:KZ|AOA))?/i);
-
-    if (baseM) baseMinor = parseKzNumberToMinor(baseM[1]);
-    if (vatM) {
-      if (vatM[1]) vatRatePct = Number(vatM[1]);
-      vatMinor = parseKzNumberToMinor(vatM[2]);
-    }
-    if (totM) totalMinor = parseKzNumberToMinor(totM[1]);
-    if (baseMinor !== null || vatMinor !== null || totalMinor !== null) {
-      method = "TEXT_PARSER";
-    }
-  }
-
-  if (vatRatePct === null && baseMinor && baseMinor > 0 && vatMinor !== null) {
-    const inferred = Math.round((vatMinor / baseMinor) * 100);
-    if ([0, 1, 5, 7, 14].includes(inferred)) vatRatePct = inferred;
-  }
-
-  let arithmeticMismatch = false;
-  let arithmeticNote = "Sem divergência aritmética detectada.";
-  if (baseMinor !== null && vatMinor !== null && totalMinor !== null) {
-    const diff = Math.abs(baseMinor + vatMinor - totalMinor);
-    if (diff > 100) {
-      arithmeticMismatch = true;
-      arithmeticNote = `Divergência aritmética: Base (${formatKz(baseMinor)}) + IVA (${formatKz(vatMinor)}) = ${formatKz(baseMinor + vatMinor)}, diferente do Total (${formatKz(totalMinor)}).`;
-    }
-  }
-
-  const isServiceHint = /SERVI[CÇ]O|CONSULTORIA|HONOR[AÁ]RIO|MANUTEN[CÇ][AÃ]O|AUDITORIA/i.test(
-    rawText.slice(0, 15_000) + " " + filename
-  );
-  const suggestedWithholding =
-    isServiceHint && (baseMinor ?? totalMinor ?? 0) >= 2_000_000
-      ? "Possível retenção II 6,5% (serviço ≥ 20.000 Kz) — confirme enquadramento legal."
-      : null;
-
-  const baseConf = method === "QR_AGT" ? 96 : method === "TEXT_PARSER" ? 82 : 35;
-  const fieldConf = (v: unknown) => (v !== null && v !== "" ? baseConf : 0);
-
-  const fieldsNeedingReview: string[] = [];
-  if (!supplierNif) fieldsNeedingReview.push("NIF do fornecedor");
-  if (!invoiceNumber) fieldsNeedingReview.push("N.º da factura");
-  if (!issueDate) fieldsNeedingReview.push("Data de emissão");
-  if (totalMinor === null) fieldsNeedingReview.push("Valor total");
-  if (arithmeticMismatch) fieldsNeedingReview.push("Divergência aritmética Base+IVA≠Total");
-
-  const populatedCount = [supplierNif, invoiceNumber, issueDate, totalMinor].filter(
-    (v) => v !== null
-  ).length;
-  const overallConfidence = Math.round((populatedCount / 4) * baseConf);
-
-  return {
-    supplierNif: { value: supplierNif, confidence: fieldConf(supplierNif) },
-    supplierName: { value: supplierName, confidence: fieldConf(supplierName) },
-    invoiceNumber: { value: invoiceNumber, confidence: fieldConf(invoiceNumber) },
-    series: { value: series, confidence: fieldConf(series) },
-    issueDate: { value: issueDate, confidence: fieldConf(issueDate) },
-    baseMinor: { value: baseMinor, confidence: fieldConf(baseMinor) },
-    vatRatePct: { value: vatRatePct, confidence: fieldConf(vatRatePct) },
-    vatMinor: { value: vatMinor, confidence: fieldConf(vatMinor) },
-    totalMinor: { value: totalMinor, confidence: fieldConf(totalMinor) },
-    suggestedWithholding,
-    arithmeticMismatch,
-    arithmeticNote,
-    overallConfidence,
-    extractionMethod: method,
-    fieldsNeedingReview,
-  };
+  return parseInvoiceFieldsFromText(rawText, filename, "FILENAME_HEURISTIC");
 }
 
 function normalizeTokens(str: string): string[] {
@@ -374,7 +224,7 @@ export async function uploadDocumentFileToPrivateVault(
 
   const sha256 = crypto.createHash("sha256").update(input.buffer).digest("hex");
   const encrypted = encryptBufferAes256Gcm(input.buffer);
-  const extracted = extractInvoiceMetadataFromBuffer(input.buffer, input.filename, mime);
+  const extracted = await extractInvoiceMetadataAsync(input.buffer, input.filename, mime);
 
   const semanticDup = await detectSemanticDuplicateDocument(db, ctx.workspace.id, input.companyId, {
     supplierName: extracted.supplierName.value,
@@ -445,6 +295,7 @@ export async function uploadDocumentFileToPrivateVault(
       ocrStatus: saved.ocrStatus,
       ocrConfidence: saved.ocrConfidence,
       ocrExtracted: extracted,
+      ocrExtractedJson: extracted,
       semanticDuplicateOfId: saved.semanticDuplicateOfId,
       semanticDuplicateReason: saved.semanticDuplicateReason,
       signedUrl: signed.signedUrl,

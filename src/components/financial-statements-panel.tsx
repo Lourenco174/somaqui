@@ -380,10 +380,10 @@ export function FinancialStatementsPanel({ companyId, periodId, onDrillDownAccou
                             <span className="font-mono">{r.code}</span> — {r.name}
                           </button>
                         </td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums">{fmtVal(r.closingNetMinor)}</td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums">{fmtVal(r.priorClosingNetMinor)}</td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums">{fmtVal(r.variationMinor)}</td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums">
+                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{fmtVal(r.closingNetMinor)}</td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{fmtVal(r.priorClosingNetMinor)}</td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{fmtVal(r.variationMinor)}</td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                           {r.variationPct !== null ? `${r.variationPct}%` : "—"}
                         </td>
                       </tr>
@@ -447,14 +447,14 @@ export function FinancialStatementsPanel({ companyId, periodId, onDrillDownAccou
                           }
                         >
                           <td className="px-3 py-2.5">{l.label}</td>
-                          <td className="px-3 py-2.5 text-center text-[#5F6368]">{l.noteRef ?? ""}</td>
-                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                          <td className="px-3 py-2.5 text-center text-[#5F6368] whitespace-nowrap">{l.noteRef ?? ""}</td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                             {l.isSectionHeader ? "" : fmtVal(l.currentMinor)}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                             {l.isSectionHeader ? "" : fmtVal(l.priorMinor)}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                             {l.isSectionHeader ? "" : l.variationPct !== null ? `${l.variationPct}%` : "—"}
                           </td>
                           <td className="no-print px-3 py-2.5">

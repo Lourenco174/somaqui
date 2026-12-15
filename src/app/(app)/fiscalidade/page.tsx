@@ -141,7 +141,7 @@ export default function FiscalidadePage() {
       .then((d) => {
         const list: Period[] = d.periods ?? [];
         setPeriods(list);
-        const def = pickDefaultPeriod(list);
+        const def = pickDefaultPeriod(list) ?? list[0] ?? null;
         setPeriodId(def?.id ?? "");
       })
       .catch(() => {});
@@ -330,6 +330,10 @@ export default function FiscalidadePage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Erro ao cadastrar colaborador.");
       setMessage(`Colaborador ${data.employee.fullName} adicionado.`);
+      setPayrollData((prev: any) => ({
+        employees: [...(prev?.employees ?? []), data.employee],
+        runs: prev?.runs ?? [],
+      }));
       setEmpForm({
         code: "",
         fullName: "",
@@ -365,6 +369,15 @@ export default function FiscalidadePage() {
       setMessage(
         `Folha salarial processada (IRT ${formatKz(data.run.totalIrtMinor)}, INSS ${formatKz(data.run.totalInssEmployeeMinor + data.run.totalInssEmployerMinor)}, Líquido ${formatKz(data.run.totalNetMinor)}) com rascunho contabilístico gerado.`
       );
+      if (data.run) {
+        setPayrollData((prev: any) => ({
+          employees: prev?.employees ?? [],
+          runs: [
+            { ...data.run, items: data.items ?? [] },
+            ...(prev?.runs ?? []).filter((r: any) => r.id !== data.run.id),
+          ],
+        }));
+      }
       await loadCurrentTab();
     } catch (e: any) {
       setError(e.message);
@@ -930,16 +943,25 @@ export default function FiscalidadePage() {
       {/* TAB 3: FOLHA SALARIAL IRT 2026 + INSS */}
       {tab === "folha" ? (
         <div className="space-y-4">
-          <form onSubmit={handleAddEmployee} className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
+          <form onSubmit={handleAddEmployee} className="rounded-2xl border border-[#E8EAED] bg-white p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold">Colaboradores & Folha Salarial (IRT OGE 2026 Lei n.º 14/25 + INSS 3%/8%)</h2>
+              <div>
+                <h2 className="text-sm font-medium text-[#202124]">
+                  Colaboradores &amp; Folha Salarial (IRT OGE 2026 Lei n.º 14/25 + INSS 3%/8%)
+                </h2>
+                <p className="text-xs text-[#5F6368] mt-0.5">
+                  {(payrollData?.employees?.length ?? 0)} colaborador(es) activo(s) cadastrado(s) nesta empresa.
+                </p>
+              </div>
               <button
                 type="button"
-                disabled={busy || !periodId}
+                disabled={busy || !periodId || (payrollData?.employees?.length ?? 0) === 0}
                 onClick={handleProcessPayroll}
-                className="rounded-lg bg-[#0F967D] text-white px-3.5 py-2 text-xs font-medium hover:bg-[#0D7E69] cursor-pointer disabled:opacity-50"
+                className="rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white px-4 py-2 text-xs font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
               >
-                Processar Folha + Gerar Lançamento Contabilístico
+                {busy
+                  ? "A processar folha..."
+                  : `Processar Folha (${payrollData?.employees?.length ?? 0}) + Gerar Lançamento`}
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
@@ -948,50 +970,50 @@ export default function FiscalidadePage() {
                 placeholder="Código (ex.: COL-01)"
                 value={empForm.code}
                 onChange={(e) => setEmpForm({ ...empForm, code: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
               />
               <input
                 required
                 placeholder="Nome completo"
                 value={empForm.fullName}
                 onChange={(e) => setEmpForm({ ...empForm, fullName: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
               />
               <input
                 placeholder="NIF / BI"
                 value={empForm.nif}
                 onChange={(e) => setEmpForm({ ...empForm, nif: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
               />
               <input
                 required
                 placeholder="Salário Base (Kz)"
                 value={empForm.baseSalaryKz}
                 onChange={(e) => setEmpForm({ ...empForm, baseSalaryKz: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
               />
               <input
                 placeholder="Sub. Alimentação (Kz)"
                 value={empForm.foodKz}
                 onChange={(e) => setEmpForm({ ...empForm, foodKz: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
               />
               <input
                 placeholder="Sub. Transporte (Kz)"
                 value={empForm.transportKz}
                 onChange={(e) => setEmpForm({ ...empForm, transportKz: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
               />
               <input
                 placeholder="Abono Família (Kz)"
                 value={empForm.familyKz}
                 onChange={(e) => setEmpForm({ ...empForm, familyKz: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
               />
               <select
                 value={empForm.irtExemptReason}
                 onChange={(e) => setEmpForm({ ...empForm, irtExemptReason: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
               >
                 <option value="NONE">Regime normal IRT</option>
                 <option value="OVER_60">Isento IRT (&gt; 60 anos)</option>
@@ -1001,48 +1023,205 @@ export default function FiscalidadePage() {
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-lg bg-[#17243A] text-white px-3 py-2 font-medium cursor-pointer"
+                className="rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white px-4 py-2 font-medium cursor-pointer disabled:opacity-50"
               >
-                Adicionar colaborador
+                + Adicionar colaborador
               </button>
             </div>
           </form>
 
+          {/* Tabela de Colaboradores Cadastrados */}
+          <div className="rounded-2xl border border-[#E8EAED] bg-white overflow-hidden">
+            <div className="px-4 py-3 bg-[#F8F9FA] border-b border-[#E8EAED] flex items-center justify-between text-xs">
+              <span className="font-medium text-[#202124]">
+                Colaboradores Cadastrados ({payrollData?.employees?.length ?? 0})
+              </span>
+              {!periodId ? (
+                <span className="text-amber-700">Seleccione um período aberto para processar a folha.</span>
+              ) : null}
+            </div>
+            {(payrollData?.employees?.length ?? 0) === 0 ? (
+              <div className="p-6 text-center text-xs text-[#5F6368]">
+                Ainda não existem colaboradores cadastrados nesta empresa. Adicione acima para calcular IRT e INSS.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-[#F8F9FA] text-[#5F6368] border-b border-[#E8EAED]">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-medium">Código</th>
+                      <th className="px-3 py-2 text-left font-medium">Colaborador</th>
+                      <th className="px-3 py-2 text-left font-medium">NIF / BI</th>
+                      <th className="px-3 py-2 text-right font-medium">Salário Base</th>
+                      <th className="px-3 py-2 text-right font-medium">Sub. Alim.</th>
+                      <th className="px-3 py-2 text-right font-medium">Sub. Transp.</th>
+                      <th className="px-3 py-2 text-right font-medium">Abono Fam.</th>
+                      <th className="px-3 py-2 text-left font-medium">IRT</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F1F3F4]">
+                    {payrollData.employees.map((emp: any) => (
+                      <tr key={emp.id} className="hover:bg-[#F8F9FA]">
+                        <td className="px-3 py-2.5 font-mono text-[#5F6368] whitespace-nowrap">{emp.code}</td>
+                        <td className="px-3 py-2.5 font-medium text-[#202124]">{emp.fullName}</td>
+                        <td className="px-3 py-2.5 font-mono text-[#5F6368] whitespace-nowrap">{emp.nif || "—"}</td>
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatKz(emp.baseSalaryMinor)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatKz(emp.foodAllowanceMinor ?? 0)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatKz(emp.transportAllowanceMinor ?? 0)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatKz(emp.familyAllowanceMinor ?? 0)}
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <span className="rounded-full bg-[#F1F3F4] px-2 py-0.5 text-[11px] text-[#3C4043]">
+                            {emp.irtExemptReason === "NONE" || !emp.irtExemptReason
+                              ? "Normal"
+                              : emp.irtExemptReason === "OVER_60"
+                              ? "Isento >60a"
+                              : emp.irtExemptReason === "VETERAN"
+                              ? "Ant. Comb."
+                              : "Invalidez ≥50%"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* Processamentos de Folha Salarial e Recibos Calculados */}
           {payrollData?.runs?.length > 0 ? (
-            <div className="space-y-3">
+            <div className="space-y-4">
               {payrollData.runs.map((run: any) => (
-                <div key={run.id} className="rounded-xl border border-[#E5E1D7] bg-white p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs">
-                      <span className="font-semibold text-[#17243A]">
-                        Processamento ({run.employeeCount} colaboradores)
-                      </span>{" "}
-                      · Regras: {run.ruleVersion} · Bruto: <strong>{formatKz(run.totalGrossMinor)}</strong> · IRT:{" "}
-                      <strong>{formatKz(run.totalIrtMinor)}</strong> · INSS:{" "}
-                      <strong>{formatKz(run.totalInssEmployeeMinor + run.totalInssEmployerMinor)}</strong> · Líquido:{" "}
-                      <strong>{formatKz(run.totalNetMinor)}</strong>
+                <div key={run.id} className="rounded-2xl border border-[#E8EAED] bg-white overflow-hidden">
+                  <div className="px-4 py-3.5 bg-[#F8F9FA] border-b border-[#E8EAED] flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-xs space-y-1">
+                      <div className="font-medium text-[#202124]">
+                        Folha Processada · {run.employeeCount} colaborador(es) · Regras {run.ruleVersion}
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[#5F6368]">
+                        <span className="whitespace-nowrap">
+                          Bruto: <strong className="text-[#202124]">{formatKz(run.totalGrossMinor)}</strong>
+                        </span>
+                        <span className="whitespace-nowrap">
+                          IRT: <strong className="text-[#202124]">{formatKz(run.totalIrtMinor)}</strong>
+                        </span>
+                        <span className="whitespace-nowrap">
+                          INSS 3% + 8%:{" "}
+                          <strong className="text-[#202124]">
+                            {formatKz(run.totalInssEmployeeMinor + run.totalInssEmployerMinor)}
+                          </strong>
+                        </span>
+                        <span className="whitespace-nowrap">
+                          Líquido: <strong className="text-[#1A73E8]">{formatKz(run.totalNetMinor)}</strong>
+                        </span>
+                      </div>
                     </div>
                     <div className="flex flex-wrap gap-1.5 text-xs">
+                      {run.journalEntryId ? (
+                        <Link
+                          href={`/lancamentos/${run.journalEntryId}`}
+                          className="rounded-full bg-[#E8F0FE] text-[#1967D2] px-3 py-1.5 font-medium whitespace-nowrap"
+                        >
+                          Ver lançamento
+                        </Link>
+                      ) : null}
                       <a
                         href={`/api/fiscal/payroll?runId=${run.id}&pdfMode=MAPA_IRT_INSS`}
-                        className="rounded border border-[#DCD6C8] px-2.5 py-1 hover:bg-[#FAF8F2]"
+                        className="rounded-full border border-[#DADCE0] bg-white px-3 py-1.5 hover:bg-[#F1F3F4] whitespace-nowrap"
                       >
                         Mapa IRT/INSS PDF
                       </a>
                       <a
                         href={`/api/fiscal/payroll?runId=${run.id}&pdfMode=RECIBOS`}
-                        className="rounded border border-[#DCD6C8] px-2.5 py-1 hover:bg-[#FAF8F2]"
+                        className="rounded-full border border-[#DADCE0] bg-white px-3 py-1.5 hover:bg-[#F1F3F4] whitespace-nowrap"
                       >
                         Recibos PDF
                       </a>
                       <a
                         href={`/api/fiscal/payroll?runId=${run.id}&pdfMode=MODELO_2`}
-                        className="rounded border border-[#DCD6C8] px-2.5 py-1 hover:bg-[#FAF8F2]"
+                        className="rounded-full border border-[#DADCE0] bg-white px-3 py-1.5 hover:bg-[#F1F3F4] whitespace-nowrap"
                       >
                         Modelo 2 PDF
                       </a>
                     </div>
                   </div>
+
+                  {Array.isArray(run.items) && run.items.length > 0 ? (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="bg-white text-[#5F6368] border-b border-[#E8EAED]">
+                          <tr>
+                            <th className="px-3 py-2 text-left font-medium">Colaborador</th>
+                            <th className="px-3 py-2 text-right font-medium">Bruto</th>
+                            <th className="px-3 py-2 text-right font-medium">INSS Trab. (3%)</th>
+                            <th className="px-3 py-2 text-right font-medium">Matéria IRT</th>
+                            <th className="px-3 py-2 text-right font-medium">IRT</th>
+                            <th className="px-3 py-2 text-right font-medium">Líquido</th>
+                            <th className="px-3 py-2 text-right font-medium">INSS Emp. (8%)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F1F3F4]">
+                          {run.items.map((it: any) => (
+                            <tr key={it.id} className="hover:bg-[#F8F9FA]">
+                              <td className="px-3 py-2">
+                                <div className="font-medium text-[#202124]">{it.employeeName}</div>
+                                {it.employeeNif ? (
+                                  <div className="text-[11px] font-mono text-[#5F6368]">{it.employeeNif}</div>
+                                ) : null}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                                {formatKz(it.grossMinor)}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                                {formatKz(it.inssEmployeeMinor)}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                                {formatKz(it.irtTaxableMinor)}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                                {formatKz(it.irtMinor)}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums font-medium text-[#1A73E8] whitespace-nowrap">
+                                {formatKz(it.netSalaryMinor)}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono tabular-nums text-[#5F6368] whitespace-nowrap">
+                                {formatKz(it.inssEmployerMinor)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="bg-[#F8F9FA] border-t border-[#E8EAED] font-medium text-[#202124]">
+                          <tr>
+                            <td className="px-3 py-2">Totais da Folha</td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                              {formatKz(run.totalGrossMinor)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                              {formatKz(run.totalInssEmployeeMinor)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">—</td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                              {formatKz(run.totalIrtMinor)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums text-[#1A73E8] whitespace-nowrap">
+                              {formatKz(run.totalNetMinor)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                              {formatKz(run.totalInssEmployerMinor)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>

@@ -73,7 +73,9 @@ export default function EscritorioPage() {
   async function loadTab() {
     setErr(null);
     if (tab === "calendario" || tab === "rentabilidade") {
-      const r = await fetch(`/api/fiscal/calendar?fiscalYear=${fiscalYear}`, { cache: "no-store" });
+      const qs = new URLSearchParams({ fiscalYear: String(fiscalYear) });
+      if (companyId && tab === "calendario") qs.set("companyId", companyId);
+      const r = await fetch(`/api/fiscal/calendar?${qs.toString()}`, { cache: "no-store" });
       if (r.ok) setCalData(await r.json());
     } else if (tab === "executivo" && companyId) {
       const qs = new URLSearchParams({ companyId });
@@ -106,7 +108,14 @@ export default function EscritorioPage() {
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || "Erro ao gerar calendário.");
-      setMsg(`Calendário fiscal ${fiscalYear} gerado (${j.insertedCount} novas obrigações conforme regime da empresa).`);
+      if (j.calendar) {
+        setCalData(j.calendar);
+      }
+      setMsg(
+        j.insertedCount > 0
+          ? `Calendário fiscal ${fiscalYear} gerado (${j.insertedCount} novas obrigações conforme regime da empresa).`
+          : `Calendário fiscal ${fiscalYear} já actualizado (${j.calendar?.obligations?.length ?? j.totalTemplates} obrigações).`
+      );
       await loadTab();
     } catch (e: any) {
       setErr(e.message);
