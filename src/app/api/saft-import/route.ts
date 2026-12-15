@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { handleApiError, ValidationError } from "@/lib/errors";
 import {
+  importSaftAccountingMigration,
   importSaftBillingToDraftEntries,
   listSaftImportBatches,
 } from "@/services/saft-importer-service";
@@ -50,13 +51,24 @@ export async function POST(req: NextRequest) {
       throw new ValidationError("Indique empresa, período e conteúdo XML SAF-T.");
     }
 
-    const result = await importSaftBillingToDraftEntries(db, ctx, {
-      companyId,
-      periodId,
-      filename,
-      xmlText,
-      applyImport,
-    });
+    const isAccountingSaft =
+      xmlText.includes("<GeneralLedgerEntries") && !xmlText.includes("<SalesInvoices");
+
+    const result = isAccountingSaft
+      ? await importSaftAccountingMigration(db, ctx, {
+          companyId,
+          periodId,
+          filename,
+          xmlText,
+          applyImport,
+        })
+      : await importSaftBillingToDraftEntries(db, ctx, {
+          companyId,
+          periodId,
+          filename,
+          xmlText,
+          applyImport,
+        });
     return NextResponse.json(result, { status: applyImport ? 201 : 200 });
   } catch (err) {
     return handleApiError(err);

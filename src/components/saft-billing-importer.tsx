@@ -31,9 +31,15 @@ export function SaftBillingImporter({ companyId, periodId }: Props) {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Erro ao processar SAF-T.");
       if (apply) {
-        setMsg(
-          `Importação concluída: ${json.importedEntries} rascunho(s) criado(s), ${json.skippedDuplicates} duplicado(s) ignorado(s), ${json.customersCreated} cliente(s) adicionado(s).`
-        );
+        if (json.mode === "APPLIED_ACCOUNTING") {
+          setMsg(
+            `Migração SAF-T Contabilidade concluída (${json.reconciliationReport.sourceSoftware}): ${json.importedEntries} lançamento(s) importado(s) como rascunho, ${json.skippedDuplicates} duplicado(s) ignorado(s), ${json.reconciliationReport.mappedAccountsCount} conta(s) mapeada(s) para o PGCA.`
+          );
+        } else {
+          setMsg(
+            `Importação SAF-T Faturação concluída: ${json.importedEntries} rascunho(s) criado(s), ${json.skippedDuplicates} duplicado(s) ignorado(s), ${json.customersCreated} cliente(s) adicionado(s).`
+          );
+        }
         setPreview(null);
       } else {
         setPreview(json);
@@ -45,16 +51,19 @@ export function SaftBillingImporter({ companyId, periodId }: Props) {
     }
   }
 
+  const isAccPreview = preview?.mode === "PREVIEW_ACCOUNTING";
+
   return (
     <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
       <div>
         <h2 className="text-base font-semibold text-[#17243A] flex items-center gap-1.5">
           <FileCode2 className="h-4 w-4 text-[#0F967D]" aria-hidden="true" />
-          Importador Inteligente de SAF-T (AO) de Faturação (F / R / A)
+          Importador Inteligente SAF-T (AO): Faturação (F/R/A) &amp; Migração Contabilidade (C/I)
         </h2>
         <p className="text-xs text-[#5A6578] mt-0.5">
-          Contabilize centenas de facturas exportadas de softwares de faturação (PHC, Primavera, Moloni,
-          Vendus, Factura Já) em segundos como rascunhos auditáveis com separação automática de IVA (14/7/5/1%).
+          Detecta automaticamente se o ficheiro XML é de Faturação (PHC, Moloni, Vendus, Factura Já)
+          ou de Contabilidade (migração Primavera / Contas Cloud), mapeando contas para o PGCA do
+          Somaqui com relatório de reconciliação pós-migração.
         </p>
       </div>
 
@@ -87,12 +96,34 @@ export function SaftBillingImporter({ companyId, periodId }: Props) {
             onClick={() => runImport(true)}
             className="rounded-lg bg-[#0F967D] text-white px-3.5 py-2 font-medium cursor-pointer disabled:opacity-50"
           >
-            Gerar {preview.inPeriodCount} rascunho(s) contabilístico(s)
+            {isAccPreview
+              ? `Migrar ${preview.reconciliationReport.balancedTransactions} lançamento(s) (rascunho)`
+              : `Gerar ${preview.inPeriodCount} rascunho(s) de faturação`}
           </button>
         ) : null}
       </div>
 
-      {preview ? (
+      {preview && isAccPreview ? (
+        <div className="rounded-lg bg-[#FAF8F2] border border-[#ECE8DF] p-3 text-xs space-y-1">
+          <div>
+            <strong>Relatório de Pré-Reconciliação Contabilística</strong> · Origem:{" "}
+            <strong>{preview.reconciliationReport.sourceSoftware}</strong> ({preview.reconciliationReport.saftType})
+          </div>
+          <div>
+            Lançamentos equilibrados: <strong>{preview.reconciliationReport.balancedTransactions}</strong> /{" "}
+            {preview.reconciliationReport.totalTransactions} · Contas mapeadas PGCA:{" "}
+            <strong>{preview.reconciliationReport.mappedAccountsCount}</strong> · Sem mapeamento:{" "}
+            <strong>{preview.reconciliationReport.unmappedAccounts.length}</strong>
+          </div>
+          <div>
+            Débitos: <strong>{formatKz(preview.reconciliationReport.totalDebitMinor)}</strong> · Créditos:{" "}
+            <strong>{formatKz(preview.reconciliationReport.totalCreditMinor)}</strong> ·{" "}
+            <span className={preview.reconciliationReport.isReconciled ? "text-emerald-700 font-semibold" : "text-amber-800 font-semibold"}>
+              {preview.reconciliationReport.isReconciled ? "Reconciliado 100%" : "Rever contas sem mapeamento"}
+            </span>
+          </div>
+        </div>
+      ) : preview ? (
         <div className="rounded-lg bg-[#FAF8F2] border border-[#ECE8DF] p-3 text-xs space-y-1">
           <div>
             Software de origem: <strong>{preview.sourceSoftware}</strong> · Tipo:{" "}

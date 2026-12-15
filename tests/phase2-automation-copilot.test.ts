@@ -21,7 +21,10 @@ import {
 import { createDocument } from "@/services/document-task-service";
 import { createJournalEntry, postJournalEntry } from "@/services/ledger-service";
 import { createRecurringTemplate, runRecurringTemplatesForPeriod } from "@/services/recurring-service";
-import { importSaftBillingToDraftEntries } from "@/services/saft-importer-service";
+import {
+  importSaftAccountingMigration,
+  importSaftBillingToDraftEntries,
+} from "@/services/saft-importer-service";
 import { registerWorkspaceAndAdmin } from "@/services/workspace-service";
 
 describe("Fase 2 — Automação Radical: Cofre Privado OCR/QR, Recorrentes, SAF-T Faturação, Bancos AO e Copilot", () => {
@@ -296,5 +299,60 @@ describe("Fase 2 — Automação Radical: Cofre Privado OCR/QR, Recorrentes, SAF
     });
     expect(qa.answer).toContain("IVA");
     expect(qa.citations.length).toBeGreaterThan(0);
+  });
+
+  it("4. Migração Assistida SAF-T (AO) de Contabilidade (Primavera/Contas Cloud) com mapeamento PGCA e reconciliação", async () => {
+    const saftAccountingXml = `<?xml version="1.0" encoding="UTF-8"?>
+<AuditFile xmlns="urn:OECD:StandardAuditFile-Tax:AO_1.01_01">
+  <Header>
+    <ProductID>Cegid Primavera ERP Evolution</ProductID>
+    <TaxAccountingBasis>C</TaxAccountingBasis>
+  </Header>
+  <GeneralLedgerEntries>
+    <Journal>
+      <JournalID>DIAR</JournalID>
+      <Transaction>
+        <TransactionID>${periodStart} DIAR 1</TransactionID>
+        <TransactionDate>${periodStart}</TransactionDate>
+        <Description>Migração saldo abertura Primavera</Description>
+        <Lines>
+          <DebitLine>
+            <AccountID>4311</AccountID>
+            <Description>Banco BAI</Description>
+            <DebitAmount>250000.00</DebitAmount>
+          </DebitLine>
+          <CreditLine>
+            <AccountID>51</AccountID>
+            <Description>Capital Social</Description>
+            <CreditAmount>250000.00</CreditAmount>
+          </CreditLine>
+        </Lines>
+      </Transaction>
+    </Journal>
+  </GeneralLedgerEntries>
+</AuditFile>`;
+
+    const prev = await importSaftAccountingMigration(db, adminCtx, {
+      companyId,
+      periodId,
+      filename: "primavera-saft-c.xml",
+      xmlText: saftAccountingXml,
+      applyImport: false,
+    });
+    expect(prev.mode).toBe("PREVIEW_ACCOUNTING");
+    expect(prev.reconciliationReport.isReconciled).toBe(true);
+    expect(prev.reconciliationReport.mappedAccountsCount).toBe(2);
+
+    const applied = await importSaftAccountingMigration(db, adminCtx, {
+      companyId,
+      periodId,
+      filename: "primavera-saft-c.xml",
+      xmlText: saftAccountingXml,
+      applyImport: true,
+    });
+    expect(applied.mode).toBe("APPLIED_ACCOUNTING");
+    if (applied.mode === "APPLIED_ACCOUNTING") {
+      expect(applied.importedEntries).toBe(1);
+    }
   });
 });

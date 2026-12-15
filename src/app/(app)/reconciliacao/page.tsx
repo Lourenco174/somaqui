@@ -9,6 +9,7 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react";
+import { AccountCombobox } from "@/components/account-combobox";
 import { FilePicker } from "@/components/file-picker";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { apiFetchJson } from "@/lib/client-api";
@@ -470,7 +471,32 @@ export default function ReconciliacaoPage() {
                         <tr key={l.id}>
                           <td className="px-4 py-2.5 whitespace-nowrap">{formatDateAO(l.txDate)}</td>
                           <td className="px-3 py-2.5">
-                            <div className="font-medium text-[#17243A]">{l.description}</div>
+                            <div className="font-medium text-[#17243A] flex flex-wrap items-center gap-1.5">
+                              <span>{l.description}</span>
+                              {l.bankProfile && l.bankProfile !== "GENERIC" ? (
+                                <span className="rounded bg-[#17243A]/10 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-[#17243A]">
+                                  {l.bankProfile}
+                                </span>
+                              ) : null}
+                              {l.autoClassification && l.autoClassification !== "STANDARD" ? (
+                                <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-medium text-emerald-900">
+                                  {l.autoClassification === "BANK_COMMISSION"
+                                    ? "Comissão bancária (75.2.27)"
+                                    : l.autoClassification === "STAMP_DUTY"
+                                    ? "Imposto de Selo (75.3.1)"
+                                    : l.autoClassification === "TAX_PAYMENT_AGT"
+                                    ? "RUPE / AGT"
+                                    : l.autoClassification === "PAYROLL_TRANSFER"
+                                    ? "Salários (36.1.2)"
+                                    : l.autoClassification}
+                                </span>
+                              ) : null}
+                              {Array.isArray(l.matchedEntryIdsJson) && l.matchedEntryIdsJson.length > 1 ? (
+                                <span className="rounded bg-sky-50 border border-sky-200 px-1.5 py-0.5 text-[10px] font-semibold text-sky-900">
+                                  1-para-{l.matchedEntryIdsJson.length}
+                                </span>
+                              ) : null}
+                            </div>
                             <div className="text-[11px] text-[#5A6578] mt-0.5">
                               {l.matchExplanation}
                             </div>
@@ -485,25 +511,20 @@ export default function ReconciliacaoPage() {
                               {badge.label}
                             </span>
                           </td>
-                          <td className="px-3 py-2.5">
+                          <td className="px-3 py-2.5 min-w-[230px]">
                             {needsContra ? (
-                              <select
-                                aria-label={`Contrapartida para linha ${l.lineNumber}`}
+                              <AccountCombobox
+                                accounts={accounts}
+                                companyId={companyId}
+                                ariaLabel={`Contrapartida para linha ${l.lineNumber}`}
                                 value={rowContraMap[l.id] ?? contraAccountId}
-                                onChange={(e) =>
+                                onChange={(val) =>
                                   setRowContraMap((prev) => ({
                                     ...prev,
-                                    [l.id]: e.target.value,
+                                    [l.id]: val,
                                   }))
                                 }
-                                className="rounded border border-[#D8D3C8] px-2 py-1 text-[11px] bg-white max-w-[190px]"
-                              >
-                                {accounts.slice(0, 250).map((a) => (
-                                  <option key={a.id} value={a.id}>
-                                    {a.code} — {a.name}
-                                  </option>
-                                ))}
-                              </select>
+                              />
                             ) : (
                               <span className="text-[#8A94A6]">—</span>
                             )}

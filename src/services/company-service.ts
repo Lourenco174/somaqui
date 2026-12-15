@@ -294,6 +294,7 @@ export async function updateCompany(
     accountantName?: string;
     ocpcaNumber?: string;
     nifStatus?: string;
+    monthlyRetainerMinor?: number;
     responsibleUserId?: string | null;
     closeDeadlineDay?: number;
     status?: CompanyStatus;
@@ -374,6 +375,9 @@ export async function updateCompany(
       ...(input.ocpcaNumber !== undefined ? { ocpcaNumber: input.ocpcaNumber.trim() } : {}),
       ...(input.nifStatus !== undefined
         ? { nifStatus: input.nifStatus, nifVerifiedAt: new Date() }
+        : {}),
+      ...(input.monthlyRetainerMinor !== undefined
+        ? { monthlyRetainerMinor: Math.max(0, input.monthlyRetainerMinor) }
         : {}),
       ...(input.responsibleUserId !== undefined
         ? { responsibleUserId: input.responsibleUserId }

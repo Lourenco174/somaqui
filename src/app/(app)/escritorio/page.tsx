@@ -359,6 +359,24 @@ export default function EscritorioPage() {
                         <Clock className="inline h-3 w-3 mr-0.5" aria-hidden="true" />
                         +30m
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newDate = window.prompt(
+                            "Nova data de prazo por prorrogação oficial AGT (AAAA-MM-DD):",
+                            ob.extendedDueDate || ob.dueDate
+                          );
+                          if (newDate && /^\d{4}-\d{2}-\d{2}$/.test(newDate.trim())) {
+                            handleUpdateObligation(ob.id, {
+                              extendedDueDate: newDate.trim(),
+                              extensionNote: "Prorrogação oficial AGT",
+                            });
+                          }
+                        }}
+                        className="rounded border border-sky-300 text-sky-900 px-2 py-1 hover:bg-sky-50 cursor-pointer"
+                      >
+                        Prorrogar AGT
+                      </button>
                       {ob.status !== "SUBMITTED" ? (
                         <button
                           type="button"
@@ -396,7 +414,32 @@ export default function EscritorioPage() {
                   <td className="px-3 py-2.5 font-medium">
                     {p.companyName} <span className="font-mono text-[#5A6578]">({p.nif})</span>
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono">{formatKz(p.monthlyRetainerMinor)}</td>
+                  <td className="px-3 py-2.5 text-right font-mono">
+                    <span>{formatKz(p.monthlyRetainerMinor)}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const raw = window.prompt(
+                          `Definir avença mensal (Kz) para ${p.companyName}:`,
+                          String(Math.round(p.monthlyRetainerMinor / 100))
+                        );
+                        if (raw === null) return;
+                        const minor = Math.round((Number(raw.replace(",", ".")) || 0) * 100);
+                        const res = await fetch(`/api/companies/${p.companyId}`, {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ monthlyRetainerMinor: minor }),
+                        });
+                        if (res.ok) {
+                          setMsg(`Avença mensal de ${p.companyName} actualizada para ${formatKz(minor)}.`);
+                          await loadTab();
+                        }
+                      }}
+                      className="ml-2 text-[11px] text-[#0F967D] hover:underline font-sans cursor-pointer"
+                    >
+                      Editar
+                    </button>
+                  </td>
                   <td className="px-3 py-2.5 text-center">
                     {p.completedObligations} / {p.totalObligations}
                   </td>

@@ -372,3 +372,230 @@ export async function listSaftImportBatches(db: AppDb, ctx: AuthContext, company
     .orderBy(desc(saftImportBatches.createdAt))
     .limit(20);
 }
+
+/**
+ * Migração Assistida a partir de SAF-T (AO) de Contabilidade (C / I — Primavera, Contas Cloud, PHC):
+ * Mapeia automaticamente as contas para o PGCA movimentável do Somaqui, importa lançamentos
+ * equilibrados como rascunhos auditáveis e emite relatório de reconciliação pós-migração.
+ */
+export async function importSaftAccountingMigration(
+  db: AppDb,
+  ctx: AuthContext,
+  input: {
+    companyId: string;
+    periodId: string;
+    filename: string;
+    xmlText: string;
+    applyImport?: boolean;
+  }
+) {
+  assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "migrar contabilidade via SAF-T (AO)");
+  await assertCompanyAccess(db, ctx, input.companyId);
+
+  if (!input.xmlText.includes("<GeneralLedgerEntries")) {
+    throw new ValidationError(
+      "O ficheiro XML não contém <GeneralLedgerEntries>. Para faturação utilize o modo SAF-T Faturação."
+    );
+  }
+
+  const [period] = await db
+    .select()
+    .from(accountingPeriods)
+    .where(
+      and(
+        eq(accountingPeriods.id, input.periodId),
+        eq(accountingPeriods.companyId, input.companyId),
+        eq(accountingPeriods.workspaceId, ctx.workspace.id)
+      )
+    )
+    .limit(1);
+  if (!period) throw new NotFoundError("Período não encontrado.");
+
+  const headerBlock = extractAllBlocks(input.xmlText, "Header")[0] ?? "";
+  const sourceSoftware = extractTagValue(headerBlock, "ProductID") || "SAF-T Contabilidade";
+  const saftType = extractTagValue(headerBlock, "TaxAccountingBasis") || "C";
+
+  await ensureOperationalFiscalSubaccounts(db, ctx.workspace.id, input.companyId);
+  const coAccounts = await db
+    .select()
+    .from(accounts)
+    .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, input.companyId)));
+
+  const postable = coAccounts.filter((a) => a.isActive && a.postingPolicy !== "AGGREGATION");
+  const byExact = new Map(postable.map((a) => [a.code, a]));
+  const byCompact = new Map(postable.map((a) => [a.code.replace(/\./g, ""), a]));
+
+  const resolvePgcAccount = (rawCode: string) => {
+    const trimmed = rawCode.trim();
+    const compact = trimmed.replace(/[^0-9A-Za-z]/g, "");
+    if (byExact.has(trimmed)) return byExact.get(trimmed)!;
+    if (byCompact.has(compact)) return byCompact.get(compact)!;
+    // Procura conta folha mais próxima pelo prefixo comum
+    for (let len = compact.length - 1; len >= 2; len--) {
+      const pref = compact.slice(0, len);
+      const hit = postable.find((a) => a.code.replace(/\./g, "").startsWith(pref));
+      if (hit) return hit;
+    }
+    return null;
+  };
+
+  const txBlocks = extractAllBlocks(input.xmlText, "Transaction");
+  const mappedAccountCodes = new Map<string, string>();
+  const unmappedAccountCodes = new Set<string>();
+
+  const parsedTransactions: Array<{
+    txId: string;
+    txDate: string;
+    description: string;
+    lines: Array<{ accountId: string; sourceCode: string; description: string; debitMinor: number; creditMinor: number }>;
+    totalDebitMinor: number;
+    totalCreditMinor: number;
+    isBalanced: boolean;
+  }> = [];
+
+  for (const tx of txBlocks) {
+    const txId = extractTagValue(tx, "TransactionID") || `TX-${parsedTransactions.length + 1}`;
+    const txDate = extractTagValue(tx, "TransactionDate") || period.startDate;
+    const description = extractTagValue(tx, "Description") || `Migração SAF-T ${txId}`;
+
+    const debitBlocks = extractAllBlocks(tx, "DebitLine");
+    const creditBlocks = extractAllBlocks(tx, "CreditLine");
+    const lines: Array<{ accountId: string; sourceCode: string; description: string; debitMinor: number; creditMinor: number }> = [];
+
+    for (const dbLine of debitBlocks) {
+      const code = extractTagValue(dbLine, "AccountID");
+      const amt = toMinorFromXmlDecimal(extractTagValue(dbLine, "DebitAmount"));
+      const descLine = extractTagValue(dbLine, "Description") || description;
+      const target = resolvePgcAccount(code);
+      if (target) {
+        mappedAccountCodes.set(code, target.code);
+        if (amt > 0) {
+          lines.push({ accountId: target.id, sourceCode: code, description: descLine, debitMinor: amt, creditMinor: 0 });
+        }
+      } else if (code) {
+        unmappedAccountCodes.add(code);
+      }
+    }
+
+    for (const crLine of creditBlocks) {
+      const code = extractTagValue(crLine, "AccountID");
+      const amt = toMinorFromXmlDecimal(extractTagValue(crLine, "CreditAmount"));
+      const descLine = extractTagValue(crLine, "Description") || description;
+      const target = resolvePgcAccount(code);
+      if (target) {
+        mappedAccountCodes.set(code, target.code);
+        if (amt > 0) {
+          lines.push({ accountId: target.id, sourceCode: code, description: descLine, debitMinor: 0, creditMinor: amt });
+        }
+      } else if (code) {
+        unmappedAccountCodes.add(code);
+      }
+    }
+
+    const totalDebitMinor = lines.reduce((s, l) => s + l.debitMinor, 0);
+    const totalCreditMinor = lines.reduce((s, l) => s + l.creditMinor, 0);
+    if (lines.length >= 2) {
+      parsedTransactions.push({
+        txId,
+        txDate: txDate >= period.startDate && txDate <= period.endDate ? txDate : period.startDate,
+        description,
+        lines,
+        totalDebitMinor,
+        totalCreditMinor,
+        isBalanced: totalDebitMinor > 0 && totalDebitMinor === totalCreditMinor,
+      });
+    }
+  }
+
+  const totalDebitMinor = parsedTransactions.reduce((s, t) => s + t.totalDebitMinor, 0);
+  const totalCreditMinor = parsedTransactions.reduce((s, t) => s + t.totalCreditMinor, 0);
+  const reconciliationReport = {
+    sourceSoftware,
+    saftType,
+    totalTransactions: parsedTransactions.length,
+    balancedTransactions: parsedTransactions.filter((t) => t.isBalanced).length,
+    mappedAccountsCount: mappedAccountCodes.size,
+    unmappedAccounts: Array.from(unmappedAccountCodes),
+    accountMappingSample: Array.from(mappedAccountCodes.entries()).slice(0, 25),
+    totalDebitMinor,
+    totalCreditMinor,
+    isReconciled: totalDebitMinor === totalCreditMinor && unmappedAccountCodes.size === 0,
+  };
+
+  if (!input.applyImport) {
+    return { mode: "PREVIEW_ACCOUNTING" as const, reconciliationReport };
+  }
+
+  const [[journal], existingEntries] = await Promise.all([
+    db
+      .select()
+      .from(journals)
+      .where(and(eq(journals.companyId, input.companyId), eq(journals.workspaceId, ctx.workspace.id)))
+      .orderBy(asc(journals.code))
+      .limit(1),
+    db
+      .select({ description: journalEntries.description })
+      .from(journalEntries)
+      .where(
+        and(
+          eq(journalEntries.workspaceId, ctx.workspace.id),
+          eq(journalEntries.companyId, input.companyId),
+          eq(journalEntries.periodId, input.periodId)
+        )
+      ),
+  ]);
+  if (!journal) throw new ValidationError("Nenhum diário contabilístico disponível.");
+
+  const existingDesc = new Set(existingEntries.map((e) => e.description));
+  let importedEntries = 0;
+  let skippedDuplicates = 0;
+
+  for (const tx of parsedTransactions) {
+    if (!tx.isBalanced) continue;
+    const tag = `[MIG_SAFT_C] ${tx.txId} — ${tx.description}`;
+    if (existingDesc.has(tag)) {
+      skippedDuplicates++;
+      continue;
+    }
+    await createJournalEntry(db, ctx, {
+      companyId: input.companyId,
+      periodId: input.periodId,
+      journalId: journal.id,
+      entryDate: tx.txDate,
+      description: tag,
+      lines: tx.lines.map((l) => ({
+        accountId: l.accountId,
+        description: l.description,
+        debitMinor: l.debitMinor,
+        creditMinor: l.creditMinor,
+      })),
+    });
+    existingDesc.add(tag);
+    importedEntries++;
+  }
+
+  const [batch] = await db
+    .insert(saftImportBatches)
+    .values({
+      workspaceId: ctx.workspace.id,
+      companyId: input.companyId,
+      periodId: input.periodId,
+      sourceSoftware,
+      saftType,
+      filename: input.filename,
+      totalInvoices: parsedTransactions.length,
+      importedEntries,
+      skippedDuplicates,
+      summaryJson: reconciliationReport,
+      createdBy: ctx.user.id,
+    })
+    .returning();
+
+  return {
+    mode: "APPLIED_ACCOUNTING" as const,
+    batch,
+    importedEntries,
+    skippedDuplicates,
+    reconciliationReport,
+  };
+}

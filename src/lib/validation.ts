@@ -273,6 +273,7 @@ export const updateCompanySchema = z.object({
   accountantName: z.string().trim().max(120).optional(),
   ocpcaNumber: z.string().trim().max(40).optional(),
   nifStatus: z.enum(NIF_STATUS_VALUES).optional(),
+  monthlyRetainerMinor: z.number().int().min(0).optional(),
   responsibleUserId: z.string().uuid().optional().nullable(),
   closeDeadlineDay: z.number().int().min(1).max(28).optional(),
   status: z.enum(COMPANY_STATUS_VALUES).optional(),

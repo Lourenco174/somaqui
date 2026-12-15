@@ -16,6 +16,7 @@ import {
 import { AccountCombobox } from "@/components/account-combobox";
 import { FastEntryGrid } from "@/components/fast-entry-grid";
 import { LoadErrorBanner } from "@/components/load-error-banner";
+import { RecurringEntriesPanel } from "@/components/recurring-entries-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
@@ -374,6 +375,17 @@ function LancamentosInner() {
           entryDate={fDate}
           accounts={accounts}
           onCreated={loadList}
+        />
+      ) : null}
+
+      {/* LANÇAMENTOS RECORRENTES, ACRÉSCIMOS E DIFERIMENTOS */}
+      {fCompanyId && fPeriodId && fJournalId ? (
+        <RecurringEntriesPanel
+          companyId={fCompanyId}
+          periodId={fPeriodId}
+          journalId={fJournalId}
+          accounts={accounts}
+          onExecuted={loadList}
         />
       ) : null}
 
