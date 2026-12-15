@@ -8,6 +8,7 @@ import {
   companyAccess,
   sessions,
   users,
+  workspaceLicenses,
   workspaceMembers,
   workspaces,
 } from "@/db/schema";
@@ -62,11 +63,25 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(derived, expected);
 }
 
+export interface AuthLicenseSummary {
+  id: string;
+  licenseKey: string;
+  planType: "TRIAL_7D" | "MONTHLY" | "ANNUAL";
+  status: "TRIAL" | "ACTIVE" | "EXPIRED" | "SUSPENDED";
+  effectiveStatus: "TRIAL" | "ACTIVE" | "EXPIRED" | "SUSPENDED";
+  expiresAt: string;
+  daysRemaining: number;
+  maxCompanies: number;
+  maxUsers: number;
+  isBlocked: boolean;
+}
+
 export interface AuthContext {
   user: {
     id: string;
     email: string;
     name: string;
+    isPlatformAdmin: boolean;
   };
   sessionId: string;
   workspace: {
@@ -76,6 +91,7 @@ export interface AuthContext {
     defaultCurrency: string;
     isDemo: boolean;
   };
+  license: AuthLicenseSummary | null;
   role: Role;
   allCompanies: boolean;
   allowedCompanyIds: string[] | null; // null => todas as empresas do escritório
@@ -228,6 +244,7 @@ async function buildAuthContext(
     userId: string;
     email: string;
     name: string;
+    isPlatformAdmin: boolean;
     activeWorkspaceId: string | null;
     demoModeEnabled: boolean;
   }
@@ -256,6 +273,37 @@ async function buildAuthContext(
   const active =
     memberships.find((m) => m.workspaceId === params.activeWorkspaceId) ?? memberships[0];
 
+  const [licRow] = await db
+    .select()
+    .from(workspaceLicenses)
+    .where(eq(workspaceLicenses.workspaceId, active.workspaceId))
+    .limit(1);
+
+  let license: AuthLicenseSummary | null = null;
+  if (licRow) {
+    const nowMs = Date.now();
+    const expMs = licRow.expiresAt.getTime();
+    const daysRemaining = Math.max(0, Math.ceil((expMs - nowMs) / (24 * 60 * 60 * 1000)));
+    const effectiveStatus: AuthLicenseSummary["effectiveStatus"] =
+      licRow.status === "SUSPENDED"
+        ? "SUSPENDED"
+        : licRow.status === "EXPIRED" || expMs <= nowMs
+        ? "EXPIRED"
+        : (licRow.status as "TRIAL" | "ACTIVE");
+    license = {
+      id: licRow.id,
+      licenseKey: licRow.licenseKey,
+      planType: licRow.planType as AuthLicenseSummary["planType"],
+      status: licRow.status as AuthLicenseSummary["status"],
+      effectiveStatus,
+      expiresAt: licRow.expiresAt.toISOString(),
+      daysRemaining,
+      maxCompanies: licRow.maxCompanies,
+      maxUsers: licRow.maxUsers,
+      isBlocked: effectiveStatus === "EXPIRED" || effectiveStatus === "SUSPENDED",
+    };
+  }
+
   let allowedCompanyIds: string[] | null = null;
   if (active.role !== "ADMIN" && !active.allCompanies) {
     const accessRows = await db
@@ -275,6 +323,7 @@ async function buildAuthContext(
       id: params.userId,
       email: params.email,
       name: params.name,
+      isPlatformAdmin: params.isPlatformAdmin,
     },
     sessionId: params.sessionId,
     workspace: {
@@ -284,6 +333,7 @@ async function buildAuthContext(
       defaultCurrency: active.defaultCurrency,
       isDemo: active.isDemo,
     },
+    license,
     role: active.role as Role,
     allCompanies: active.role === "ADMIN" || active.allCompanies,
     allowedCompanyIds,
@@ -334,6 +384,7 @@ export async function resolveSessionFromToken(
       email: users.email,
       name: users.name,
       isActive: users.isActive,
+      isPlatformAdmin: users.isPlatformAdmin,
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
@@ -349,6 +400,7 @@ export async function resolveSessionFromToken(
       userId: row.userId,
       email: row.email,
       name: row.name,
+      isPlatformAdmin: row.isPlatformAdmin,
       activeWorkspaceId: row.activeWorkspaceId,
       demoModeEnabled,
     });
@@ -374,6 +426,7 @@ export async function resolveSessionFromToken(
       email: users.email,
       name: users.name,
       isActive: users.isActive,
+      isPlatformAdmin: users.isPlatformAdmin,
     })
     .from(users)
     .where(eq(users.email, verified.payload.email))
@@ -389,6 +442,7 @@ export async function resolveSessionFromToken(
     userId: demoUser.id,
     email: demoUser.email,
     name: demoUser.name,
+    isPlatformAdmin: demoUser.isPlatformAdmin,
     activeWorkspaceId: verified.payload.wsId,
     demoModeEnabled: true,
   });
@@ -470,6 +524,33 @@ export function assertRole(
       actionLabel
         ? `O seu perfil (${roleLabelPT(ctx.role)}) não tem permissão para ${actionLabel}.`
         : "Não tem permissão para executar esta operação."
+    );
+  }
+}
+
+export function assertPlatformAdmin(ctx: AuthContext): void {
+  if (!ctx.user.isPlatformAdmin) {
+    throw new ForbiddenError(
+      "Acesso reservado ao Administrador Geral da Plataforma Somaqui (Portal de Licenças)."
+    );
+  }
+}
+
+/**
+ * Impõe verificação de licença activa no servidor.
+ * Se a licença do escritório expirou ou foi suspensa, bloqueia operações de escrita.
+ */
+export function assertActiveLicense(ctx: AuthContext): void {
+  if (ctx.user.isPlatformAdmin) return;
+  if (!ctx.license) return;
+  if (ctx.license.effectiveStatus === "SUSPENDED") {
+    throw new ForbiddenError(
+      "A licença deste escritório encontra-se suspensa. Contacte a administração do Somaqui."
+    );
+  }
+  if (ctx.license.effectiveStatus === "EXPIRED") {
+    throw new ForbiddenError(
+      `A licença (${ctx.license.planType}) deste escritório expirou. Renove para o plano Mensal ou Anual para continuar.`
     );
   }
 }

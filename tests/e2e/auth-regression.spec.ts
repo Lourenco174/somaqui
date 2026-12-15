@@ -108,10 +108,13 @@ test.describe("Somaqui — Regressão de Autenticação, Sessão e Navegação",
       .evaluateAll((els) => els.map((e) => e.getAttribute("href") || ""));
     expect(navHrefs).toEqual([
       "/",
+      "/fecho",
       "/empresas",
       "/documentos",
       "/tarefas",
       "/lancamentos",
+      "/reconciliacao",
+      "/migracao",
       "/relatorios",
     ]);
 

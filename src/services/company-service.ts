@@ -10,6 +10,7 @@ import {
 } from "@/db/schema";
 import { STARTER_JOURNALS } from "@/db/starter-data";
 import {
+  assertActiveLicense,
   assertCompanyAccess,
   assertRole,
   getAccessibleCompanyIds,
@@ -61,15 +62,42 @@ export async function createCompany(
   ctx: AuthContext,
   input: {
     name: string;
+    commercialName?: string;
     nif: string;
     defaultCurrency?: string;
     sectorRegime?: SectorRegime;
+    address?: string;
+    city?: string;
+    province?: string;
+    postalCode?: string;
+    phone?: string;
+    contactEmail?: string;
+    activityDescription?: string;
+    taxEntity?: string;
+    softwareValidationNumber?: string;
+    responsibleUserId?: string | null;
+    closeDeadlineDay?: number;
     notes?: string;
     seedStarterChart?: boolean;
     chartVersionCode?: string;
   }
 ) {
   assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "criar empresas-clientes");
+  assertActiveLicense(ctx);
+
+  if (ctx.license && !ctx.user.isPlatformAdmin) {
+    const existingCount = (
+      await db
+        .select({ id: companies.id })
+        .from(companies)
+        .where(eq(companies.workspaceId, ctx.workspace.id))
+    ).length;
+    if (existingCount >= ctx.license.maxCompanies) {
+      throw new ConflictError(
+        `O limite da sua licença (${ctx.license.maxCompanies} empresas) foi atingido. Actualize o plano no Portal Admin.`
+      );
+    }
+  }
 
   const sectorRegime: SectorRegime = input.sectorRegime ?? "COMMERCIAL_PGC";
 
@@ -78,10 +106,22 @@ export async function createCompany(
     .values({
       workspaceId: ctx.workspace.id,
       name: input.name.trim(),
+      commercialName: input.commercialName?.trim() ?? "",
       nif: input.nif.trim(),
       defaultCurrency: (input.defaultCurrency ?? "AOA").toUpperCase(),
       status: "ACTIVE",
       sectorRegime,
+      address: input.address?.trim() ?? "",
+      city: input.city?.trim() || "Luanda",
+      province: input.province?.trim() || "Luanda",
+      postalCode: input.postalCode?.trim() ?? "",
+      phone: input.phone?.trim() ?? "",
+      contactEmail: input.contactEmail?.trim() ?? "",
+      activityDescription: input.activityDescription?.trim() ?? "",
+      taxEntity: input.taxEntity?.trim() || "Global",
+      softwareValidationNumber: input.softwareValidationNumber?.trim() || "0",
+      responsibleUserId: input.responsibleUserId ?? null,
+      closeDeadlineDay: input.closeDeadlineDay ?? 10,
       notes: input.notes?.trim() ?? "",
       createdBy: ctx.user.id,
     })
@@ -170,13 +210,26 @@ export async function updateCompany(
   companyId: string,
   input: {
     name?: string;
+    commercialName?: string;
     nif?: string;
     defaultCurrency?: string;
+    address?: string;
+    city?: string;
+    province?: string;
+    postalCode?: string;
+    phone?: string;
+    contactEmail?: string;
+    activityDescription?: string;
+    taxEntity?: string;
+    softwareValidationNumber?: string;
+    responsibleUserId?: string | null;
+    closeDeadlineDay?: number;
     status?: CompanyStatus;
     notes?: string;
   }
 ) {
   assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "editar ou arquivar empresas");
+  assertActiveLicense(ctx);
   const existing = await assertCompanyAccess(db, ctx, companyId);
 
   const [beforeFull] = await db
@@ -189,9 +242,31 @@ export async function updateCompany(
     .update(companies)
     .set({
       ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+      ...(input.commercialName !== undefined
+        ? { commercialName: input.commercialName.trim() }
+        : {}),
       ...(input.nif !== undefined ? { nif: input.nif.trim() } : {}),
       ...(input.defaultCurrency !== undefined
         ? { defaultCurrency: input.defaultCurrency.toUpperCase() }
+        : {}),
+      ...(input.address !== undefined ? { address: input.address.trim() } : {}),
+      ...(input.city !== undefined ? { city: input.city.trim() } : {}),
+      ...(input.province !== undefined ? { province: input.province.trim() } : {}),
+      ...(input.postalCode !== undefined ? { postalCode: input.postalCode.trim() } : {}),
+      ...(input.phone !== undefined ? { phone: input.phone.trim() } : {}),
+      ...(input.contactEmail !== undefined ? { contactEmail: input.contactEmail.trim() } : {}),
+      ...(input.activityDescription !== undefined
+        ? { activityDescription: input.activityDescription.trim() }
+        : {}),
+      ...(input.taxEntity !== undefined ? { taxEntity: input.taxEntity.trim() } : {}),
+      ...(input.softwareValidationNumber !== undefined
+        ? { softwareValidationNumber: input.softwareValidationNumber.trim() }
+        : {}),
+      ...(input.responsibleUserId !== undefined
+        ? { responsibleUserId: input.responsibleUserId }
+        : {}),
+      ...(input.closeDeadlineDay !== undefined
+        ? { closeDeadlineDay: input.closeDeadlineDay }
         : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
       ...(input.notes !== undefined ? { notes: input.notes.trim() } : {}),

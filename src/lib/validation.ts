@@ -29,6 +29,12 @@ export type PostingPolicy = (typeof POSTING_POLICY_VALUES)[number];
 export const SECTOR_REGIME_VALUES = ["COMMERCIAL_PGC", "OTHER_CUSTOM"] as const;
 export type SectorRegime = (typeof SECTOR_REGIME_VALUES)[number];
 
+export const LICENSE_PLAN_VALUES = ["TRIAL_7D", "MONTHLY", "ANNUAL"] as const;
+export type LicensePlan = (typeof LICENSE_PLAN_VALUES)[number];
+
+export const LICENSE_STATUS_VALUES = ["TRIAL", "ACTIVE", "EXPIRED", "SUSPENDED"] as const;
+export type LicenseStatus = (typeof LICENSE_STATUS_VALUES)[number];
+
 export const DOCUMENT_STATUS_VALUES = [
   "TO_PROCESS",
   "IN_REVIEW",
@@ -115,6 +121,7 @@ export const changePasswordSchema = z.object({
 
 export const companySchema = z.object({
   name: z.string().trim().min(2, "Indique a denominação da empresa.").max(160),
+  commercialName: z.string().trim().max(160).optional().default(""),
   nif: z
     .string()
     .trim()
@@ -122,6 +129,17 @@ export const companySchema = z.object({
     .max(40),
   defaultCurrency: z.string().trim().min(3).max(6).default("AOA"),
   sectorRegime: z.enum(SECTOR_REGIME_VALUES).optional().default("COMMERCIAL_PGC"),
+  address: z.string().trim().max(240).optional().default(""),
+  city: z.string().trim().max(80).optional().default("Luanda"),
+  province: z.string().trim().max(80).optional().default("Luanda"),
+  postalCode: z.string().trim().max(30).optional().default(""),
+  phone: z.string().trim().max(40).optional().default(""),
+  contactEmail: z.string().trim().max(120).optional().default(""),
+  activityDescription: z.string().trim().max(300).optional().default(""),
+  taxEntity: z.string().trim().max(60).optional().default("Global"),
+  softwareValidationNumber: z.string().trim().max(40).optional().default("0"),
+  responsibleUserId: z.string().uuid().optional().nullable(),
+  closeDeadlineDay: z.number().int().min(1).max(28).optional().default(10),
   notes: z.string().trim().max(2000).optional().default(""),
   seedStarterChart: z.boolean().optional().default(true),
   chartVersionCode: z.string().trim().max(64).optional(),
@@ -129,10 +147,67 @@ export const companySchema = z.object({
 
 export const updateCompanySchema = z.object({
   name: z.string().trim().min(2).max(160).optional(),
+  commercialName: z.string().trim().max(160).optional(),
   nif: z.string().trim().min(5).max(40).optional(),
   defaultCurrency: z.string().trim().min(3).max(6).optional(),
+  address: z.string().trim().max(240).optional(),
+  city: z.string().trim().max(80).optional(),
+  province: z.string().trim().max(80).optional(),
+  postalCode: z.string().trim().max(30).optional(),
+  phone: z.string().trim().max(40).optional(),
+  contactEmail: z.string().trim().max(120).optional(),
+  activityDescription: z.string().trim().max(300).optional(),
+  taxEntity: z.string().trim().max(60).optional(),
+  softwareValidationNumber: z.string().trim().max(40).optional(),
+  responsibleUserId: z.string().uuid().optional().nullable(),
+  closeDeadlineDay: z.number().int().min(1).max(28).optional(),
   status: z.enum(COMPANY_STATUS_VALUES).optional(),
   notes: z.string().trim().max(2000).optional(),
+});
+
+export const adminCreateClientSchema = z.object({
+  workspaceName: z.string().trim().min(2, "Indique o nome do escritório/empresa.").max(160),
+  commercialName: z.string().trim().max(160).optional().default(""),
+  nif: z.string().trim().max(40).optional().default(""),
+  address: z.string().trim().max(240).optional().default(""),
+  city: z.string().trim().max(80).optional().default("Luanda"),
+  province: z.string().trim().max(80).optional().default("Luanda"),
+  phone: z.string().trim().max(40).optional().default(""),
+  contactEmail: z.string().trim().email("E-mail de contacto inválido.").optional().or(z.literal("")),
+  workspaceNotes: z.string().trim().max(2000).optional().default(""),
+  ownerName: z.string().trim().min(2, "Indique o nome do utilizador principal.").max(120),
+  ownerEmail: z.string().trim().email("Indique um e-mail válido para o utilizador."),
+  initialPassword: z.string().optional(),
+  planType: z.enum(LICENSE_PLAN_VALUES),
+  maxCompanies: z.number().int().min(1).max(5000).optional().default(25),
+  maxUsers: z.number().int().min(1).max(1000).optional().default(10),
+  priceMinor: z.number().int().nonnegative().optional().default(0),
+  licenseNotes: z.string().trim().max(1000).optional().default(""),
+  createInitialCompany: z.boolean().optional().default(true),
+  companySectorRegime: z.enum(SECTOR_REGIME_VALUES).optional().default("COMMERCIAL_PGC"),
+});
+
+export const adminUpdateLicenseSchema = z.object({
+  planType: z.enum(LICENSE_PLAN_VALUES).optional(),
+  status: z.enum(LICENSE_STATUS_VALUES).optional(),
+  extendDays: z.number().int().min(1).max(1095).optional(),
+  maxCompanies: z.number().int().min(1).max(5000).optional(),
+  maxUsers: z.number().int().min(1).max(1000).optional(),
+  priceMinor: z.number().int().nonnegative().optional(),
+  notes: z.string().trim().max(1000).optional(),
+  workspaceInfo: z
+    .object({
+      name: z.string().trim().min(2).max(160).optional(),
+      commercialName: z.string().trim().max(160).optional(),
+      nif: z.string().trim().max(40).optional(),
+      address: z.string().trim().max(240).optional(),
+      city: z.string().trim().max(80).optional(),
+      province: z.string().trim().max(80).optional(),
+      phone: z.string().trim().max(40).optional(),
+      contactEmail: z.string().trim().max(120).optional(),
+      notes: z.string().trim().max(2000).optional(),
+    })
+    .optional(),
 });
 
 export const periodSchema = z

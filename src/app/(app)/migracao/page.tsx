@@ -1,0 +1,454 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { Download, FolderSync, RotateCcw, Upload } from "lucide-react";
+import { apiFetchJson } from "@/lib/client-api";
+import { formatDateTimeAO } from "@/lib/format";
+import { formatKz } from "@/lib/money";
+
+export default function MigracaoELotesPage() {
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [periods, setPeriods] = useState<any[]>([]);
+  const [journals, setJournals] = useState<any[]>([]);
+  const [companyId, setCompanyId] = useState("");
+  const [periodId, setPeriodId] = useState("");
+  const [journalId, setJournalId] = useState("");
+
+  // Lote de documentos (Fase 3A)
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [docPreview, setDocPreview] = useState<any>(null);
+  const [docBatches, setDocBatches] = useState<any[]>([]);
+
+  // Migração de sistemas anteriores (Fase 3E)
+  const [migKind, setMigKind] = useState<
+    "OPENING_BALANCES" | "HISTORICAL_ENTRIES" | "COMPANIES_MIGRATION"
+  >("OPENING_BALANCES");
+  const [migFile, setMigFile] = useState<File | null>(null);
+  const [migPreview, setMigPreview] = useState<any>(null);
+  const [migBatches, setMigBatches] = useState<any[]>([]);
+
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const loadMeta = useCallback(async () => {
+    const [cJson, pJson, mJson] = await Promise.all([
+      apiFetchJson<{ companies?: any[] }>("/api/companies?status=ACTIVE"),
+      apiFetchJson<{ periods?: any[] }>("/api/periods"),
+      apiFetchJson<{ batches?: any[] }>("/api/migration/import").catch(() => ({ batches: [] })),
+    ]);
+    const cs = cJson.companies ?? [];
+    const ps = pJson.periods ?? [];
+    setCompanies(cs);
+    setPeriods(ps);
+    setMigBatches(mJson.batches ?? []);
+    if (cs[0] && !companyId) {
+      setCompanyId(cs[0].id);
+      const openP = ps.find((p) => p.companyId === cs[0].id && p.status === "OPEN");
+      if (openP) setPeriodId(openP.id);
+    }
+  }, [companyId]);
+
+  useEffect(() => {
+    loadMeta();
+  }, [loadMeta]);
+
+  useEffect(() => {
+    if (!companyId) return;
+    (async () => {
+      const [jJson, bJson] = await Promise.all([
+        apiFetchJson<{ journals?: any[] }>(`/api/journals?companyId=${companyId}`),
+        apiFetchJson<{ batches?: any[] }>(`/api/documents/batch-import?companyId=${companyId}`).catch(
+          () => ({ batches: [] })
+        ),
+      ]);
+      setJournals(jJson.journals ?? []);
+      if (jJson.journals?.[0]) setJournalId(jJson.journals[0].id);
+      setDocBatches(bJson.batches ?? []);
+    })();
+  }, [companyId]);
+
+  function downloadTemplate(name: string, csv: string) {
+    const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function runDocBatch(mode: "preview" | "apply") {
+    if (!docFile || !companyId || !periodId) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const fd = new FormData();
+      fd.set("companyId", companyId);
+      fd.set("periodId", periodId);
+      fd.set("mode", mode);
+      fd.set("file", docFile);
+      const res = await fetch("/api/documents/batch-import", { method: "POST", body: fd });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMsg({ type: "err", text: json.error ?? "Erro no lote de documentos." });
+        return;
+      }
+      if (mode === "preview") {
+        setDocPreview(json);
+      } else {
+        setDocPreview(null);
+        setDocFile(null);
+        setMsg({
+          type: "ok",
+          text: `Lote concluído: ${json.summary.processedCount} importado(s), ${json.summary.errorRows} erro(s) isolado(s), ${json.summary.alreadyImportedSkipped} já concluído(s).`,
+        });
+        await loadMeta();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runMigration(mode: "preview" | "apply") {
+    if (!migFile) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const fd = new FormData();
+      fd.set("importKind", migKind);
+      fd.set("mode", mode);
+      if (companyId) fd.set("companyId", companyId);
+      if (periodId) fd.set("periodId", periodId);
+      if (journalId) fd.set("journalId", journalId);
+      fd.set("file", migFile);
+      const res = await fetch("/api/migration/import", { method: "POST", body: fd });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMsg({ type: "err", text: json.error ?? "Erro na migração." });
+        return;
+      }
+      if (mode === "preview") {
+        setMigPreview(json);
+      } else {
+        setMigPreview(null);
+        setMigFile(null);
+        setMsg({
+          type: "ok",
+          text: "Migração aplicada como rascunho/criação auditada sem sobrescrever dados existentes.",
+        });
+        await loadMeta();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rollbackBatch(batchId: string) {
+    setMsg(null);
+    const res = await fetch(`/api/migration/import?batchId=${batchId}`, { method: "DELETE" });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setMsg({ type: "err", text: json.error ?? "Não foi possível reverter o lote." });
+      return;
+    }
+    setMsg({ type: "ok", text: "Lote de migração revertido com sucesso." });
+    await loadMeta();
+  }
+
+  const companyPeriods = periods.filter((p) => p.companyId === companyId);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-[#17243A] flex items-center gap-2">
+          <FolderSync className="h-6 w-6 text-[#16B89A]" />
+          Entrada em lote e migração de sistemas anteriores
+        </h1>
+        <p className="text-sm text-[#5A6578] mt-0.5">
+          Importação CSV/XLSX com validação linha a linha, isolamento de erros, idempotência,
+          validação de partidas dobradas e opção de reversão.
+        </p>
+      </div>
+
+      {msg ? (
+        <div
+          role="alert"
+          className={`rounded-lg border px-4 py-2.5 text-sm ${
+            msg.type === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+              : "border-rose-200 bg-rose-50 text-rose-950"
+          }`}
+        >
+          {msg.text}
+        </div>
+      ) : null}
+
+      {/* Contexto Empresa / Período / Diário */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <select
+          aria-label="Empresa"
+          value={companyId}
+          onChange={(e) => setCompanyId(e.target.value)}
+          className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
+        >
+          {companies.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Período"
+          value={periodId}
+          onChange={(e) => setPeriodId(e.target.value)}
+          className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
+        >
+          {companyPeriods.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Diário"
+          value={journalId}
+          onChange={(e) => setJournalId(e.target.value)}
+          className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
+        >
+          {journals.map((j) => (
+            <option key={j.id} value={j.id}>
+              {j.code} — {j.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Secção 1: Lote de Documentos */}
+      <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-[#17243A]">
+              1. Entrada em lote de documentos (CSV / XLSX)
+            </h2>
+            <p className="text-xs text-[#5A6578]">
+              Processa válidos, isola erros por linha e impede duplicações numa repetição do mesmo lote.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              downloadTemplate(
+                "template-documentos-somaqui.csv",
+                "tipo;numero;data;descricao;valor;moeda;notas\nFatura;FT 2026/101;2026-12-01;Energia ENDE Luanda;85000,00;AOA;Consumo mensal\nRecibo;RC 2026/055;2026-12-02;Serviços de logística;420000,00;AOA;"
+              )
+            }
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] px-3 py-1.5 text-xs font-semibold text-[#17243A] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5 text-[#0E8A73]" /> Template CSV
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="file"
+            accept=".csv,.xlsx,.txt"
+            onChange={(e) => {
+              setDocFile(e.target.files?.[0] ?? null);
+              setDocPreview(null);
+            }}
+            className="rounded-lg border border-[#D8D3C8] px-3 py-1.5 text-xs bg-white"
+          />
+          <button
+            type="button"
+            disabled={busy || !docFile}
+            onClick={() => runDocBatch("preview")}
+            className="rounded-lg bg-[#17243A] disabled:opacity-45 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+          >
+            Pré-visualizar lote
+          </button>
+          {docPreview ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => runDocBatch("apply")}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#0E8A73] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+            >
+              <Upload className="h-3.5 w-3.5" /> Processar válidos
+            </button>
+          ) : null}
+        </div>
+
+        {docPreview ? (
+          <div className="rounded-lg border border-[#ECE8DF] bg-[#FAF8F2] p-3 text-xs space-y-1">
+            <div className="flex flex-wrap gap-4 font-semibold text-[#17243A]">
+              <span>Total: {docPreview.summary.totalRows}</span>
+              <span className="text-emerald-800">Válidos: {docPreview.summary.validRows}</span>
+              <span className="text-amber-800">
+                Possíveis duplicados: {docPreview.summary.probableDuplicates}
+              </span>
+              <span className="text-sky-800">
+                Já importados (ignorados): {docPreview.summary.alreadyImportedSkipped}
+              </span>
+              <span className="text-rose-800">Erros: {docPreview.summary.errorRows}</span>
+            </div>
+          </div>
+        ) : null}
+
+        {docBatches.length > 0 ? (
+          <div className="border-t border-[#ECE8DF] pt-3 text-xs space-y-1">
+            <div className="font-semibold text-[#17243A]">Últimos lotes de documentos</div>
+            {docBatches.slice(0, 5).map((b) => (
+              <div key={b.id} className="flex justify-between py-1">
+                <span>
+                  <strong>{b.fileName}</strong> · {b.processedRows}/{b.totalRows} processados ·{" "}
+                  {b.errorRows} erro(s)
+                </span>
+                <span className="text-[#5A6578]">{formatDateTimeAO(b.createdAt)}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      {/* Secção 2: Migração de sistemas anteriores */}
+      <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-[#17243A]">
+              2. Migração de sistemas anteriores (Saldos de abertura, Movimentos e Empresas)
+            </h2>
+            <p className="text-xs text-[#5A6578]">
+              Valida partidas dobradas, reconcilia totais e cria registos em rascunho com opção de
+              reversão (sem alegar integração proprietária não testada).
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                downloadTemplate(
+                  "template-saldos-abertura.csv",
+                  "conta;descricao;debito;credito\n43.1;Saldo inicial Banco AOA;2500000,00;0,00\n51;Capital Social;0,00;2500000,00"
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] px-2.5 py-1.5 text-xs font-medium cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 text-[#0E8A73]" /> Template Saldos
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadTemplate(
+                  "template-empresas-migracao.csv",
+                  "denominacao;nif;endereco;cidade;provincia;telefone;email\nExemplo Comercial, Lda.;5401999888;Rua 1, Maianga;Luanda;Luanda;+244 923 111 222;geral@exemplo.ao"
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] px-2.5 py-1.5 text-xs font-medium cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 text-[#0E8A73]" /> Template Empresas
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            value={migKind}
+            onChange={(e) => {
+              setMigKind(e.target.value as any);
+              setMigPreview(null);
+            }}
+            className="rounded-lg border border-[#D8D3C8] px-3 py-2 text-xs bg-white"
+          >
+            <option value="OPENING_BALANCES">Saldos de abertura (Partidas dobradas)</option>
+            <option value="HISTORICAL_ENTRIES">Movimentos históricos (CSV/XLSX)</option>
+            <option value="COMPANIES_MIGRATION">Lista de empresas-clientes</option>
+          </select>
+          <input
+            type="file"
+            accept=".csv,.xlsx,.txt"
+            onChange={(e) => {
+              setMigFile(e.target.files?.[0] ?? null);
+              setMigPreview(null);
+            }}
+            className="rounded-lg border border-[#D8D3C8] px-3 py-1.5 text-xs bg-white"
+          />
+          <button
+            type="button"
+            disabled={busy || !migFile}
+            onClick={() => runMigration("preview")}
+            className="rounded-lg bg-[#17243A] disabled:opacity-45 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+          >
+            Pré-visualizar migração
+          </button>
+          {migPreview && (migPreview.rejections?.length ?? 0) === 0 ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => runMigration("apply")}
+              className="rounded-lg bg-[#0E8A73] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+            >
+              Confirmar e aplicar
+            </button>
+          ) : null}
+        </div>
+
+        {migPreview ? (
+          <div className="rounded-lg border border-[#ECE8DF] bg-[#FAF8F2] p-3 text-xs space-y-1.5">
+            <div className="flex flex-wrap gap-4 font-semibold text-[#17243A]">
+              <span>Linhas: {migPreview.totalRows}</span>
+              {migPreview.totalDebitMinor !== undefined ? (
+                <>
+                  <span>Débitos: {formatKz(migPreview.totalDebitMinor)}</span>
+                  <span>Créditos: {formatKz(migPreview.totalCreditMinor)}</span>
+                  <span
+                    className={
+                      migPreview.isReconciled ? "text-emerald-800" : "text-rose-800"
+                    }
+                  >
+                    {migPreview.isReconciled ? "Equilibrado" : "Desequilibrado"}
+                  </span>
+                </>
+              ) : null}
+              <span className="text-rose-800">
+                Rejeições: {migPreview.rejections?.length ?? 0}
+              </span>
+            </div>
+            {(migPreview.rejections ?? []).length > 0 ? (
+              <ul className="list-disc pl-5 text-rose-800">
+                {migPreview.rejections.slice(0, 8).map((r: any, idx: number) => (
+                  <li key={idx}>
+                    Linha {r.rowNumber}: {r.message}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            <p className="text-[#5A6578]">{migPreview.disclaimer}</p>
+          </div>
+        ) : null}
+
+        {migBatches.length > 0 ? (
+          <div className="border-t border-[#ECE8DF] pt-3 text-xs space-y-1.5">
+            <div className="font-semibold text-[#17243A]">Lotes de migração recentes</div>
+            {migBatches.slice(0, 6).map((b) => (
+              <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-1">
+                <span>
+                  <strong>{b.fileName}</strong> ({b.importKind}) · {b.status} ·{" "}
+                  {formatDateTimeAO(b.createdAt)}
+                </span>
+                {b.status === "PROCESSED" && b.importKind !== "COMPANIES_MIGRATION" ? (
+                  <button
+                    type="button"
+                    onClick={() => rollbackBatch(b.id)}
+                    className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2.5 py-1 text-rose-800 font-medium cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" /> Reverter lote
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

@@ -4,12 +4,16 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  ArrowLeftRight,
   BarChart3,
   BookOpen,
   Building2,
+  CalendarCheck2,
   CheckSquare,
   FileText,
+  FolderSync,
   Info,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -19,11 +23,13 @@ import {
 } from "lucide-react";
 import { SomaquiWordmark } from "./somaqui-logo";
 import type { StorageMode } from "@/db";
+import type { AuthLicenseSummary } from "@/lib/auth";
 import type { Role } from "@/lib/validation";
 
 interface NavSessionProps {
-  user: { id: string; name: string; email: string };
+  user: { id: string; name: string; email: string; isPlatformAdmin: boolean };
   workspace: { id: string; name: string; slug: string; defaultCurrency: string; isDemo: boolean };
+  license?: AuthLicenseSummary | null;
   role: Role;
   workspaces: { id: string; name: string; slug: string; role: Role; isDemo: boolean }[];
   storage: StorageMode;
@@ -32,10 +38,13 @@ interface NavSessionProps {
 
 const NAV_ITEMS = [
   { href: "/", label: "Visão geral", Icon: LayoutDashboard },
+  { href: "/fecho", label: "Fecho", Icon: CalendarCheck2 },
   { href: "/empresas", label: "Empresas", Icon: Building2 },
   { href: "/documentos", label: "Documentos", Icon: FileText },
   { href: "/tarefas", label: "Tarefas", Icon: CheckSquare },
   { href: "/lancamentos", label: "Lançamentos", Icon: BookOpen },
+  { href: "/reconciliacao", label: "Reconciliação", Icon: ArrowLeftRight },
+  { href: "/migracao", label: "Migração", Icon: FolderSync },
   { href: "/relatorios", label: "Relatórios", Icon: BarChart3 },
 ];
 
@@ -48,6 +57,7 @@ const ROLE_LABELS: Record<Role, string> = {
 export function AppShell({
   user,
   workspace,
+  license,
   role,
   workspaces,
   storage,
@@ -141,6 +151,27 @@ export function AppShell({
         </div>
       ) : null}
 
+      {/* Alerta de licença expirada / suspensa ou teste de 7 dias */}
+      {license && (license.isBlocked || license.effectiveStatus === "TRIAL") ? (
+        <div
+          className={`text-xs px-4 py-1.5 border-b ${
+            license.isBlocked
+              ? "bg-rose-700 text-white border-rose-800"
+              : "bg-sky-50 text-sky-950 border-sky-200"
+          }`}
+        >
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {license.effectiveStatus === "SUSPENDED"
+                ? "Licença suspensa pela administração. Operações de escrita bloqueadas até regularização."
+                : license.effectiveStatus === "EXPIRED"
+                ? `A licença (${license.planType}) expirou. Renove para o plano Mensal ou Anual para continuar a publicar.`
+                : `Período de teste (7 dias): restam ${license.daysRemaining} dia(s) · Chave ${license.licenseKey}.`}
+            </span>
+          </div>
+        </div>
+      ) : null}
+
       {/* Barra superior limpa e previsível */}
       <header className="sticky top-0 z-30 border-b border-[#E5E1D7] bg-white/95 backdrop-blur-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
@@ -199,6 +230,20 @@ export function AppShell({
                 {workspace.name}
               </span>
             )}
+
+            {user.isPlatformAdmin ? (
+              <Link
+                href="/admin"
+                className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                  pathname.startsWith("/admin")
+                    ? "border-[#0E8A73] bg-[#0E8A73] text-white"
+                    : "border-[#0E8A73]/40 bg-[#E9F8F5] text-[#0E7461] hover:bg-[#D5F3EC]"
+                }`}
+              >
+                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Admin</span>
+              </Link>
+            ) : null}
 
             {role === "ADMIN" ? (
               <Link
@@ -268,6 +313,16 @@ export function AppShell({
                 </Link>
               );
             })}
+            {user.isPlatformAdmin ? (
+              <Link
+                href="/admin"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#0E7461] hover:bg-[#E9F8F5]"
+              >
+                <KeyRound className="h-4 w-4 text-[#0E8A73]" />
+                Portal Admin & Licenças
+              </Link>
+            ) : null}
             {role === "ADMIN" ? (
               <Link
                 href="/equipa"

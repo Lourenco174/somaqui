@@ -133,6 +133,7 @@ export async function seedDemoData(db: AppDb): Promise<void> {
       name: "Helena Tchimboto",
       passwordHash: demoPasswordHash,
       isActive: true,
+      isPlatformAdmin: true,
     })
     .onConflictDoNothing()
     .returning();

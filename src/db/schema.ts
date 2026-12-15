@@ -17,6 +17,14 @@ export const workspaces = pgTable("workspaces", {
   slug: text("slug").notNull().unique(),
   countryCode: text("country_code").notNull().default("AO"),
   defaultCurrency: text("default_currency").notNull().default("AOA"),
+  nif: text("nif").notNull().default(""),
+  commercialName: text("commercial_name").notNull().default(""),
+  address: text("address").notNull().default(""),
+  city: text("city").notNull().default("Luanda"),
+  province: text("province").notNull().default("Luanda"),
+  phone: text("phone").notNull().default(""),
+  contactEmail: text("contact_email").notNull().default(""),
+  notes: text("notes").notNull().default(""),
   isDemo: boolean("is_demo").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
@@ -27,6 +35,7 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   passwordHash: text("password_hash").notNull(),
   isActive: boolean("is_active").notNull().default(true),
+  isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
   mustChangePassword: boolean("must_change_password").notNull().default(false),
   passwordUpdatedAt: timestamp("password_updated_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -124,6 +133,7 @@ export const companies = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    commercialName: text("commercial_name").notNull().default(""),
     nif: text("nif").notNull(),
     defaultCurrency: text("default_currency").notNull().default("AOA"),
     status: text("status").notNull().default("ACTIVE"), // ACTIVE | ARCHIVED
@@ -131,6 +141,19 @@ export const companies = pgTable(
     chartVersionId: uuid("chart_version_id").references(() => chartVersions.id, {
       onDelete: "set null",
     }),
+    address: text("address").notNull().default(""),
+    city: text("city").notNull().default("Luanda"),
+    province: text("province").notNull().default("Luanda"),
+    postalCode: text("postal_code").notNull().default(""),
+    phone: text("phone").notNull().default(""),
+    contactEmail: text("contact_email").notNull().default(""),
+    activityDescription: text("activity_description").notNull().default(""),
+    taxEntity: text("tax_entity").notNull().default("Global"),
+    softwareValidationNumber: text("software_validation_number").notNull().default("0"),
+    responsibleUserId: uuid("responsible_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    closeDeadlineDay: integer("close_deadline_day").notNull().default(10),
     notes: text("notes").notNull().default(""),
     isDemo: boolean("is_demo").notNull().default(false),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
@@ -516,4 +539,336 @@ export const authRateLimits = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index("auth_rate_limits_blocked_idx").on(t.blockedUntil)]
+);
+
+export const workspaceLicenses = pgTable(
+  "workspace_licenses",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .unique()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    licenseKey: text("license_key").notNull().unique(),
+    planType: text("plan_type").notNull(), // TRIAL_7D | MONTHLY | ANNUAL
+    status: text("status").notNull().default("ACTIVE"), // TRIAL | ACTIVE | EXPIRED | SUSPENDED
+    startsAt: timestamp("starts_at", { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    maxCompanies: integer("max_companies").notNull().default(25),
+    maxUsers: integer("max_users").notNull().default(10),
+    priceMinor: bigint("price_minor", { mode: "number" }).notNull().default(0),
+    currency: text("currency").notNull().default("AOA"),
+    ownerEmail: text("owner_email").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("workspace_licenses_status_exp_idx").on(t.status, t.expiresAt)]
+);
+
+export const licenseEvents = pgTable(
+  "license_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    licenseId: uuid("license_id")
+      .notNull()
+      .references(() => workspaceLicenses.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    action: text("action").notNull(),
+    previousPlan: text("previous_plan"),
+    newPlan: text("new_plan"),
+    previousExpiresAt: timestamp("previous_expires_at", { withTimezone: true }),
+    newExpiresAt: timestamp("new_expires_at", { withTimezone: true }),
+    summary: text("summary").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("license_events_ws_idx").on(t.workspaceId, t.createdAt)]
+);
+
+export const documentImportBatches = pgTable(
+  "document_import_batches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").references(() => companies.id, { onDelete: "cascade" }),
+    periodId: uuid("period_id").references(() => accountingPeriods.id, { onDelete: "set null" }),
+    fileName: text("file_name").notNull(),
+    importKind: text("import_kind").notNull(),
+    status: text("status").notNull().default("PROCESSED"),
+    totalRows: integer("total_rows").notNull().default(0),
+    validRows: integer("valid_rows").notNull().default(0),
+    processedRows: integer("processed_rows").notNull().default(0),
+    errorRows: integer("error_rows").notNull().default(0),
+    duplicateRows: integer("duplicate_rows").notNull().default(0),
+    columnMappingJson: jsonb("column_mapping_json").notNull().default({}),
+    summaryJson: jsonb("summary_json").notNull().default({}),
+    createdIdsJson: jsonb("created_ids_json").notNull().default([]),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    rolledBackAt: timestamp("rolled_back_at", { withTimezone: true }),
+  },
+  (t) => [index("doc_import_batches_ws_idx").on(t.workspaceId, t.companyId, t.createdAt)]
+);
+
+export const documentImportRows = pgTable(
+  "document_import_rows",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => documentImportBatches.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").references(() => companies.id, { onDelete: "cascade" }),
+    rowNumber: integer("row_number").notNull(),
+    rowHash: text("row_hash").notNull(),
+    rawJson: jsonb("raw_json").notNull().default({}),
+    normalizedJson: jsonb("normalized_json").notNull().default({}),
+    status: text("status").notNull().default("PENDING"),
+    errorMessage: text("error_message"),
+    duplicateReason: text("duplicate_reason"),
+    createdDocumentId: uuid("created_document_id").references(() => documents.id, {
+      onDelete: "set null",
+    }),
+    createdEntryId: uuid("created_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("doc_import_rows_batch_idx").on(t.batchId, t.rowNumber),
+    index("doc_import_rows_hash_idx").on(t.workspaceId, t.companyId, t.rowHash),
+  ]
+);
+
+export const accountingRules = pgTable(
+  "accounting_rules",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    counterpartyPattern: text("counterparty_pattern").notNull(),
+    docTypeFilter: text("doc_type_filter").notNull().default(""),
+    journalId: uuid("journal_id")
+      .notNull()
+      .references(() => journals.id, { onDelete: "restrict" }),
+    debitAccountId: uuid("debit_account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+    creditAccountId: uuid("credit_account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+    defaultDescription: text("default_description").notNull().default(""),
+    sourceEntryId: uuid("source_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
+    confidenceScore: integer("confidence_score").notNull().default(80),
+    usageCount: integer("usage_count").notNull().default(0),
+    approvedCount: integer("approved_count").notNull().default(0),
+    rejectedCount: integer("rejected_count").notNull().default(0),
+    version: integer("version").notNull().default(1),
+    isActive: boolean("is_active").notNull().default(true),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("accounting_rules_ws_co_idx").on(t.workspaceId, t.companyId)]
+);
+
+export const entrySuggestions = pgTable(
+  "entry_suggestions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    periodId: uuid("period_id")
+      .notNull()
+      .references(() => accountingPeriods.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    ruleId: uuid("rule_id").references(() => accountingRules.id, { onDelete: "set null" }),
+    ruleVersion: integer("rule_version").notNull().default(1),
+    suggestedJournalId: uuid("suggested_journal_id")
+      .notNull()
+      .references(() => journals.id, { onDelete: "restrict" }),
+    suggestedDescription: text("suggested_description").notNull(),
+    suggestedLinesJson: jsonb("suggested_lines_json").notNull(),
+    confidenceScore: integer("confidence_score").notNull().default(0),
+    riskLevel: text("risk_level").notNull().default("MEDIUM"),
+    explanation: text("explanation").notNull(),
+    warningsJson: jsonb("warnings_json").notNull().default([]),
+    status: text("status").notNull().default("PENDING_REVIEW"),
+    reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    resultingEntryId: uuid("resulting_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("entry_suggestions_ws_co_idx").on(t.workspaceId, t.companyId, t.status)]
+);
+
+export const bankStatementImports = pgTable(
+  "bank_statement_imports",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    periodId: uuid("period_id")
+      .notNull()
+      .references(() => accountingPeriods.id, { onDelete: "cascade" }),
+    bankAccountId: uuid("bank_account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+    fileName: text("file_name").notNull(),
+    statementCurrency: text("statement_currency").notNull().default("AOA"),
+    totalLines: integer("total_lines").notNull().default(0),
+    matchedCount: integer("matched_count").notNull().default(0),
+    likelyCount: integer("likely_count").notNull().default(0),
+    unmatchedCount: integer("unmatched_count").notNull().default(0),
+    discrepancyCount: integer("discrepancy_count").notNull().default(0),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("bank_stmt_imports_ws_co_idx").on(t.workspaceId, t.companyId, t.createdAt)]
+);
+
+export const bankStatementLines = pgTable(
+  "bank_statement_lines",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    importId: uuid("import_id")
+      .notNull()
+      .references(() => bankStatementImports.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    lineNumber: integer("line_number").notNull(),
+    txDate: text("tx_date").notNull(),
+    description: text("description").notNull(),
+    reference: text("reference").notNull().default(""),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    balanceAfterMinor: bigint("balance_after_minor", { mode: "number" }),
+    matchStatus: text("match_status").notNull().default("UNMATCHED"),
+    matchedEntryId: uuid("matched_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
+    matchConfidence: integer("match_confidence").notNull().default(0),
+    matchExplanation: text("match_explanation").notNull().default(""),
+    discrepancyMinor: bigint("discrepancy_minor", { mode: "number" }).notNull().default(0),
+    reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("bank_stmt_lines_import_idx").on(t.importId, t.lineNumber)]
+);
+
+export const closeChecklistTemplates = pgTable(
+  "close_checklist_templates",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    checkKind: text("check_kind").notNull(),
+    isBlocking: boolean("is_blocking").notNull().default(true),
+    isActive: boolean("is_active").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(10),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("close_checklist_templates_ws_code_uidx").on(t.workspaceId, t.code)]
+);
+
+export const periodCloseChecks = pgTable(
+  "period_close_checks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    periodId: uuid("period_id")
+      .notNull()
+      .references(() => accountingPeriods.id, { onDelete: "cascade" }),
+    templateId: uuid("template_id")
+      .notNull()
+      .references(() => closeChecklistTemplates.id, { onDelete: "cascade" }),
+    isCompleted: boolean("is_completed").notNull().default(false),
+    notes: text("notes").notNull().default(""),
+    completedBy: uuid("completed_by").references(() => users.id, { onDelete: "set null" }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("period_close_checks_period_tpl_uidx").on(t.periodId, t.templateId)]
+);
+
+export const clientReminders = pgTable(
+  "client_reminders",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    periodId: uuid("period_id").references(() => accountingPeriods.id, { onDelete: "set null" }),
+    recipientEmail: text("recipient_email").notNull().default(""),
+    subject: text("subject").notNull(),
+    messageBody: text("message_body").notNull(),
+    pendingItemsJson: jsonb("pending_items_json").notNull().default([]),
+    status: text("status").notNull().default("DRAFT_PREPARED"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    confirmedBy: uuid("confirmed_by").references(() => users.id, { onDelete: "set null" }),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("client_reminders_ws_co_idx").on(t.workspaceId, t.companyId, t.createdAt)]
+);
+
+export const productivityEvents = pgTable(
+  "productivity_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").references(() => companies.id, { onDelete: "set null" }),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    eventType: text("event_type").notNull(),
+    durationMs: integer("duration_ms"),
+    itemCount: integer("item_count").notNull().default(1),
+    outcome: text("outcome").notNull().default("SUCCESS"),
+    metadataJson: jsonb("metadata_json").notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("productivity_events_ws_idx").on(t.workspaceId, t.eventType, t.createdAt)]
 );

@@ -3,14 +3,14 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, CheckCircle2, Download, History } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, FileCode2, Gauge, History } from "lucide-react";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
 import { StatusBadge } from "@/components/status-badge";
 
-type ReportTab = "trial-balance" | "ledger" | "journal" | "audit";
+type ReportTab = "trial-balance" | "ledger" | "journal" | "saft" | "telemetry" | "audit";
 
 interface CompanyOpt {
   id: string;
@@ -51,6 +51,9 @@ function RelatoriosInner() {
   const [trialData, setTrialData] = useState<any>(null);
   const [ledgerData, setLedgerData] = useState<any>(null);
   const [journalData, setJournalData] = useState<any>(null);
+  const [saftData, setSaftData] = useState<any>(null);
+  const [telemetryData, setTelemetryData] = useState<any>(null);
+  const [saftYear, setSaftYear] = useState(String(new Date().getFullYear()));
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -132,6 +135,18 @@ function RelatoriosInner() {
       return;
     }
 
+    if (tab === "telemetry") {
+      setLoading(true);
+      try {
+        setTelemetryData(await apiFetchJson("/api/telemetry?days=30"));
+      } catch (err) {
+        setLoadError(err instanceof Error ? err.message : "Erro ao carregar métricas de piloto.");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     if (!companyId) return;
     setLoading(true);
     try {
@@ -147,13 +162,17 @@ function RelatoriosInner() {
       } else if (tab === "ledger" && accountId) {
         qs.set("accountId", accountId);
         setLedgerData(await apiFetchJson(`/api/reports/ledger?${qs}`));
+      } else if (tab === "saft") {
+        const sqs = new URLSearchParams({ companyId, mode: "validate", fiscalYear: saftYear });
+        if (periodId) sqs.set("periodId", periodId);
+        setSaftData(await apiFetchJson(`/api/reports/saft?${sqs}`));
       }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Erro ao gerar relatório.");
     } finally {
       setLoading(false);
     }
-  }, [tab, companyId, periodId, journalId, accountId]);
+  }, [tab, companyId, periodId, journalId, accountId, saftYear]);
 
   useEffect(() => {
     loadReport();
@@ -162,7 +181,7 @@ function RelatoriosInner() {
   const companyPeriods = periods.filter((p) => p.companyId === companyId);
 
   function buildCsvHref(): string | null {
-    if (!companyId || tab === "audit") return null;
+    if (!companyId || tab === "audit" || tab === "saft" || tab === "telemetry") return null;
     const qs = new URLSearchParams({ companyId, format: "csv" });
     if (periodId) qs.set("periodId", periodId);
     if (journalId) qs.set("journalId", journalId);
@@ -220,6 +239,8 @@ function RelatoriosInner() {
             ["trial-balance", "Balancete por período"],
             ["ledger", "Razão por conta"],
             ["journal", "Diário"],
+            ["saft", "SAF-T (AO) XML"],
+            ["telemetry", "Métricas de piloto"],
             ["audit", "Trilho de auditoria"],
           ] as [ReportTab, string][]
         ).map(([id, label]) => (
@@ -592,6 +613,150 @@ function RelatoriosInner() {
                 </tr>
               </tfoot>
             </table>
+          )}
+        </div>
+      ) : null}
+
+      {/* CONTEÚDO: SAF-T (AO) XML */}
+      {tab === "saft" ? (
+        <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#17243A] flex items-center gap-2">
+                <FileCode2 className="h-5 w-5 text-[#16B89A]" />
+                Exportação SAF-T (AO) v1.01_01 — Portal do Contribuinte AGT
+              </h2>
+              <p className="text-xs text-[#5A6578] mt-0.5">
+                Esquema <code className="font-mono">urn:OECD:StandardAuditFile-Tax:AO_1.01_01</code>{" "}
+                (Contabilidade — Tipo C) com Plano de Contas PGC, saldos de abertura/fecho e
+                lançamentos publicados.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="number"
+                aria-label="Exercício fiscal"
+                value={saftYear}
+                onChange={(e) => setSaftYear(e.target.value)}
+                className="w-24 rounded-lg border border-[#D8D3C8] px-2.5 py-2 text-xs font-mono"
+              />
+              {saftData?.ok ? (
+                <a
+                  href={`/api/reports/saft?companyId=${companyId}&mode=download&fiscalYear=${saftYear}${
+                    periodId ? `&periodId=${periodId}` : ""
+                  }`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0E8A73] hover:bg-[#0B715E] px-4 py-2 text-xs font-semibold text-white"
+                >
+                  <Download className="h-4 w-4" /> Descarregar SAF-T (.xml)
+                </a>
+              ) : null}
+            </div>
+          </div>
+
+          {loading || !saftData ? (
+            <div className="text-xs text-[#5A6578]">A validar estrutura SAF-T (AO)...</div>
+          ) : (
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">Intervalo</div>
+                  <div className="font-semibold text-[#17243A]">
+                    {saftData.summary.startDate} → {saftData.summary.endDate}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">Contas exportadas</div>
+                  <div className="font-semibold text-[#17243A]">{saftData.summary.accountsCount}</div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">Lançamentos</div>
+                  <div className="font-semibold text-[#17243A]">{saftData.summary.entriesCount}</div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">Total Débito / Crédito</div>
+                  <div className="font-semibold text-[#17243A]">
+                    {formatKz(saftData.summary.totalDebitMinor)}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">N.º Validação AGT</div>
+                  <div className="font-mono font-semibold text-[#17243A]">
+                    {saftData.summary.softwareValidationNumber}
+                  </div>
+                </div>
+              </div>
+
+              {saftData.errors?.length > 0 ? (
+                <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-900 space-y-1">
+                  <div className="font-semibold">Erros estruturais que impedem a exportação:</div>
+                  <ul className="list-disc pl-5">
+                    {saftData.errors.map((e: string, i: number) => (
+                      <li key={i}>{e}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {saftData.warnings?.length > 0 ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950 space-y-1">
+                  <div className="font-semibold">Avisos antes de submeter no Portal do Contribuinte:</div>
+                  <ul className="list-disc pl-5">
+                    {saftData.warnings.map((w: string, i: number) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              <p className="text-[11px] text-[#5A6578]">{saftData.complianceNote}</p>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {/* CONTEÚDO: MÉTRICAS DE PILOTO (FASE 4) */}
+      {tab === "telemetry" ? (
+        <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4">
+          <div className="flex items-center gap-2 text-base font-semibold text-[#17243A]">
+            <Gauge className="h-5 w-5 text-[#16B89A]" />
+            Telemetria de produtividade de piloto (últimos 30 dias — sem dados sensíveis)
+          </div>
+          {loading || !telemetryData ? (
+            <div className="text-xs text-[#5A6578]">A carregar métricas medidas...</div>
+          ) : (
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">Eventos medidos / Empresas</div>
+                  <div className="text-lg font-bold text-[#17243A]">
+                    {telemetryData.sample.totalEvents} / {telemetryData.sample.companiesObserved}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">Docs em lote (média ms)</div>
+                  <div className="text-lg font-bold text-[#17243A]">
+                    {telemetryData.metrics.batchDocumentsProcessed} (
+                    {telemetryData.metrics.batchImportAvgMs ?? "—"} ms)
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">Taxa aceitação sugestões</div>
+                  <div className="text-lg font-bold text-[#17243A]">
+                    {telemetryData.metrics.suggestionAcceptanceRatePct !== null
+                      ? `${telemetryData.metrics.suggestionAcceptanceRatePct}%`
+                      : "Sem amostra"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">Duplicados detectados / SAF-T</div>
+                  <div className="text-lg font-bold text-[#17243A]">
+                    {telemetryData.metrics.duplicatesCaught} /{" "}
+                    {telemetryData.metrics.saftExportsCount}
+                  </div>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#5A6578]">{telemetryData.methodologyNote}</p>
+            </div>
           )}
         </div>
       ) : null}

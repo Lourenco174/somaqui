@@ -5,8 +5,10 @@ import {
   bootstrapInvitations,
   companies,
   companyAccess,
+  licenseEvents,
   sessions,
   users,
+  workspaceLicenses,
   workspaceMembers,
   workspaces,
 } from "@/db/schema";
@@ -238,6 +240,7 @@ export async function bootstrapOwnerAccount(
         name: input.adminName.trim(),
         passwordHash: hashPassword(input.password),
         isActive: true,
+        isPlatformAdmin: true,
         mustChangePassword: false,
         passwordUpdatedAt: now,
       })
@@ -248,6 +251,38 @@ export async function bootstrapOwnerAccount(
       userId: user.id,
       role: "ADMIN",
       allCompanies: true,
+    });
+
+    // Emitir licença anual de proprietário da plataforma automaticamente
+    const ownerLicExpires = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+    const ownerLicKey = `SMQ-OWNER-${now.getFullYear()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+    const [ownerLic] = await tx
+      .insert(workspaceLicenses)
+      .values({
+        workspaceId: ws.id,
+        licenseKey: ownerLicKey,
+        planType: "ANNUAL",
+        status: "ACTIVE",
+        startsAt: now,
+        expiresAt: ownerLicExpires,
+        maxCompanies: 500,
+        maxUsers: 100,
+        priceMinor: 0,
+        currency: "AOA",
+        ownerEmail: emailNormalized,
+        notes: "Licença administrativa do proprietário da plataforma Somaqui.",
+        createdBy: user.id,
+      })
+      .returning();
+
+    await tx.insert(licenseEvents).values({
+      licenseId: ownerLic.id,
+      workspaceId: ws.id,
+      actorUserId: user.id,
+      action: "CREATED",
+      newPlan: "ANNUAL",
+      newExpiresAt: ownerLicExpires,
+      summary: "Licença inicial do proprietário activada via bootstrap único.",
     });
 
     if (matchedDbInviteId) {

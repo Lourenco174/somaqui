@@ -52,6 +52,7 @@ export default async function AuthenticatedLayout({
     <AppShell
       user={ctx.user}
       workspace={ctx.workspace}
+      license={ctx.license}
       role={ctx.role}
       workspaces={ctx.workspaces}
       storage={storage}

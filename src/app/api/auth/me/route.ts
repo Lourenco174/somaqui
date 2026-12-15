@@ -33,6 +33,7 @@ export async function GET(request: Request) {
       storage,
       user: ctx.user,
       workspace: ctx.workspace,
+      license: ctx.license,
       role: ctx.role,
       allCompanies: ctx.allCompanies,
       workspaces: ctx.workspaces,
