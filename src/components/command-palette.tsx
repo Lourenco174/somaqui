@@ -20,11 +20,12 @@ const STATIC_COMMANDS: QuickItem[] = [
   { id: "nav-lanc", group: "Acções rápidas", label: "Lançamentos & Grelha Rápida (Excel / Split IVA)", hint: "/lancamentos", href: "/lancamentos" },
   { id: "nav-docs", group: "Acções rápidas", label: "Documentos & Cofre Digital OCR/QR", hint: "/documentos", href: "/documentos" },
   { id: "nav-recon", group: "Automação", label: "Reconciliação Bancária (Bancos Angolanos)", hint: "/reconciliacao", href: "/reconciliacao" },
-  { id: "nav-mig", group: "Automação", label: "Migração, SAF-T Faturação & Onboarding", hint: "/migracao", href: "/migracao" },
+  { id: "nav-esc", group: "Gestão", label: "Escritório, Calendário Fiscal Vivo & Portal Cliente", hint: "/escritorio", href: "/escritorio" },
+  { id: "nav-mig", group: "Automação", label: "Migração, SAF-T Faturação & Contabilidade", hint: "/migracao", href: "/migracao" },
   { id: "nav-rel", group: "Relatórios", label: "Demonstrações Financeiras (Balanço, DR, DFC, Notas)", hint: "/relatorios?tab=financial-statements", href: "/relatorios?tab=financial-statements" },
   { id: "nav-saft", group: "Relatórios", label: "Exportar & Validar SAF-T (AO) XML", hint: "/relatorios?tab=saft", href: "/relatorios?tab=saft" },
   { id: "nav-emp", group: "Gestão", label: "Empresas-clientes & Cadastro Fiscal", hint: "/empresas", href: "/empresas" },
-  { id: "nav-tar", group: "Gestão", label: "Tarefas & Calendário Fiscal Vivo", hint: "/tarefas", href: "/tarefas" },
+  { id: "nav-tar", group: "Gestão", label: "Tarefas do Escritório", hint: "/tarefas", href: "/tarefas" },
   { id: "nav-eq", group: "Gestão", label: "Equipa, Permissões & Segregação", hint: "/equipa", href: "/equipa" },
 ];
 
@@ -91,12 +92,16 @@ export function CommandPalette() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="Pesquisa rápida (Ctrl+K)"
-        className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-[#E5E1D7] bg-[#FAF8F2] hover:bg-white px-2.5 py-1.5 text-xs text-[#5A6578] cursor-pointer"
+        aria-label="Pesquisar empresas, contas PGCA, documentos ou Ctrl+K"
+        className="w-full max-w-[540px] h-11 flex items-center justify-between gap-3 rounded-full bg-[#E9EEF6] hover:bg-[#DFE6F1] px-4 text-sm text-[#444746] transition-colors cursor-pointer min-w-0"
       >
-        <Search className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>Saltar para...</span>
-        <kbd className="rounded bg-white border border-[#DCD6C8] px-1.5 py-0.5 text-[10px] font-mono">
+        <span className="flex items-center gap-3 min-w-0">
+          <Search className="h-4 w-4 text-[#444746] shrink-0" aria-hidden="true" />
+          <span className="truncate text-[13.5px]">
+            Pesquisar empresas, contas PGCA, documentos...
+          </span>
+        </span>
+        <kbd className="hidden md:inline-flex shrink-0 rounded-full bg-white/85 border border-[#DADCE0] px-2 py-0.5 text-[11px] font-mono text-[#444746]">
           Ctrl+K
         </kbd>
       </button>
@@ -105,18 +110,18 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#17243A]/45 backdrop-blur-xs flex items-start justify-center pt-[12vh] px-4"
+      className="fixed inset-0 z-50 bg-[#1F1F1F]/35 backdrop-blur-xs flex items-start justify-center pt-[10vh] px-4"
       onClick={() => setOpen(false)}
     >
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Paleta de comandos rápidos"
-        className="w-full max-w-xl rounded-2xl border border-[#DCD6C8] bg-white shadow-2xl overflow-hidden"
+        aria-label="Pesquisa global Somaqui"
+        className="w-full max-w-2xl rounded-[28px] border border-[#E0E3EB] bg-white shadow-[0_8px_28px_rgba(60,64,67,0.22)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2.5 border-b border-[#ECE8DF] px-4 py-3 bg-[#FAF8F2]">
-          <Command className="h-4 w-4 text-[#0F967D]" aria-hidden="true" />
+        <div className="flex items-center gap-3 border-b border-[#E0E3EB] px-5 py-3.5 bg-[#F8FAFD]">
+          <Command className="h-4 w-4 text-[#0B57D0] shrink-0" aria-hidden="true" />
           <input
             autoFocus
             value={query}
@@ -138,13 +143,13 @@ export function CommandPalette() {
                 router.push(filtered[highlight].href);
               }
             }}
-            placeholder="Escreva uma empresa, módulo ou acção (ex.: DP IVA, Copilot, Balanço)..."
-            className="w-full bg-transparent text-sm text-[#17243A] focus:outline-none"
+            placeholder="Escreva uma empresa, conta, relatório ou acção (ex.: DP IVA, Copilot, Balanço)..."
+            className="w-full bg-transparent text-sm text-[#1F1F1F] placeholder:text-[#5F6368] focus:outline-none"
           />
         </div>
-        <ul className="max-h-80 overflow-y-auto divide-y divide-[#F3F0E9]">
+        <ul className="max-h-96 overflow-y-auto p-2 space-y-0.5">
           {filtered.length === 0 ? (
-            <li className="px-4 py-6 text-center text-xs text-[#5A6578]">
+            <li className="px-4 py-8 text-center text-sm text-[#5F6368]">
               Sem resultados para &ldquo;{query}&rdquo;.
             </li>
           ) : (
@@ -158,22 +163,26 @@ export function CommandPalette() {
                     setQuery("");
                     router.push(item.href);
                   }}
-                  className={`w-full px-4 py-2.5 text-left flex items-center justify-between gap-3 cursor-pointer ${
-                    idx === highlight ? "bg-[#E9F8F5]" : "hover:bg-[#FAF8F2]"
+                  className={`w-full px-4 py-2.5 rounded-full text-left flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                    idx === highlight ? "bg-[#C2E7FF]/60 text-[#001D35]" : "hover:bg-[#F0F4F9]"
                   }`}
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
                     {item.group === "Empresas" ? (
-                      <Building2 className="h-4 w-4 text-[#0F967D] shrink-0" aria-hidden="true" />
+                      <Building2 className="h-4 w-4 text-[#0B57D0] shrink-0" aria-hidden="true" />
                     ) : (
-                      <Sparkles className="h-4 w-4 text-[#17243A] shrink-0" aria-hidden="true" />
+                      <Sparkles className="h-4 w-4 text-[#0B57D0] shrink-0" aria-hidden="true" />
                     )}
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#17243A] truncate">{item.label}</div>
-                      <div className="text-[11px] text-[#5A6578]">{item.group} · {item.hint}</div>
+                      <div className="text-[13px] font-medium text-[#1F1F1F] truncate">
+                        {item.label}
+                      </div>
+                      <div className="text-[11px] text-[#5F6368]">
+                        {item.group} · {item.hint}
+                      </div>
                     </div>
                   </div>
-                  <ArrowRight className="h-3.5 w-3.5 text-[#5A6578] shrink-0" aria-hidden="true" />
+                  <ArrowRight className="h-3.5 w-3.5 text-[#5F6368] shrink-0" aria-hidden="true" />
                 </button>
               </li>
             ))

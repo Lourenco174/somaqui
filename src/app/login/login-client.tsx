@@ -3,11 +3,8 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
-  ArrowRight,
-  Building2,
   CheckCircle2,
   Database,
-  KeyRound,
   Lock,
   ShieldCheck,
   UserCheck,
@@ -71,10 +68,7 @@ export function LoginClient({
   resetToken = null,
 }: LoginClientProps) {
   const showBootstrapTab =
-    !configError &&
-    !demoMode &&
-    ownerBootstrapRequired &&
-    isPersistent;
+    !configError && !demoMode && ownerBootstrapRequired && isPersistent;
   const showRegisterTab = canPublicRegister;
 
   const initialMode: AuthTab = resetToken
@@ -86,8 +80,12 @@ export function LoginClient({
     : "login";
 
   const [mode, setMode] = useState<AuthTab>(initialMode);
-  const [email, setEmail] = useState(demoMode && initialMode === "login" ? "admin@somaqui.demo" : "");
-  const [password, setPassword] = useState(demoMode && initialMode === "login" ? "Somaqui2026!" : "");
+  const [email, setEmail] = useState(
+    demoMode && initialMode === "login" ? "admin@somaqui.demo" : ""
+  );
+  const [password, setPassword] = useState(
+    demoMode && initialMode === "login" ? "Somaqui2026!" : ""
+  );
   const [workspaceName, setWorkspaceName] = useState("");
   const [adminName, setAdminName] = useState("");
   const [bootstrapToken, setBootstrapToken] = useState("");
@@ -198,131 +196,127 @@ export function LoginClient({
     setError(null);
   }
 
-  const tabs: Array<{ id: AuthTab; label: string }> = [{ id: "login", label: "Iniciar sessão" }];
+  const tabs: Array<{ id: AuthTab; label: string }> = [
+    { id: "login", label: "Iniciar sessão" },
+  ];
   if (showBootstrapTab) tabs.push({ id: "bootstrap", label: "Activar proprietário" });
   if (inviteToken) tabs.push({ id: "invite", label: "Aceitar convite" });
   if (showRegisterTab) tabs.push({ id: "register", label: "Criar escritório" });
 
+  const headingText =
+    mode === "forgot"
+      ? "Recuperar palavra-passe"
+      : mode === "reset"
+      ? "Definir nova palavra-passe"
+      : mode === "bootstrap"
+      ? "Activar proprietário"
+      : mode === "invite"
+      ? "Aceitar convite"
+      : mode === "register"
+      ? "Criar escritório"
+      : "Iniciar sessão";
+
+  const subtitleText =
+    mode === "forgot"
+      ? "Indique o seu e-mail profissional para receber um link único com validade de 1 hora."
+      : mode === "reset"
+      ? "Escolha uma palavra-passe forte com pelo menos 12 caracteres."
+      : "Use a sua conta profissional do escritório no Somaqui.";
+
   return (
-    <main className="min-h-screen bg-[#FAF8F2] text-[#17243A] flex flex-col justify-between px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mx-auto w-full max-w-5xl my-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Lado esquerdo: contexto do produto (sem credenciais demo quando demoMode = false) */}
-        <section className="lg:col-span-6 space-y-6">
-          <div className="space-y-3">
-            <SomaquiWordmark className="h-10 w-auto" />
-            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#17243A]">
-              Contabilidade cloud multiempresa para escritórios em Angola.
-            </h1>
-            <p className="text-sm sm:text-base text-[#4A576B] leading-relaxed">
-              Fecho mensal verificável com PGC Angolano versionado (Decreto n.º 82/01 + IVA),
-              partidas dobradas em AOA/Kz, segregação estrita por escritório/empresa e trilho de
-              auditoria imutável.
-            </p>
-          </div>
-
-          {configError ? (
-            <div
-              role="alert"
-              className="rounded-xl border border-rose-300 bg-rose-50 p-5 space-y-2 text-sm text-rose-950"
-            >
-              <div className="font-semibold flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-rose-700 shrink-0" aria-hidden="true" />
-                Armazenamento persistente não configurado
+    <main className="min-h-screen bg-[#F0F4F9] text-[#1F1F1F] flex flex-col justify-center items-center px-4 py-8 sm:px-6">
+      {/* Cartão clássico estilo Conta Google (Material Design 3 · 28px · 2 colunas) */}
+      <div className="w-full max-w-[920px] rounded-[28px] bg-white px-7 py-9 sm:px-11 sm:py-11 border border-[#E0E3EB]/80 shadow-[0_1px_2px_rgba(60,64,67,0.08)]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+          {/* Coluna Esquerda: Marca Somaqui + Título Google Account + Confiança */}
+          <section className="lg:col-span-5 space-y-5">
+            <div className="space-y-4">
+              <SomaquiWordmark className="h-8 w-auto" />
+              <div className="space-y-2">
+                <h1 className="text-[28px] sm:text-[32px] font-normal tracking-tight text-[#1F1F1F] leading-tight">
+                  {headingText}
+                </h1>
+                <p className="text-[15px] text-[#444746] leading-relaxed">{subtitleText}</p>
               </div>
-              <p className="text-xs leading-relaxed">{configError}</p>
             </div>
-          ) : null}
 
-          {demoMode ? (
-            <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-[#17243A]">
-                  Ambiente de demonstração / staging (dados fictícios)
-                </span>
-                <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-xs font-medium text-amber-900">
-                  Staging / Demo
-                </span>
+            {configError ? (
+              <div
+                role="alert"
+                className="rounded-2xl border border-rose-200 bg-rose-50 p-4 space-y-1.5 text-xs text-rose-900"
+              >
+                <div className="font-semibold flex items-center gap-1.5">
+                  <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" aria-hidden="true" />
+                  Configuração pendente
+                </div>
+                <p className="leading-relaxed">{configError}</p>
               </div>
-              <p className="text-xs text-[#5A6578]">
-                Este ambiente contém apenas dados fictícios de teste e nunca está ligado a clientes
-                reais. Seleccione um perfil abaixo para validar o controlo de permissões no servidor.
-              </p>
-              {!isPersistent && ephemeralLabel ? (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 flex items-start gap-2">
-                  <Database className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>
-                    <strong>Armazenamento temporário:</strong> {ephemeralLabel}
+            ) : null}
+
+            {!demoMode && isPersistent ? (
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F0FE] px-3.5 py-1.5 text-xs font-medium text-[#0B57D0]">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                Nuvem protegida · Backups diários
+              </div>
+            ) : null}
+
+            {demoMode ? (
+              <div className="rounded-2xl border border-[#E0E3EB] bg-[#F8FAFD] p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#444746]">
+                    Perfis de demonstração
+                  </span>
+                  <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                    Demo
                   </span>
                 </div>
-              ) : null}
-              <div className="space-y-2">
-                {DEMO_PROFILES.map((p) => (
-                  <button
-                    key={p.email}
-                    type="button"
-                    onClick={() => fillDemo(p)}
-                    className="w-full text-left rounded-lg border border-[#E5E1D7] bg-[#FAF8F2]/70 hover:bg-[#E9F8F5]/60 hover:border-[#16B89A] px-3.5 py-2.5 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-[#17243A] flex items-center gap-1.5">
-                        <UserCheck className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
-                        {p.role}
-                      </span>
-                      <span className="text-xs font-mono text-[#5A6578]">{p.email}</span>
-                    </div>
-                    <p className="text-xs text-[#5A6578] mt-1">{p.desc}</p>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-[#17243A]">
-                  Acesso seguro do escritório
-                </span>
-                {isPersistent ? (
-                  <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-medium text-emerald-900">
-                    Nuvem protegida · Backups diários
-                  </span>
+                {!isPersistent && ephemeralLabel ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950 flex items-start gap-2">
+                    <Database className="h-3.5 w-3.5 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{ephemeralLabel}</span>
+                  </div>
                 ) : null}
+                <div className="space-y-1.5">
+                  {DEMO_PROFILES.map((p) => (
+                    <button
+                      key={p.email}
+                      type="button"
+                      onClick={() => fillDemo(p)}
+                      className="w-full text-left rounded-xl border border-[#E0E3EB] bg-white hover:bg-[#EDF2FA] hover:border-[#0B57D0]/40 px-3 py-2 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#1F1F1F] flex items-center gap-1.5">
+                          <UserCheck className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
+                          {p.role}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-mono text-[#5F6368] mt-0.5">{p.email}</div>
+                    </button>
+                  ))}
+                </div>
               </div>
-              <p className="text-xs text-[#5A6578] leading-relaxed">
-                {ownerBootstrapRequired
-                  ? "Ambiente pronto para activação inicial do proprietário com token único. Nenhuma empresa fictícia é pré-carregada."
-                  : "Acesso exclusivo para colaboradores autorizados do escritório. Novos utilizadores activam a sua conta por convite seguro enviado pelo administrador."}
-              </p>
-            </div>
-          )}
+            ) : (
+              <ul className="space-y-2.5 pt-2 text-xs text-[#444746]">
+                <li className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-[#0B57D0] shrink-0" aria-hidden="true" />
+                  <span>PGCA oficial (Decreto n.º 82/01 + IVA) e SAF-T (AO)</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <Lock className="h-4 w-4 text-[#0B57D0] shrink-0" aria-hidden="true" />
+                  <span>Isolamento rigoroso por escritório e auditoria imutável</span>
+                </li>
+              </ul>
+            )}
+          </section>
 
-          <div className="flex flex-wrap gap-4 text-xs text-[#5A6578]">
-            <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
-              Isolamento rigoroso por escritório e empresa
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <CheckCircle2 className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
-              Conformidade PGCA (Dec. 82/01 + IVA) e SAF-T (AO)
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Lock className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
-              Histórico imutável de auditoria e controlo por perfil
-            </span>
-          </div>
-        </section>
-
-        {/* Lado direito: formulário de acesso */}
-        <section className="lg:col-span-6">
-          <div className="rounded-2xl border border-[#E5E1D7] bg-white p-6 sm:p-8 shadow-xs">
+          {/* Coluna Direita: Formulário Material Design 3 */}
+          <section className="lg:col-span-7 space-y-5">
             {reason === "expired" ? (
               <div
                 role="status"
-                className="mb-5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 flex items-start gap-2"
+                className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5"
               >
-                <AlertTriangle
-                  className="h-4 w-4 text-amber-700 shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
+                <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
                   <strong>Sessão expirada ou terminada.</strong> Por segurança, inicie sessão
                   novamente para continuar.
@@ -330,25 +324,10 @@ export function LoginClient({
               </div>
             ) : null}
 
-            {mode === "forgot" ? (
-              <div className="mb-5">
-                <h2 className="text-lg font-semibold text-[#17243A]">Recuperar palavra-passe</h2>
-                <p className="text-xs text-[#5A6578] mt-0.5">
-                  Indique o seu e-mail profissional para receber um link único com validade de 1 hora.
-                </p>
-              </div>
-            ) : mode === "reset" ? (
-              <div className="mb-5">
-                <h2 className="text-lg font-semibold text-[#17243A]">Definir nova palavra-passe</h2>
-                <p className="text-xs text-[#5A6578] mt-0.5">
-                  Escolha uma palavra-passe forte com pelo menos 12 caracteres.
-                </p>
-              </div>
-            ) : tabs.length > 1 ? (
+            {tabs.length > 1 && mode !== "forgot" && mode !== "reset" ? (
               <div
-                className="grid gap-1 rounded-lg bg-[#FAF8F2] p-1 border border-[#E5E1D7] mb-6"
-                style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
                 role="tablist"
+                className="flex flex-wrap gap-1.5 rounded-full bg-[#F0F4F9] p-1 border border-[#E0E3EB]"
               >
                 {tabs.map((t) => (
                   <button
@@ -359,41 +338,32 @@ export function LoginClient({
                     onClick={() => {
                       setMode(t.id);
                       setError(null);
-                      if (t.id !== "login") {
-                        setEmail("");
-                        setPassword("");
-                      }
                     }}
-                    className={`rounded-md py-2 px-2 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+                    className={`flex-1 rounded-full py-2 px-3 text-xs font-medium transition-colors cursor-pointer ${
                       mode === t.id
-                        ? "bg-[#17243A] text-white"
-                        : "text-[#4A576B] hover:text-[#17243A]"
+                        ? "bg-[#C2E7FF] text-[#001D35] font-semibold"
+                        : "text-[#444746] hover:bg-white/70"
                     }`}
                   >
                     {t.label}
                   </button>
                 ))}
               </div>
-            ) : (
-              <div className="mb-5">
-                <h2 className="text-lg font-semibold text-[#17243A]">Iniciar sessão</h2>
-                <p className="text-xs text-[#5A6578] mt-0.5">
-                  Acesso reservado a contas autorizadas do escritório.
-                </p>
-              </div>
-            )}
+            ) : null}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               {mode === "bootstrap" ? (
                 <>
-                  <div className="rounded-lg border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs text-teal-950">
-                    Criação única da conta proprietária e do escritório inicial. O token é consumido
-                    automaticamente e nunca pode ser reutilizado.
-                  </div>
+                  {!bootstrapTokenConfigured ? (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+                      Configure <code className="font-mono">OWNER_BOOTSTRAP_TOKEN</code> nas
+                      variáveis de ambiente para activar a primeira conta proprietária.
+                    </div>
+                  ) : null}
                   <div>
                     <label
                       htmlFor="bootstrapToken"
-                      className="block text-sm font-medium text-[#17243A] mb-1"
+                      className="block text-xs font-medium text-[#444746] mb-1.5"
                     >
                       Token único de inicialização
                     </label>
@@ -404,8 +374,8 @@ export function LoginClient({
                       disabled={Boolean(configError)}
                       value={bootstrapToken}
                       onChange={(e) => setBootstrapToken(e.target.value)}
-                      placeholder="Cole o token configurado no servidor"
-                      className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3.5 py-2.5 text-sm font-mono text-[#17243A]"
+                      placeholder="Cole o token único do proprietário"
+                      className="w-full rounded-lg border border-[#747775] bg-white px-3.5 py-2.5 text-sm font-mono text-[#1F1F1F] focus:border-[#0B57D0] focus:ring-2 focus:ring-[#0B57D0]/15 focus:outline-none"
                     />
                   </div>
                 </>
@@ -413,14 +383,10 @@ export function LoginClient({
 
               {mode === "invite" ? (
                 <>
-                  <div className="rounded-lg border border-teal-200 bg-teal-50/70 px-3.5 py-2.5 text-xs text-teal-950">
-                    Defina uma palavra-passe forte para activar o seu convite de acesso ao
-                    escritório.
-                  </div>
                   <div>
                     <label
                       htmlFor="inviteCode"
-                      className="block text-sm font-medium text-[#17243A] mb-1"
+                      className="block text-xs font-medium text-[#444746] mb-1.5"
                     >
                       Código do convite
                     </label>
@@ -430,13 +396,13 @@ export function LoginClient({
                       required
                       value={inviteCode}
                       onChange={(e) => setInviteCode(e.target.value)}
-                      className="w-full rounded-lg border border-[#D8D3C8] bg-[#FAF8F2] px-3.5 py-2 text-xs font-mono text-[#17243A]"
+                      className="w-full rounded-lg border border-[#747775] bg-[#F8FAFD] px-3.5 py-2.5 text-xs font-mono text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="inviteName"
-                      className="block text-sm font-medium text-[#17243A] mb-1"
+                      className="block text-xs font-medium text-[#444746] mb-1.5"
                     >
                       Nome completo (opcional)
                     </label>
@@ -446,18 +412,18 @@ export function LoginClient({
                       value={adminName}
                       onChange={(e) => setAdminName(e.target.value)}
                       placeholder="Confirme o seu nome"
-                      className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3.5 py-2.5 text-sm text-[#17243A]"
+                      className="w-full rounded-lg border border-[#747775] bg-white px-3.5 py-2.5 text-sm text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none"
                     />
                   </div>
                 </>
               ) : null}
 
               {mode === "bootstrap" || mode === "register" ? (
-                <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label
                       htmlFor="workspaceName"
-                      className="block text-sm font-medium text-[#17243A] mb-1"
+                      className="block text-xs font-medium text-[#444746] mb-1.5"
                     >
                       Nome do escritório
                     </label>
@@ -469,15 +435,15 @@ export function LoginClient({
                       value={workspaceName}
                       onChange={(e) => setWorkspaceName(e.target.value)}
                       placeholder="Ex.: Luanda Conta & Consultoria"
-                      className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3.5 py-2.5 text-sm text-[#17243A]"
+                      className="w-full rounded-lg border border-[#747775] bg-white px-3.5 py-2.5 text-sm text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none"
                     />
                   </div>
                   <div>
                     <label
                       htmlFor="adminName"
-                      className="block text-sm font-medium text-[#17243A] mb-1"
+                      className="block text-xs font-medium text-[#444746] mb-1.5"
                     >
-                      Nome completo do administrador
+                      Nome do administrador
                     </label>
                     <input
                       id="adminName"
@@ -487,15 +453,18 @@ export function LoginClient({
                       value={adminName}
                       onChange={(e) => setAdminName(e.target.value)}
                       placeholder="Ex.: João Manuel"
-                      className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3.5 py-2.5 text-sm text-[#17243A]"
+                      className="w-full rounded-lg border border-[#747775] bg-white px-3.5 py-2.5 text-sm text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none"
                     />
                   </div>
-                </>
+                </div>
               ) : null}
 
               {mode === "reset" ? (
                 <div>
-                  <label htmlFor="resetCode" className="block text-sm font-medium text-[#17243A] mb-1">
+                  <label
+                    htmlFor="resetCode"
+                    className="block text-xs font-medium text-[#444746] mb-1.5"
+                  >
                     Token de recuperação
                   </label>
                   <input
@@ -504,14 +473,17 @@ export function LoginClient({
                     required
                     value={resetCode}
                     onChange={(e) => setResetCode(e.target.value)}
-                    className="w-full rounded-lg border border-[#D8D3C8] bg-[#FAF8F2] px-3.5 py-2 text-xs font-mono text-[#17243A]"
+                    className="w-full rounded-lg border border-[#747775] bg-[#F8FAFD] px-3.5 py-2.5 text-xs font-mono text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none"
                   />
                 </div>
               ) : null}
 
               {mode !== "invite" && mode !== "reset" ? (
                 <div>
-                  <label htmlFor="email" className="block text-sm font-medium text-[#17243A] mb-1">
+                  <label
+                    htmlFor="email"
+                    className="block text-xs font-medium text-[#444746] mb-1.5"
+                  >
                     E-mail profissional
                   </label>
                   <input
@@ -523,34 +495,19 @@ export function LoginClient({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="nome@escritorio.ao"
-                    className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3.5 py-2.5 text-sm text-[#17243A]"
+                    className="w-full rounded-lg border border-[#747775] bg-white px-3.5 py-2.5 text-sm text-[#1F1F1F] placeholder:text-[#747775] focus:border-[#0B57D0] focus:ring-2 focus:ring-[#0B57D0]/15 focus:outline-none transition-colors"
                   />
                 </div>
               ) : null}
 
               {mode !== "forgot" ? (
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label
-                      htmlFor="password"
-                      className="block text-sm font-medium text-[#17243A]"
-                    >
-                      {mode === "reset" ? "Nova palavra-passe" : "Palavra-passe"}
-                    </label>
-                    {mode === "login" ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMode("forgot");
-                          setError(null);
-                          setInfoMsg(null);
-                        }}
-                        className="text-xs font-medium text-[#0E8A73] hover:underline cursor-pointer"
-                      >
-                        Esqueci a palavra-passe
-                      </button>
-                    ) : null}
-                  </div>
+                  <label
+                    htmlFor="password"
+                    className="block text-xs font-medium text-[#444746] mb-1.5"
+                  >
+                    {mode === "reset" ? "Nova palavra-passe" : "Palavra-passe"}
+                  </label>
                   <PasswordInput
                     id="password"
                     required
@@ -561,9 +518,8 @@ export function LoginClient({
                     onChange={setPassword}
                     showRequirements={mode !== "login"}
                     placeholder={
-                      mode === "login" ? "••••••••" : "Mínimo 12 caracteres (Aa1!)"
+                      mode === "login" ? "Introduza a sua palavra-passe" : "Mínimo 12 caracteres (Aa1!)"
                     }
-                    className="px-3.5 py-2.5"
                   />
                 </div>
               ) : null}
@@ -571,7 +527,7 @@ export function LoginClient({
               {infoMsg ? (
                 <div
                   role="status"
-                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-950"
+                  className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-950"
                 >
                   {infoMsg}
                 </div>
@@ -580,62 +536,76 @@ export function LoginClient({
               {error ? (
                 <div
                   role="alert"
-                  className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm text-rose-900"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-900"
                 >
                   {error}
                 </div>
               ) : null}
 
-              <button
-                type="submit"
-                disabled={loading || Boolean(configError)}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#17243A] hover:bg-[#233554] disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
-              >
-                {mode === "bootstrap" ? (
-                  <KeyRound className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
-                ) : mode === "register" ? (
-                  <Building2 className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
-                ) : null}
-                <span>
+              {/* Barra inferior estilo Conta Google: link à esquerda + botão pill azul à direita */}
+              <div className="pt-3 flex flex-wrap items-center justify-between gap-3">
+                {mode === "login" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("forgot");
+                      setError(null);
+                      setInfoMsg(null);
+                    }}
+                    className="rounded-full px-3 py-2 -ml-3 text-sm font-medium text-[#0B57D0] hover:bg-[#EDF2FA] transition-colors cursor-pointer"
+                  >
+                    Esqueci a palavra-passe
+                  </button>
+                ) : mode === "forgot" || mode === "reset" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("login");
+                      setError(null);
+                      setInfoMsg(null);
+                    }}
+                    className="rounded-full px-3 py-2 -ml-3 text-sm font-medium text-[#0B57D0] hover:bg-[#EDF2FA] transition-colors cursor-pointer"
+                  >
+                    Voltar ao início de sessão
+                  </button>
+                ) : (
+                  <span />
+                )}
+
+                <button
+                  type="submit"
+                  disabled={loading || Boolean(configError)}
+                  className="inline-flex items-center justify-center rounded-full bg-[#0B57D0] hover:bg-[#0842A0] disabled:opacity-55 px-7 py-2.5 text-sm font-medium text-white shadow-[0_1px_2px_rgba(60,64,67,0.2)] transition-colors cursor-pointer"
+                >
                   {loading
                     ? "A processar..."
                     : mode === "login"
-                    ? "Entrar no escritório"
+                    ? "Entrar"
                     : mode === "forgot"
-                    ? "Enviar instruções de recuperação"
+                    ? "Enviar instruções"
                     : mode === "reset"
-                    ? "Guardar nova palavra-passe"
+                    ? "Guardar palavra-passe"
                     : mode === "bootstrap"
-                    ? "Activar conta proprietária"
+                    ? "Activar conta"
                     : mode === "invite"
-                    ? "Aceitar convite e entrar"
-                    : "Criar escritório e entrar"}
-                </span>
-                <ArrowRight className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
-              </button>
-
-              {mode === "forgot" || mode === "reset" ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("login");
-                    setError(null);
-                    setInfoMsg(null);
-                  }}
-                  className="w-full text-center text-xs font-medium text-[#5A6578] hover:text-[#17243A] cursor-pointer pt-1"
-                >
-                  ← Voltar ao início de sessão
+                    ? "Aceitar convite"
+                    : "Criar escritório"}
                 </button>
-              ) : null}
+              </div>
             </form>
-
-            <p className="mt-5 text-xs text-[#5A6578] leading-relaxed border-t border-[#ECE8DF] pt-4">
-              Somaqui — Contabilidade cloud multiempresa em AOA/Kz com PGC Angolano versionado
-              (Decreto n.º 82/01 + IVA) e exportação SAF-T (AO) v1.01_01.
-            </p>
-          </div>
-        </section>
+          </section>
+        </div>
       </div>
+
+      {/* Rodapé minimalista estilo Google Account */}
+      <footer className="w-full max-w-[920px] mt-4 px-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#444746]">
+        <span>Português (Angola)</span>
+        <div className="flex items-center gap-5">
+          <span>Contabilidade Cloud</span>
+          <span>Privacidade</span>
+          <span>Termos</span>
+        </div>
+      </footer>
     </main>
   );
 }

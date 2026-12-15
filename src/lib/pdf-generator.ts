@@ -1,7 +1,8 @@
 /**
  * Gerador PDF 1.4 determinístico em TypeScript puro (sem dependências nativas).
- * Suporta caracteres portugueses (WinAnsiEncoding / Latin-1), paginação automática,
- * cabeçalhos institucionais, tabelas alinhadas, blocos KPI e secções de assinatura.
+ * Estilo Google Docs Clean Paper: folha branca nítida, cabeçalho minimalista com acento
+ * Google Blue (#0B57D0), tabelas arejadas (#E8F0FE), cartões KPI limpos (#F8FAFD) e
+ * blocos de assinatura dupla prontos para arquivo ou submissão profissional.
  */
 
 export interface PdfTableColumn {
@@ -30,6 +31,19 @@ export interface PdfDocumentInput {
   orientation?: "portrait" | "landscape";
   sections: PdfSection[];
 }
+
+// Paleta Google Docs Clean Paper / Material Design 3
+const GOOGLE_BLUE: [number, number, number] = [0.043, 0.341, 0.816]; // #0B57D0
+const GOOGLE_ON_CONTAINER: [number, number, number] = [0.0, 0.114, 0.208]; // #001D35
+const GOOGLE_INK: [number, number, number] = [0.122, 0.122, 0.122]; // #1F1F1F
+const GOOGLE_MUTED: [number, number, number] = [0.267, 0.278, 0.275]; // #444746
+const GOOGLE_SUBTLE: [number, number, number] = [0.373, 0.388, 0.408]; // #5F6368
+const GOOGLE_SURFACE: [number, number, number] = [0.973, 0.980, 0.992]; // #F8FAFD
+const GOOGLE_TABLE_HDR: [number, number, number] = [0.910, 0.941, 0.996]; // #E8F0FE
+const GOOGLE_TOTAL_ROW: [number, number, number] = [0.941, 0.957, 0.976]; // #F0F4F9
+const GOOGLE_ALT_ROW: [number, number, number] = [0.988, 0.992, 0.998]; // #FCFDFE
+const GOOGLE_OUTLINE: [number, number, number] = [0.855, 0.863, 0.878]; // #DADCE0
+const GOOGLE_DIVIDER: [number, number, number] = [0.910, 0.918, 0.929]; // #E8EAED
 
 function toWinAnsiHexOrEscaped(input: string): string {
   // Normaliza caracteres Unicode fora de WinAnsi para equivalentes seguros PT-AO
@@ -125,8 +139,10 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
   ) => {
     const size = opts.size ?? 9;
     const font = opts.bold ? "/F2" : "/F1";
-    const [r, g, b] = opts.color ?? [0.09, 0.14, 0.23];
-    cmds.push(`BT ${font} ${size} Tf ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg 1 0 0 1 ${x.toFixed(1)} ${yPos.toFixed(1)} Tm (${toWinAnsiHexOrEscaped(text)}) Tj ET`);
+    const [r, g, b] = opts.color ?? GOOGLE_INK;
+    cmds.push(
+      `BT ${font} ${size} Tf ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg 1 0 0 1 ${x.toFixed(1)} ${yPos.toFixed(1)} Tm (${toWinAnsiHexOrEscaped(text)}) Tj ET`
+    );
   };
 
   const drawRect = (
@@ -151,44 +167,64 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
     }
   };
 
-  const drawLine = (x1: number, y1: number, x2: number, y2: number, color: [number, number, number] = [0.85, 0.84, 0.80]) => {
-    cmds.push(`${color[0].toFixed(3)} ${color[1].toFixed(3)} ${color[2].toFixed(3)} RG 0.6 w ${x1.toFixed(1)} ${y1.toFixed(1)} m ${x2.toFixed(1)} ${y2.toFixed(1)} l S`);
+  const drawLine = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    color: [number, number, number] = GOOGLE_OUTLINE,
+    width = 0.6
+  ) => {
+    cmds.push(
+      `${color[0].toFixed(3)} ${color[1].toFixed(3)} ${color[2].toFixed(3)} RG ${width.toFixed(1)} w ${x1.toFixed(1)} ${y1.toFixed(1)} m ${x2.toFixed(1)} ${y2.toFixed(1)} l S`
+    );
   };
 
   const drawHeader = (isFirstPage: boolean) => {
     if (isFirstPage) {
-      drawRect(marginX, y - 54, contentW, 54, [0.09, 0.14, 0.23]);
-      drawText("SOMAQUI", marginX + 14, y - 20, { size: 11, bold: true, color: [0.09, 0.72, 0.6] });
-      drawText(truncateToWidth(doc.title, contentW - 110, 12, true), marginX + 82, y - 20, {
-        size: 12,
+      // Cabeçalho limpo estilo Google Docs Clean Paper (fundo branco + acento #0B57D0)
+      drawText("SOMAQUI", marginX, y - 10, { size: 10, bold: true, color: GOOGLE_BLUE });
+      const tag = "CONTABILIDADE MULTIEMPRESA · ANGOLA";
+      const tagX = marginX + contentW - estimateTextWidth(tag, 7.5);
+      drawText(tag, Math.max(marginX + 80, tagX), y - 10, { size: 7.5, color: GOOGLE_SUBTLE });
+
+      drawText(truncateToWidth(doc.title, contentW, 13.5, true), marginX, y - 28, {
+        size: 13.5,
         bold: true,
-        color: [1, 1, 1],
+        color: GOOGLE_INK,
       });
+
+      let curY = y - 42;
       const subParts = [
         doc.companyName ? `Entidade: ${doc.companyName}` : null,
         doc.companyNif ? `NIF: ${doc.companyNif}` : null,
         doc.periodLabel ? `Período: ${doc.periodLabel}` : null,
       ].filter(Boolean);
       if (subParts.length > 0) {
-        drawText(truncateToWidth(subParts.join("  |  "), contentW - 28, 8.5), marginX + 14, y - 38, {
+        drawText(truncateToWidth(subParts.join("  |  "), contentW, 8.5), marginX, curY, {
           size: 8.5,
-          color: [0.85, 0.9, 0.96],
+          color: GOOGLE_MUTED,
         });
+        curY -= 12;
       }
       if (doc.subtitle) {
-        drawText(truncateToWidth(doc.subtitle, contentW - 28, 8), marginX + 14, y - 49, {
+        drawText(truncateToWidth(doc.subtitle, contentW, 8), marginX, curY, {
           size: 8,
-          color: [0.7, 0.8, 0.88],
+          color: GOOGLE_SUBTLE,
         });
+        curY -= 11;
       }
-      y -= 68;
+
+      // Linha de assinatura visual Google Blue (#0B57D0)
+      drawLine(marginX, curY - 2, marginX + contentW, curY - 2, GOOGLE_BLUE, 1.5);
+      y = curY - 14;
     } else {
       drawText(`${doc.title}${doc.companyName ? ` — ${doc.companyName}` : ""}`, marginX, y - 10, {
         size: 8.5,
         bold: true,
-        color: [0.35, 0.4, 0.48],
+        color: GOOGLE_SUBTLE,
       });
-      drawLine(marginX, y - 16, marginX + contentW, y - 16);
+      drawLine(marginX, y - 16, marginX + contentW, y - 16, GOOGLE_OUTLINE, 0.6);
       y -= 28;
     }
   };
@@ -210,8 +246,8 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
 
     if (section.type === "heading" && section.text) {
       ensureSpace(24);
-      drawText(section.text, marginX, y - 12, { size: 11, bold: true, color: [0.09, 0.14, 0.23] });
-      drawLine(marginX, y - 16, marginX + contentW, y - 16, [0.09, 0.72, 0.6]);
+      drawText(section.text, marginX, y - 12, { size: 10.5, bold: true, color: GOOGLE_BLUE });
+      drawLine(marginX, y - 16, marginX + contentW, y - 16, [0.824, 0.890, 0.988], 1.0);
       y -= 24;
       continue;
     }
@@ -220,7 +256,7 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
       const lines = wrapText(section.text, contentW, 9);
       ensureSpace(lines.length * 12 + 6);
       for (const line of lines) {
-        drawText(line, marginX, y - 9, { size: 9, color: [0.22, 0.27, 0.35] });
+        drawText(line, marginX, y - 9, { size: 9, color: GOOGLE_MUTED });
         y -= 12;
       }
       y -= 4;
@@ -231,10 +267,10 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
       const lines = wrapText(section.text, contentW - 18, 8);
       const boxH = lines.length * 11 + 12;
       ensureSpace(boxH + 6);
-      drawRect(marginX, y - boxH, contentW, boxH, [0.99, 0.96, 0.89], [0.92, 0.8, 0.5]);
+      drawRect(marginX, y - boxH, contentW, boxH, [0.996, 0.969, 0.878], [0.949, 0.788, 0.298]);
       let ly = y - 13;
       for (const line of lines) {
-        drawText(line, marginX + 9, ly, { size: 8, color: [0.48, 0.32, 0.08] });
+        drawText(line, marginX + 9, ly, { size: 8, color: [0.478, 0.310, 0.004] });
         ly -= 11;
       }
       y -= boxH + 8;
@@ -251,20 +287,20 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
         const chunk = section.kpis.slice(i, i + cols);
         chunk.forEach((kpi, idx) => {
           const bx = marginX + idx * (boxW + gap);
-          drawRect(bx, y - boxH, boxW, boxH, [0.98, 0.97, 0.95], [0.89, 0.88, 0.84]);
-          drawText(truncateToWidth(kpi.label, boxW - 12, 7.5), bx + 6, y - 13, {
+          drawRect(bx, y - boxH, boxW, boxH, GOOGLE_SURFACE, GOOGLE_OUTLINE);
+          drawText(truncateToWidth(kpi.label, boxW - 12, 7.5), bx + 7, y - 13, {
             size: 7.5,
-            color: [0.35, 0.4, 0.48],
+            color: GOOGLE_SUBTLE,
           });
-          drawText(truncateToWidth(kpi.value, boxW - 12, 10.5, true), bx + 6, y - 28, {
+          drawText(truncateToWidth(kpi.value, boxW - 12, 10.5, true), bx + 7, y - 28, {
             size: 10.5,
             bold: true,
-            color: [0.09, 0.14, 0.23],
+            color: GOOGLE_INK,
           });
           if (kpi.hint) {
-            drawText(truncateToWidth(kpi.hint, boxW - 12, 7), bx + 6, y - 39, {
+            drawText(truncateToWidth(kpi.hint, boxW - 12, 7), bx + 7, y - 39, {
               size: 7,
-              color: [0.42, 0.47, 0.55],
+              color: GOOGLE_SUBTLE,
             });
           }
         });
@@ -279,8 +315,8 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
       const colWidths = section.columns.map((c) => c.width * scale);
 
       const drawTableHeader = () => {
-        const hdrH = 18;
-        drawRect(marginX, y - hdrH, contentW, hdrH, [0.94, 0.93, 0.9]);
+        const hdrH = 19;
+        drawRect(marginX, y - hdrH, contentW, hdrH, GOOGLE_TABLE_HDR);
         let cx = marginX;
         section.columns!.forEach((col, i) => {
           const w = colWidths[i];
@@ -291,9 +327,14 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
           } else if (col.align === "center") {
             tx = cx + (w - estimateTextWidth(text, 8, true)) / 2;
           }
-          drawText(text, Math.max(cx + 2, tx), y - 12, { size: 8, bold: true });
+          drawText(text, Math.max(cx + 2, tx), y - 13, {
+            size: 8,
+            bold: true,
+            color: GOOGLE_ON_CONTAINER,
+          });
           cx += w;
         });
+        drawLine(marginX, y - hdrH, marginX + contentW, y - hdrH, [0.761, 0.906, 1.0], 0.8);
         y -= hdrH;
       };
 
@@ -310,9 +351,9 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
         }
         const isRowBold = row.some((c) => typeof c !== "string" && c.bold);
         if (isRowBold) {
-          drawRect(marginX, y - rowH, contentW, rowH, [0.93, 0.97, 0.96]);
+          drawRect(marginX, y - rowH, contentW, rowH, GOOGLE_TOTAL_ROW);
         } else if (rIdx % 2 === 1) {
-          drawRect(marginX, y - rowH, contentW, rowH, [0.99, 0.988, 0.98]);
+          drawRect(marginX, y - rowH, contentW, rowH, GOOGLE_ALT_ROW);
         }
         let cx = marginX;
         section.columns.forEach((col, i) => {
@@ -327,10 +368,14 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
           } else if (col.align === "center") {
             tx = cx + (w - estimateTextWidth(fitted, 8, bold)) / 2;
           }
-          drawText(fitted, Math.max(cx + 2, tx), y - 11, { size: 8, bold });
+          drawText(fitted, Math.max(cx + 2, tx), y - 11, {
+            size: 8,
+            bold,
+            color: bold ? GOOGLE_ON_CONTAINER : GOOGLE_INK,
+          });
           cx += w;
         });
-        drawLine(marginX, y - rowH, marginX + contentW, y - rowH, [0.92, 0.91, 0.88]);
+        drawLine(marginX, y - rowH, marginX + contentW, y - rowH, GOOGLE_DIVIDER, 0.5);
         y -= rowH;
       }
       y -= 8;
@@ -345,14 +390,14 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
       const blockW = (contentW - gap * (count - 1)) / count;
       section.signatures.forEach((sig, i) => {
         const bx = marginX + i * (blockW + gap);
-        drawLine(bx, y - 24, bx + blockW, y - 24, [0.35, 0.4, 0.48]);
-        drawText(sig.role, bx, y - 36, { size: 8, bold: true });
+        drawLine(bx, y - 24, bx + blockW, y - 24, GOOGLE_SUBTLE, 0.7);
+        drawText(sig.role, bx, y - 36, { size: 8, bold: true, color: GOOGLE_INK });
         drawText(sig.name || "____________________________", bx, y - 47, {
           size: 8,
-          color: [0.3, 0.35, 0.42],
+          color: GOOGLE_MUTED,
         });
         if (sig.credential) {
-          drawText(sig.credential, bx, y - 57, { size: 7.5, color: [0.45, 0.5, 0.58] });
+          drawText(sig.credential, bx, y - 57, { size: 7.5, color: GOOGLE_SUBTLE });
         }
       });
       y -= 66;
@@ -361,7 +406,7 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
 
   pushPage();
 
-  // Adiciona rodapé com número de página em todas as páginas
+  // Adiciona rodapé limpo com número de página em todas as páginas
   const totalPages = pages.length;
   const generatedAt = new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC";
   const footerBase =
@@ -372,16 +417,16 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
     const pCmds = pages[p];
     const fy = 22;
     pCmds.push(
-      `0.850 0.840 0.800 RG 0.5 w ${marginX.toFixed(1)} ${(fy + 10).toFixed(1)} m ${(marginX + contentW).toFixed(1)} ${(fy + 10).toFixed(1)} l S`
+      `${GOOGLE_OUTLINE[0].toFixed(3)} ${GOOGLE_OUTLINE[1].toFixed(3)} ${GOOGLE_OUTLINE[2].toFixed(3)} RG 0.5 w ${marginX.toFixed(1)} ${(fy + 10).toFixed(1)} m ${(marginX + contentW).toFixed(1)} ${(fy + 10).toFixed(1)} l S`
     );
     const leftText = `${footerBase} (${generatedAt})`;
     pCmds.push(
-      `BT /F1 7 Tf 0.450 0.500 0.580 rg 1 0 0 1 ${marginX.toFixed(1)} ${fy.toFixed(1)} Tm (${toWinAnsiHexOrEscaped(truncateToWidth(leftText, contentW - 80, 7))}) Tj ET`
+      `BT /F1 7 Tf ${GOOGLE_SUBTLE[0].toFixed(3)} ${GOOGLE_SUBTLE[1].toFixed(3)} ${GOOGLE_SUBTLE[2].toFixed(3)} rg 1 0 0 1 ${marginX.toFixed(1)} ${fy.toFixed(1)} Tm (${toWinAnsiHexOrEscaped(truncateToWidth(leftText, contentW - 80, 7))}) Tj ET`
     );
     const pageLabel = `Página ${p + 1} de ${totalPages}`;
     const px = marginX + contentW - estimateTextWidth(pageLabel, 7);
     pCmds.push(
-      `BT /F1 7 Tf 0.450 0.500 0.580 rg 1 0 0 1 ${px.toFixed(1)} ${fy.toFixed(1)} Tm (${toWinAnsiHexOrEscaped(pageLabel)}) Tj ET`
+      `BT /F1 7 Tf ${GOOGLE_SUBTLE[0].toFixed(3)} ${GOOGLE_SUBTLE[1].toFixed(3)} ${GOOGLE_SUBTLE[2].toFixed(3)} rg 1 0 0 1 ${px.toFixed(1)} ${fy.toFixed(1)} Tm (${toWinAnsiHexOrEscaped(pageLabel)}) Tj ET`
     );
   }
 

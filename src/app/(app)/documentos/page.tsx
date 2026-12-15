@@ -1,9 +1,19 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, Check, Download, FileText, Info, Plus, Search, X } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Download,
+  FileText,
+  Info,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import { DocumentVaultPanel } from "@/components/document-vault-panel";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
@@ -55,8 +65,10 @@ function DocumentosInner() {
 
   const [companyFilter, setCompanyFilter] = useState(searchParams.get("companyId") ?? "");
   const [statusFilter, setStatusFilter] = useState(searchParams.get("status") ?? "ALL");
+  const [typeFilter, setTypeFilter] = useState("ALL");
   const [search, setSearch] = useState(searchParams.get("search") ?? "");
   const [onlyDuplicates, setOnlyDuplicates] = useState(false);
+  const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
 
   const [showForm, setShowForm] = useState(false);
   const [fCompanyId, setFCompanyId] = useState("");
@@ -110,6 +122,16 @@ function DocumentosInner() {
   }, [load]);
 
   const companyPeriods = periods.filter((p) => p.companyId === fCompanyId);
+
+  const visibleDocs = useMemo(() => {
+    if (typeFilter === "ALL") return docs;
+    return docs.filter((d) => d.docType === typeFilter);
+  }, [docs, typeFilter]);
+
+  const selectedDoc = useMemo(
+    () => visibleDocs.find((d) => d.id === selectedDocId) ?? null,
+    [visibleDocs, selectedDocId]
+  );
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -188,13 +210,14 @@ function DocumentosInner() {
 
   return (
     <div className="space-y-6">
+      {/* Cabeçalho estilo Google Drive Workspace */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#17243A]">
-            Caixa de entrada de documentos
+          <h1 className="text-2xl font-normal tracking-tight text-[#1F1F1F]">
+            Documentos &amp; Arquivo Digital
           </h1>
-          <p className="text-sm text-[#5A6578] mt-0.5">
-            Registo por empresa e período com detecção prudente de possíveis duplicados para revisão humana.
+          <p className="text-sm text-[#444746] mt-0.5">
+            Gestão de facturas, recibos e extractos por empresa com OCR privado e detecção de duplicados.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
@@ -206,9 +229,9 @@ function DocumentosInner() {
                 "lote;data;conta;descricao;debito;credito\nMOV-001;2026-12-02;75.2.12;Consumo energia ENDE;85000,00;0,00\nMOV-001;2026-12-02;43.1.1;Pagamento via Banco AOA;0,00;85000,00"
               )
             }
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] bg-white hover:bg-[#FAF8F2] px-3 py-2 text-xs font-semibold text-[#17243A] cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#F0F4F9] px-3.5 py-2 text-xs font-medium text-[#1F1F1F] transition-colors cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5 text-[#0E8A73]" /> Template Movimentos
+            <Download className="h-3.5 w-3.5 text-[#0B57D0]" /> Template Movimentos
           </button>
           <button
             type="button"
@@ -218,22 +241,22 @@ function DocumentosInner() {
                 "data;descricao;referencia;valor;saldo\n2026-12-02;Transferência recebida Cliente;TRF-001;450000,00;2950000,00\n2026-12-05;Pagamento energia ENDE;PAG-002;-85000,00;2865000,00"
               )
             }
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] bg-white hover:bg-[#FAF8F2] px-3 py-2 text-xs font-semibold text-[#17243A] cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#F0F4F9] px-3.5 py-2 text-xs font-medium text-[#1F1F1F] transition-colors cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5 text-[#0E8A73]" /> Template Extracto
+            <Download className="h-3.5 w-3.5 text-[#0B57D0]" /> Template Extracto
           </button>
           <Link
             href="/migracao"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] bg-white hover:bg-[#FAF8F2] px-3 py-2 text-xs font-semibold text-[#17243A]"
+            className="inline-flex items-center gap-1 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#F0F4F9] px-3.5 py-2 text-xs font-medium text-[#1F1F1F] transition-colors"
           >
             Importar em lote →
           </Link>
           <button
             type="button"
             onClick={() => setShowForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-medium text-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] px-4 py-2 text-sm font-medium text-white shadow-xs transition-colors cursor-pointer"
           >
-            {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4 text-[#16B89A]" />}
+            {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
             <span>{showForm ? "Fechar" : "Registar documento"}</span>
           </button>
         </div>
@@ -242,13 +265,14 @@ function DocumentosInner() {
       {notice ? (
         <div
           role="alert"
-          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 flex items-start gap-2"
+          className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 flex items-start gap-2"
         >
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
           <span>{notice}</span>
         </div>
       ) : null}
 
+      {/* Painel Documentos A: Google Drive + Inspector OCR */}
       {fCompanyId || companyFilter ? (
         <DocumentVaultPanel companyId={companyFilter || fCompanyId} />
       ) : null}
@@ -256,12 +280,12 @@ function DocumentosInner() {
       {showForm ? (
         <form
           onSubmit={handleCreate}
-          className="rounded-xl border border-[#16B89A]/50 bg-white p-5 space-y-4"
+          className="rounded-3xl border border-[#0B57D0]/30 bg-white p-6 space-y-4 shadow-xs"
         >
-          <h2 className="text-base font-semibold text-[#17243A]">Novo documento contabilístico</h2>
+          <h2 className="text-base font-medium text-[#1F1F1F]">Registar documento contabilístico</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold mb-1">Empresa</label>
+              <label className="block text-xs font-medium text-[#444746] mb-1">Empresa</label>
               <select
                 required
                 value={fCompanyId}
@@ -271,7 +295,7 @@ function DocumentosInner() {
                   const p = pickDefaultPeriod(periods, cid);
                   setFPeriodId(p?.id ?? "");
                 }}
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#C4C7C5] bg-white px-3 py-2.5 text-sm focus:border-[#0B57D0] outline-none"
               >
                 <option value="">Seleccione...</option>
                 {companies.map((c) => (
@@ -282,12 +306,12 @@ function DocumentosInner() {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Período</label>
+              <label className="block text-xs font-medium text-[#444746] mb-1">Período</label>
               <select
                 required
                 value={fPeriodId}
                 onChange={(e) => setFPeriodId(e.target.value)}
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#C4C7C5] bg-white px-3 py-2.5 text-sm focus:border-[#0B57D0] outline-none"
               >
                 <option value="">Seleccione...</option>
                 {companyPeriods.map((p) => (
@@ -298,11 +322,11 @@ function DocumentosInner() {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Tipo de documento</label>
+              <label className="block text-xs font-medium text-[#444746] mb-1">Tipo de documento</label>
               <select
                 value={fType}
                 onChange={(e) => setFType(e.target.value)}
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#C4C7C5] bg-white px-3 py-2.5 text-sm focus:border-[#0B57D0] outline-none"
               >
                 <option value="Fatura">Fatura</option>
                 <option value="Recibo">Recibo</option>
@@ -315,69 +339,68 @@ function DocumentosInner() {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <label className="block text-xs font-semibold mb-1">Número do documento</label>
+              <label className="block text-xs font-medium text-[#444746] mb-1">Número do documento</label>
               <input
                 required
                 value={fNumber}
                 onChange={(e) => setFNumber(e.target.value)}
                 placeholder="Ex.: FT 2026/210"
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono"
+                className="w-full rounded-xl border border-[#C4C7C5] px-3 py-2.5 text-sm font-mono focus:border-[#0B57D0] outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Data do documento</label>
+              <label className="block text-xs font-medium text-[#444746] mb-1">Data do documento</label>
               <input
                 type="date"
                 required
                 value={fDate}
                 onChange={(e) => setFDate(e.target.value)}
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+                className="w-full rounded-xl border border-[#C4C7C5] px-3 py-2.5 text-sm focus:border-[#0B57D0] outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Valor (AOA / Kz)</label>
+              <label className="block text-xs font-medium text-[#444746] mb-1">Valor (AOA / Kz)</label>
               <input
                 required
                 value={fAmount}
                 onChange={(e) => setFAmount(e.target.value)}
                 placeholder="Ex.: 150 000,00"
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm tabular-nums"
+                className="w-full rounded-xl border border-[#C4C7C5] px-3 py-2.5 text-sm tabular-nums focus:border-[#0B57D0] outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-semibold mb-1">Descrição</label>
+            <label className="block text-xs font-medium text-[#444746] mb-1">Descrição</label>
             <input
               required
               value={fDesc}
               onChange={(e) => setFDesc(e.target.value)}
               placeholder="Ex.: Fornecimento de energia eléctrica — sede Luanda"
-              className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              className="w-full rounded-xl border border-[#C4C7C5] px-3 py-2.5 text-sm focus:border-[#0B57D0] outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold mb-1">Notas internas</label>
+            <label className="block text-xs font-medium text-[#444746] mb-1">Notas internas</label>
             <textarea
               rows={2}
               value={fNotes}
               onChange={(e) => setFNotes(e.target.value)}
-              className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              className="w-full rounded-xl border border-[#C4C7C5] px-3 py-2.5 text-sm focus:border-[#0B57D0] outline-none"
             />
           </div>
 
-          <div className="rounded-lg border border-[#E5E1D7] bg-[#FAF8F2] px-3.5 py-2.5 text-xs text-[#4A576B] flex items-start gap-2">
-            <Info className="h-4 w-4 text-[#16B89A] shrink-0 mt-0.5" aria-hidden="true" />
+          <div className="rounded-xl border border-[#D2E3FC] bg-[#F0F4F9] px-3.5 py-2.5 text-xs text-[#444746] flex items-start gap-2">
+            <Info className="h-4 w-4 text-[#0B57D0] shrink-0 mt-0.5" aria-hidden="true" />
             <span>
-              <strong>Anexação de ficheiros desactivada neste MVP:</strong> por segurança, não
-              guardamos documentos contabilísticos sensíveis em armazenamento público. Assim que um
-              armazenamento privado (ex.: Vercel Blob privado) for ligado, os anexos ficarão activos.
+              Para anexar o PDF ou foto original da factura com extracção automática OCR, utilize o{" "}
+              <strong className="text-[#1F1F1F]">Arquivo Digital Privado</strong> acima.
             </span>
           </div>
 
           {error ? (
-            <div role="alert" className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-sm text-rose-900">
+            <div role="alert" className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-sm text-rose-900">
               {error}
             </div>
           ) : null}
@@ -386,14 +409,14 @@ function DocumentosInner() {
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-[#17243A] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
+              className="rounded-full bg-[#0B57D0] hover:bg-[#0842A0] px-5 py-2 text-sm font-medium text-white cursor-pointer"
             >
               {submitting ? "A registar..." : "Guardar documento"}
             </button>
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="rounded-lg border border-[#E5E1D7] px-4 py-2 text-sm text-[#4A576B] cursor-pointer"
+              className="rounded-full border border-[#C4C7C5] px-5 py-2 text-sm text-[#444746] hover:bg-[#F0F4F9] cursor-pointer"
             >
               Cancelar
             </button>
@@ -401,139 +424,265 @@ function DocumentosInner() {
         </form>
       ) : null}
 
-      {/* Filtros */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="h-4 w-4 text-[#6D7A8E] absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Pesquisar número, tipo ou descrição..."
-            className="w-full rounded-lg border border-[#E5E1D7] bg-white pl-9 pr-3 py-2 text-sm"
-          />
+      {/* Filtros estilo Google Drive (barra pill + chips) */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="h-4 w-4 text-[#444746] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Pesquisar número, tipo ou descrição..."
+              className="w-full rounded-full bg-[#E9EEF6] focus:bg-white border border-transparent focus:border-[#0B57D0] pl-10 pr-4 py-2 text-sm text-[#1F1F1F] outline-none transition-colors"
+            />
+          </div>
+          <select
+            aria-label="Filtrar por empresa"
+            value={companyFilter}
+            onChange={(e) => setCompanyFilter(e.target.value)}
+            className="rounded-full border border-[#E0E3EB] bg-white px-4 py-2 text-sm text-[#1F1F1F]"
+          >
+            <option value="">Todas as empresas</option>
+            {companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filtrar por estado"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="rounded-full border border-[#E0E3EB] bg-white px-4 py-2 text-sm text-[#1F1F1F]"
+          >
+            <option value="ALL">Todos os estados</option>
+            <option value="TO_PROCESS">Por tratar</option>
+            <option value="IN_REVIEW">Em análise</option>
+            <option value="PENDING">Pendente</option>
+            <option value="POSTED">Publicado / Lançado</option>
+          </select>
         </div>
-        <select
-          aria-label="Filtrar por empresa"
-          value={companyFilter}
-          onChange={(e) => setCompanyFilter(e.target.value)}
-          className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
-        >
-          <option value="">Todas as empresas</option>
-          {companies.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              ["ALL", "Todos os tipos"],
+              ["Fatura", "Faturas"],
+              ["Recibo", "Recibos"],
+              ["Extrato", "Extractos"],
+              ["Nota de Crédito", "Notas de Crédito"],
+            ] as Array<[string, string]>
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setTypeFilter(val)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                typeFilter === val
+                  ? "bg-[#C2E7FF] text-[#001D35]"
+                  : "border border-[#E0E3EB] bg-white text-[#444746] hover:bg-[#F0F4F9]"
+              }`}
+            >
+              {label}
+            </button>
           ))}
-        </select>
-        <select
-          aria-label="Filtrar por estado"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
-        >
-          <option value="ALL">Todos os estados</option>
-          <option value="TO_PROCESS">Por tratar</option>
-          <option value="IN_REVIEW">Em análise</option>
-          <option value="PENDING">Pendente</option>
-          <option value="POSTED">Publicado / Lançado</option>
-        </select>
-        <label className="inline-flex items-center gap-2 text-xs font-medium text-[#17243A] bg-white border border-[#E5E1D7] rounded-lg px-3 py-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={onlyDuplicates}
-            onChange={(e) => setOnlyDuplicates(e.target.checked)}
-            className="accent-[#16B89A]"
-          />
-          <span>Só possíveis duplicados</span>
-        </label>
+
+          <label
+            className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+              onlyDuplicates
+                ? "bg-amber-100 text-amber-950 border border-amber-300"
+                : "border border-[#E0E3EB] bg-white text-[#444746] hover:bg-[#F0F4F9]"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={onlyDuplicates}
+              onChange={(e) => setOnlyDuplicates(e.target.checked)}
+              className="accent-[#0B57D0]"
+            />
+            <span>Só possíveis duplicados</span>
+          </label>
+        </div>
       </div>
 
-      {/* Lista de documentos */}
+      {/* Lista de documentos + Inspector lateral Google Drive */}
       {loadError ? <LoadErrorBanner message={loadError} onRetry={load} /> : null}
-      <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
-        {loading ? (
-          <div className="p-8 text-sm text-[#5A6578]">A carregar documentos...</div>
-        ) : docs.length === 0 ? (
-          <div className="p-10 text-center space-y-2">
-            <FileText className="h-8 w-8 text-[#94A3B8] mx-auto" />
-            <p className="text-sm font-medium text-[#17243A]">Sem documentos nesta vista.</p>
-            <p className="text-xs text-[#5A6578]">
-              Registe um documento recebido do cliente ou limpe os filtros.
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y divide-[#ECE8DF]">
-            {docs.map((d) => {
-              const hasActiveDup = Boolean(d.duplicateOfDocumentId && !d.duplicateReviewedAt);
-              return (
-                <div key={d.id} className="p-4 sm:px-5 space-y-2.5 hover:bg-[#FAF8F2]/50">
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-sm text-[#17243A]">
-                          {d.docType} <span className="font-mono">{d.docNumber}</span>
-                        </span>
-                        <StatusBadge
-                          status={d.status}
-                          overrideLabel={d.status === "POSTED" ? "Lançado" : undefined}
-                        />
-                        {hasActiveDup ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-xs font-medium text-amber-950">
-                            <AlertTriangle className="h-3 w-3" /> Possível duplicado
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div
+          className={`${
+            selectedDoc ? "lg:col-span-8" : "lg:col-span-12"
+          } rounded-3xl border border-[#E0E3EB] bg-white overflow-hidden`}
+        >
+          {loading ? (
+            <div className="p-8 text-sm text-[#444746]">A carregar documentos...</div>
+          ) : visibleDocs.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <FileText className="h-8 w-8 text-[#9AA0A6] mx-auto" />
+              <p className="text-sm font-medium text-[#1F1F1F]">Sem documentos nesta vista.</p>
+              <p className="text-xs text-[#444746]">
+                Registe um documento recebido do cliente ou limpe os filtros.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-[#EDF0F5]">
+              {visibleDocs.map((d) => {
+                const hasActiveDup = Boolean(d.duplicateOfDocumentId && !d.duplicateReviewedAt);
+                const isSelected = selectedDoc?.id === d.id;
+                return (
+                  <div
+                    key={d.id}
+                    onClick={() => setSelectedDocId(d.id)}
+                    className={`p-4 sm:px-5 space-y-2.5 transition-colors cursor-pointer ${
+                      isSelected ? "bg-[#E8F0FE]/75" : "hover:bg-[#F8FAFD]"
+                    }`}
+                  >
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-sm text-[#1F1F1F]">
+                            {d.docType} <span className="font-mono text-[#0B57D0]">{d.docNumber}</span>
                           </span>
+                          <StatusBadge
+                            status={d.status}
+                            overrideLabel={d.status === "POSTED" ? "Lançado" : undefined}
+                          />
+                          {hasActiveDup ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2.5 py-0.5 text-xs font-medium text-amber-950">
+                              <AlertTriangle className="h-3 w-3" /> Possível duplicado
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="text-sm text-[#444746]">{d.description}</p>
+                        <p className="text-xs text-[#5F6368]">
+                          {d.companyName} · {d.periodName} · Data {formatDateAO(d.docDate)}
+                          {d.assignedToName ? ` · Responsável: ${d.assignedToName}` : ""}
+                        </p>
+                      </div>
+
+                      <div
+                        className="flex flex-wrap items-center gap-2.5 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span className="text-sm font-semibold tabular-nums text-[#1F1F1F]">
+                          {formatKz(d.amountMinor)}
+                        </span>
+                        <select
+                          aria-label={`Estado do documento ${d.docNumber}`}
+                          value={d.status}
+                          onChange={(e) => updateStatus(d.id, e.target.value)}
+                          className="rounded-full border border-[#E0E3EB] bg-[#F8FAFD] px-3 py-1.5 text-xs font-medium text-[#1F1F1F]"
+                        >
+                          <option value="TO_PROCESS">Por tratar</option>
+                          <option value="IN_REVIEW">Em análise</option>
+                          <option value="PENDING">Pendente</option>
+                          <option value="POSTED">Lançado</option>
+                        </select>
+                        {d.status !== "POSTED" ? (
+                          <Link
+                            href={`/lancamentos?companyId=${d.companyId}&periodId=${d.periodId}&fromDoc=${d.id}`}
+                            className="rounded-full bg-[#0B57D0] hover:bg-[#0842A0] px-3.5 py-1.5 text-xs font-medium text-white transition-colors"
+                          >
+                            Preparar lançamento
+                          </Link>
                         ) : null}
                       </div>
-                      <p className="text-sm text-[#4A576B]">{d.description}</p>
-                      <p className="text-xs text-[#5A6578]">
-                        {d.companyName} · {d.periodName} · Data {formatDateAO(d.docDate)}
-                        {d.assignedToName ? ` · Responsável: ${d.assignedToName}` : ""}
-                      </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                      <span className="text-sm font-semibold tabular-nums text-[#17243A]">
-                        {formatKz(d.amountMinor)}
-                      </span>
-                      <select
-                        aria-label={`Estado do documento ${d.docNumber}`}
-                        value={d.status}
-                        onChange={(e) => updateStatus(d.id, e.target.value)}
-                        className="rounded-lg border border-[#E5E1D7] bg-[#FAF8F2] px-2.5 py-1.5 text-xs font-medium"
+                    {hasActiveDup && d.duplicateReason ? (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2"
                       >
-                        <option value="TO_PROCESS">Por tratar</option>
-                        <option value="IN_REVIEW">Em análise</option>
-                        <option value="PENDING">Pendente</option>
-                        <option value="POSTED">Lançado</option>
-                      </select>
-                      {d.status !== "POSTED" ? (
-                        <Link
-                          href={`/lancamentos?companyId=${d.companyId}&periodId=${d.periodId}&fromDoc=${d.id}`}
-                          className="rounded-lg bg-[#17243A] hover:bg-[#233554] px-3 py-1.5 text-xs font-semibold text-white"
+                        <span>{d.duplicateReason}</span>
+                        <button
+                          type="button"
+                          onClick={() => confirmNotDuplicate(d.id)}
+                          className="inline-flex items-center gap-1 rounded-full border border-amber-400 bg-white px-3 py-1 text-xs font-medium text-amber-950 hover:bg-amber-100 cursor-pointer"
                         >
-                          Preparar lançamento
-                        </Link>
-                      ) : null}
-                    </div>
+                          <Check className="h-3.5 w-3.5" /> Confirmar que não é duplicado
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
-                  {hasActiveDup && d.duplicateReason ? (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
-                      <span>{d.duplicateReason}</span>
-                      <button
-                        type="button"
-                        onClick={() => confirmNotDuplicate(d.id)}
-                        className="inline-flex items-center gap-1 rounded-md border border-amber-400 bg-white px-2.5 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-100 cursor-pointer"
-                      >
-                        <Check className="h-3.5 w-3.5" /> Confirmar que não é duplicado
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        )}
+        {/* Inspector lateral de documento registado */}
+        {selectedDoc ? (
+          <aside className="lg:col-span-4 rounded-3xl border border-[#E0E3EB] bg-[#F8FAFD] p-5 space-y-4 text-xs sticky top-20">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wider text-[#0B57D0]">
+                  Inspector de Documento
+                </p>
+                <h3 className="text-base font-medium text-[#1F1F1F] mt-0.5">
+                  {selectedDoc.docType} {selectedDoc.docNumber}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedDocId(null)}
+                aria-label="Fechar inspector"
+                className="rounded-full p-1 text-[#444746] hover:bg-[#E8EAED] cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-white border border-[#E0E3EB] divide-y divide-[#EDF0F5]">
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-[#444746]">Empresa</span>
+                <strong className="text-[#1F1F1F] text-right">{selectedDoc.companyName}</strong>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-[#444746]">Período</span>
+                <strong className="text-[#1F1F1F]">{selectedDoc.periodName}</strong>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-[#444746]">Data</span>
+                <strong className="text-[#1F1F1F]">{formatDateAO(selectedDoc.docDate)}</strong>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-[#444746]">Montante</span>
+                <strong className="text-sm font-semibold tabular-nums text-[#0B57D0]">
+                  {formatKz(selectedDoc.amountMinor)}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between px-3.5 py-2.5">
+                <span className="text-[#444746]">Estado</span>
+                <StatusBadge
+                  status={selectedDoc.status}
+                  overrideLabel={selectedDoc.status === "POSTED" ? "Lançado" : undefined}
+                />
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-white border border-[#E0E3EB] p-3.5 space-y-1">
+              <p className="text-[11px] font-medium text-[#444746]">Descrição</p>
+              <p className="text-xs text-[#1F1F1F]">{selectedDoc.description}</p>
+              {selectedDoc.notes ? (
+                <>
+                  <p className="text-[11px] font-medium text-[#444746] pt-2">Notas internas</p>
+                  <p className="text-xs text-[#444746]">{selectedDoc.notes}</p>
+                </>
+              ) : null}
+            </div>
+
+            {selectedDoc.status !== "POSTED" ? (
+              <Link
+                href={`/lancamentos?companyId=${selectedDoc.companyId}&periodId=${selectedDoc.periodId}&fromDoc=${selectedDoc.id}`}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] px-4 py-2.5 text-xs font-medium text-white transition-colors"
+              >
+                <span>Preparar lançamento contabilístico</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            ) : null}
+          </aside>
+        ) : null}
       </div>
     </div>
   );
@@ -541,7 +690,7 @@ function DocumentosInner() {
 
 export default function DocumentosPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-sm text-[#5A6578]">A carregar documentos...</div>}>
+    <Suspense fallback={<div className="p-6 text-sm text-[#444746]">A carregar documentos...</div>}>
       <DocumentosInner />
     </Suspense>
   );

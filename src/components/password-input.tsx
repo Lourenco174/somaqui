@@ -54,14 +54,14 @@ export function PasswordInput({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className={`w-full rounded-lg border border-[#D8D3C8] px-3 py-2 pr-10 text-sm focus:border-[#16B89A] focus:outline-none disabled:bg-[#FAF8F2] ${className}`}
+          className={`w-full rounded-lg border border-[#747775] bg-white px-3.5 py-2.5 pr-11 text-sm text-[#1F1F1F] placeholder:text-[#747775] focus:border-[#0B57D0] focus:ring-2 focus:ring-[#0B57D0]/15 focus:outline-none disabled:bg-[#F8FAFD] transition-colors ${className}`}
         />
         <button
           type="button"
           tabIndex={-1}
           aria-label={visible ? "Ocultar palavra-passe" : "Mostrar palavra-passe"}
           onClick={() => setVisible((v) => !v)}
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6D7A8E] hover:text-[#17243A] p-1 cursor-pointer"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#444746] hover:text-[#1F1F1F] hover:bg-[#F0F4F9] rounded-full p-1.5 cursor-pointer transition-colors"
         >
           {visible ? (
             <EyeOff className="h-4 w-4" aria-hidden="true" />
@@ -72,7 +72,7 @@ export function PasswordInput({
       </div>
 
       {showRequirements && value.length > 0 ? (
-        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] pt-0.5">
+        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] pt-1">
           {(
             [
               [checks.minLen, "Mínimo 12 caracteres"],
@@ -85,13 +85,13 @@ export function PasswordInput({
             <li
               key={label}
               className={`inline-flex items-center gap-1 ${
-                ok ? "text-emerald-800" : "text-[#6D7A8E]"
+                ok ? "text-emerald-800" : "text-[#5F6368]"
               }`}
             >
               {ok ? (
-                <Check className="h-3 w-3 text-[#0E8A73] shrink-0" aria-hidden="true" />
+                <Check className="h-3 w-3 text-[#137333] shrink-0" aria-hidden="true" />
               ) : (
-                <X className="h-3 w-3 text-[#9AA5B4] shrink-0" aria-hidden="true" />
+                <X className="h-3 w-3 text-[#9AA0A6] shrink-0" aria-hidden="true" />
               )}
               <span>{label}</span>
             </li>

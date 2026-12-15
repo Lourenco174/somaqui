@@ -1,7 +1,17 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Download, FileSpreadsheet, FileText, Lock, RefreshCw, Save } from "lucide-react";
+import {
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Lock,
+  Printer,
+  RefreshCw,
+  Save,
+} from "lucide-react";
+import { SomaquiWordmark } from "@/components/somaqui-logo";
 import { formatKz } from "@/lib/money";
 
 interface Props {
@@ -18,6 +28,16 @@ type StatementKind =
   | "cash_flow_direct"
   | "notes"
   | "comparative_tb";
+
+const STATEMENT_LABELS: Record<StatementKind, string> = {
+  balance_sheet: "Balanço Patrimonial",
+  income_nature: "Demonstração de Resultados por Natureza",
+  income_function: "Demonstração de Resultados por Funções",
+  cash_flow_indirect: "Demonstração de Fluxos de Caixa (Método Indirecto)",
+  cash_flow_direct: "Demonstração de Fluxos de Caixa (Método Directo)",
+  notes: "Notas às Contas — PGCA (Notas 1 a 18)",
+  comparative_tb: "Balancete Comparativo (N vs N-1)",
+};
 
 export function FinancialStatementsPanel({ companyId, periodId, onDrillDownAccount }: Props) {
   const [kind, setKind] = useState<StatementKind>("balance_sheet");
@@ -139,13 +159,19 @@ export function FinancialStatementsPanel({ companyId, periodId, onDrillDownAccou
     return `/api/reports/financial-statements?${qs.toString()}`;
   };
 
-  const canExportStatement =
-    kind !== "notes" && kind !== "comparative_tb";
+  const canExportStatement = kind !== "notes" && kind !== "comparative_tb";
+  const docTitle = data?.title || STATEMENT_LABELS[kind];
+  const companyName = data?.company?.name ?? "";
+  const companyNif = data?.company?.nif ?? "";
+  const periodLabel = data?.periodLabel ?? "";
+  const accountantName = data?.company?.contabilistaNome ?? "";
+  const ocpcaNum = data?.company?.numeroOCPCA ?? "";
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E1D7] bg-white p-4">
-        <div className="flex flex-wrap gap-1.5">
+      {/* Barra de ferramentas estilo Google Docs Material 3 */}
+      <div className="no-print rounded-3xl border border-[#E0E3EB] bg-[#F8FAFD] p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
               ["balance_sheet", "Balanço Patrimonial"],
@@ -161,10 +187,10 @@ export function FinancialStatementsPanel({ companyId, periodId, onDrillDownAccou
               key={id}
               type="button"
               onClick={() => setKind(id)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                 kind === id
-                  ? "bg-[#17243A] text-white"
-                  : "border border-[#E5E1D7] bg-[#FAF8F2] text-[#4A576B] hover:text-[#17243A]"
+                  ? "bg-[#C2E7FF] text-[#001D35]"
+                  : "bg-white border border-[#E0E3EB] text-[#444746] hover:bg-[#EDF2FA]"
               }`}
             >
               {label}
@@ -172,223 +198,314 @@ export function FinancialStatementsPanel({ companyId, periodId, onDrillDownAccou
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <select
-            aria-label="Unidade monetária"
-            value={unit}
-            onChange={(e) => setUnit(e.target.value as "AOA" | "THOUSANDS")}
-            className="rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-1.5"
-          >
-            <option value="AOA">Unidade: Kz (AOA)</option>
-            <option value="THOUSANDS">Unidade: Milhares de Kz</option>
-          </select>
-
-          {kind === "comparative_tb" ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E0E3EB] text-xs">
+          <div className="flex flex-wrap items-center gap-2">
             <select
-              aria-label="Fase do balancete"
-              value={tbStage}
-              onChange={(e) => setTbStage(e.target.value as "BEFORE_CLOSING" | "AFTER_CLOSING")}
-              className="rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-1.5"
+              aria-label="Unidade monetária"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value as "AOA" | "THOUSANDS")}
+              className="rounded-full border border-[#C4C7C5] bg-white px-3.5 py-1.5 text-xs text-[#1F1F1F]"
             >
-              <option value="AFTER_CLOSING">Depois do Apuramento</option>
-              <option value="BEFORE_CLOSING">Antes do Apuramento</option>
+              <option value="AOA">Unidade: Kz (AOA)</option>
+              <option value="THOUSANDS">Unidade: Milhares de Kz</option>
             </select>
-          ) : null}
 
-          {canExportStatement ? (
-            <>
-              <a
-                href={exportUrl("pdf")}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#17243A] text-white px-2.5 py-1.5 font-medium"
+            {kind === "comparative_tb" ? (
+              <select
+                aria-label="Fase do balancete"
+                value={tbStage}
+                onChange={(e) => setTbStage(e.target.value as "BEFORE_CLOSING" | "AFTER_CLOSING")}
+                className="rounded-full border border-[#C4C7C5] bg-white px-3.5 py-1.5 text-xs text-[#1F1F1F]"
               >
-                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                PDF Assinável
-              </a>
-              <a
-                href={exportUrl("xlsx")}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-1.5 hover:bg-[#FAF8F2]"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-                Excel
-              </a>
-              <a
-                href={exportUrl("csv")}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-1.5 hover:bg-[#FAF8F2]"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                CSV
-              </a>
-            </>
-          ) : null}
+                <option value="AFTER_CLOSING">Depois do Apuramento</option>
+                <option value="BEFORE_CLOSING">Antes do Apuramento</option>
+              </select>
+            ) : null}
+          </div>
 
-          <button
-            type="button"
-            disabled={busy || !periodId}
-            onClick={() => handleGenerateResultClosing(false)}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#0F967D] text-white px-2.5 py-1.5 font-medium cursor-pointer disabled:opacity-50"
-          >
-            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            Apurar Resultados (6/7 → 88)
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canExportStatement ? (
+              <>
+                <a
+                  href={exportUrl("pdf")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] text-white px-4 py-1.5 font-medium shadow-xs transition-colors"
+                >
+                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  PDF Assinável
+                </a>
+                <a
+                  href={exportUrl("xlsx")}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-[#0F967D]" aria-hidden="true" />
+                  Excel
+                </a>
+                <a
+                  href={exportUrl("csv")}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
+                  CSV
+                </a>
+              </>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors cursor-pointer"
+            >
+              <Printer className="h-3.5 w-3.5 text-[#444746]" aria-hidden="true" />
+              Imprimir
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || !periodId}
+              onClick={() => handleGenerateResultClosing(false)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F0FE] hover:bg-[#D2E3FC] text-[#001D35] border border-[#C2E7FF] px-3.5 py-1.5 font-medium cursor-pointer disabled:opacity-50 transition-colors"
+            >
+              <Lock className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
+              Apurar Resultados (6/7 → 88)
+            </button>
+          </div>
         </div>
       </div>
 
       {msg ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-950">
+        <div className="no-print rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-950">
           {msg}
         </div>
       ) : null}
       {err ? (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-950">
+        <div role="alert" className="no-print rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-950">
           {err}
         </div>
       ) : null}
 
-      {loading ? (
-        <div className="rounded-xl border border-[#E5E1D7] bg-white p-8 text-center text-sm text-[#5A6578] flex items-center justify-center gap-2">
-          <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
-          A calcular demonstração financeira PGCA...
-        </div>
-      ) : kind === "notes" && data?.notes ? (
-        <div className="space-y-3">
-          {data.notes.map((n: any) => (
-            <div key={n.noteNumber} className="rounded-xl border border-[#E5E1D7] bg-white p-4 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-[#17243A]">
-                  Nota {n.noteNumber} — {n.title}
-                </h3>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-[#5A6578]">v{n.version}</span>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handleSaveNote(n.noteNumber, n.title)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#17243A] px-2.5 py-1 text-xs font-medium hover:bg-[#FAF8F2] cursor-pointer"
-                  >
-                    <Save className="h-3 w-3" aria-hidden="true" />
-                    Guardar
-                  </button>
+      {/* Área de papel estilo Google Docs Clean Paper Canvas */}
+      <div className="rounded-3xl border border-[#E0E3EB] bg-[#F9FBFD] p-3 sm:p-8">
+        {loading ? (
+          <div className="google-docs-sheet max-w-[900px] mx-auto rounded-sm p-12 text-center text-sm text-[#444746] flex items-center justify-center gap-2">
+            <RefreshCw className="h-4 w-4 animate-spin text-[#0B57D0]" aria-hidden="true" />
+            A preparar folha oficial PGCA...
+          </div>
+        ) : (
+          <article className="google-docs-sheet max-w-[900px] mx-auto rounded-sm px-5 sm:px-11 py-7 sm:py-10 space-y-6">
+            {/* Cabeçalho da folha A4 estilo Google Docs */}
+            <header className="space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1.5">
+                  <SomaquiWordmark variant="color" className="h-6 w-auto" />
+                  <h2 className="text-xl sm:text-2xl font-normal tracking-tight text-[#1F1F1F]">
+                    {docTitle}
+                  </h2>
+                  {(companyName || companyNif || periodLabel) ? (
+                    <p className="text-xs text-[#444746]">
+                      {[
+                        companyName ? `Entidade: ${companyName}` : null,
+                        companyNif ? `NIF: ${companyNif}` : null,
+                        periodLabel ? `Período: ${periodLabel}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join("  ·  ")}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="text-left sm:text-right text-[11px] text-[#5F6368] space-y-0.5">
+                  <p className="font-medium text-[#0B57D0]">PGCA · Decreto n.º 82/01</p>
+                  <p>Moeda: {unit === "THOUSANDS" ? "Milhares de Kwanzas (mKz)" : "Kwanza Angolano (AOA)"}</p>
+                  {data?.priorRange ? <p>Comparativo N-1: {data.priorRange}</p> : null}
                 </div>
               </div>
-              <textarea
-                rows={2}
-                value={noteDrafts[n.noteNumber] ?? ""}
-                onChange={(e) => setNoteDrafts((d) => ({ ...d, [n.noteNumber]: e.target.value }))}
-                className="w-full rounded-lg border border-[#DCD6C8] p-2.5 text-xs text-[#17243A]"
-              />
-            </div>
-          ))}
-        </div>
-      ) : kind === "comparative_tb" && data?.rows ? (
-        <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-[#FAF8F2] border-b border-[#E5E1D7] text-[#5A6578]">
-              <tr>
-                <th className="px-3 py-2 text-left">Conta</th>
-                <th className="px-3 py-2 text-right">Saldo Período N</th>
-                <th className="px-3 py-2 text-right">Saldo Período N-1</th>
-                <th className="px-3 py-2 text-right">Variação</th>
-                <th className="px-3 py-2 text-right">Var. %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#ECE8DF]">
-              {data.rows.map((r: any) => (
-                <tr key={r.accountId} className="hover:bg-[#FAF8F2]">
-                  <td className="px-3 py-2">
-                    <button
-                      type="button"
-                      onClick={() => onDrillDownAccount(r.accountId)}
-                      className="text-left text-[#0F967D] hover:underline font-medium cursor-pointer"
-                    >
-                      <span className="font-mono">{r.code}</span> — {r.name}
-                    </button>
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono">{fmtVal(r.closingNetMinor)}</td>
-                  <td className="px-3 py-2 text-right font-mono">{fmtVal(r.priorClosingNetMinor)}</td>
-                  <td className="px-3 py-2 text-right font-mono">{fmtVal(r.variationMinor)}</td>
-                  <td className="px-3 py-2 text-right font-mono">
-                    {r.variationPct !== null ? `${r.variationPct}%` : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : data?.lines ? (
-        <div className="space-y-3">
-          {data.statement === "BALANCE_SHEET" && data.summary ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E1D7] bg-white px-4 py-3 text-xs">
-              <span>
-                <strong>Equação Patrimonial:</strong> Activo ({fmtVal(data.summary.totalActivoMinor)}) = Capital Próprio + Passivo ({fmtVal(data.summary.totalCpPassivoMinor)})
-              </span>
-              <span
-                className={`rounded-full px-2.5 py-0.5 font-semibold ${
-                  data.summary.isBalanced
-                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                    : "bg-rose-50 text-rose-800 border border-rose-200"
-                }`}
-              >
-                {data.summary.isBalanced ? "Balanço Equilibrado" : `Diferença: ${fmtVal(data.summary.differenceMinor)}`}
-              </span>
-            </div>
-          ) : null}
+              <div className="h-[2px] w-full bg-[#0B57D0] rounded-full" />
+            </header>
 
-          <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead className="bg-[#FAF8F2] border-b border-[#E5E1D7] text-[#5A6578]">
-                <tr>
-                  <th className="px-3 py-2 text-left">Rubrica PGCA</th>
-                  <th className="px-3 py-2 text-center">Nota</th>
-                  <th className="px-3 py-2 text-right">Período N</th>
-                  <th className="px-3 py-2 text-right">Período N-1</th>
-                  <th className="px-3 py-2 text-right">Var. %</th>
-                  <th className="px-3 py-2 text-left">Contas (Drill-down)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECE8DF]">
-                {data.lines.map((l: any) => (
-                  <tr
-                    key={l.code}
-                    className={
-                      l.isTotal
-                        ? "bg-[#E9F8F5] font-semibold text-[#17243A]"
-                        : l.isSubtotal
-                        ? "bg-[#FAF8F2] font-semibold"
-                        : l.isSectionHeader
-                        ? "bg-[#17243A]/5 font-semibold uppercase tracking-wide text-[11px]"
-                        : ""
-                    }
-                  >
-                    <td className="px-3 py-2">{l.label}</td>
-                    <td className="px-3 py-2 text-center text-[#5A6578]">{l.noteRef ?? ""}</td>
-                    <td className="px-3 py-2 text-right font-mono">
-                      {l.isSectionHeader ? "" : fmtVal(l.currentMinor)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono">
-                      {l.isSectionHeader ? "" : fmtVal(l.priorMinor)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-mono">
-                      {l.isSectionHeader ? "" : l.variationPct !== null ? `${l.variationPct}%` : "—"}
-                    </td>
-                    <td className="px-3 py-2">
-                      {l.accountIds?.length > 0 ? (
+            {/* Conteúdo 1: Notas PGCA (1–18) */}
+            {kind === "notes" && data?.notes ? (
+              <div className="space-y-5">
+                {data.notes.map((n: any) => (
+                  <div key={n.noteNumber} className="pb-4 border-b border-[#E8EAED] last:border-b-0 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-[#1F1F1F]">
+                        Nota {n.noteNumber} — {n.title}
+                      </h3>
+                      <div className="no-print flex items-center gap-2">
+                        <span className="text-[11px] text-[#5F6368]">v{n.version}</span>
                         <button
                           type="button"
-                          onClick={() => onDrillDownAccount(l.accountIds[0])}
-                          className="text-[#0F967D] hover:underline font-mono text-[11px] cursor-pointer"
+                          disabled={busy}
+                          onClick={() => handleSaveNote(n.noteNumber, n.title)}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#E8F0FE] hover:border-[#0B57D0] px-3 py-1 text-xs font-medium text-[#1F1F1F] cursor-pointer transition-colors"
                         >
-                          Ver razão ({l.accountCodes.slice(0, 3).join(", ")}
-                          {l.accountCodes.length > 3 ? "…" : ""})
+                          <Save className="h-3 w-3 text-[#0B57D0]" aria-hidden="true" />
+                          Guardar
                         </button>
-                      ) : null}
-                    </td>
-                  </tr>
+                      </div>
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={noteDrafts[n.noteNumber] ?? ""}
+                      onChange={(e) => setNoteDrafts((d) => ({ ...d, [n.noteNumber]: e.target.value }))}
+                      className="w-full rounded-xl border border-[#E0E3EB] bg-[#F8FAFD] focus:bg-white focus:border-[#0B57D0] p-3 text-xs text-[#1F1F1F] leading-relaxed outline-none transition-colors"
+                    />
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : null}
+              </div>
+            ) : null}
+
+            {/* Conteúdo 2: Balancete Comparativo */}
+            {kind === "comparative_tb" && data?.rows ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]">
+                      <th className="px-3 py-2.5 text-left font-semibold">Conta PGCA</th>
+                      <th className="px-3 py-2.5 text-right font-semibold">Saldo N</th>
+                      <th className="px-3 py-2.5 text-right font-semibold">Saldo N-1</th>
+                      <th className="px-3 py-2.5 text-right font-semibold">Variação</th>
+                      <th className="px-3 py-2.5 text-right font-semibold">Var. %</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EDF0F5]">
+                    {data.rows.map((r: any) => (
+                      <tr key={r.accountId} className="hover:bg-[#F8FAFD]">
+                        <td className="px-3 py-2">
+                          <button
+                            type="button"
+                            onClick={() => onDrillDownAccount(r.accountId)}
+                            className="text-left text-[#0B57D0] hover:underline font-medium cursor-pointer"
+                          >
+                            <span className="font-mono">{r.code}</span> — {r.name}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums">{fmtVal(r.closingNetMinor)}</td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums">{fmtVal(r.priorClosingNetMinor)}</td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums">{fmtVal(r.variationMinor)}</td>
+                        <td className="px-3 py-2 text-right font-mono tabular-nums">
+                          {r.variationPct !== null ? `${r.variationPct}%` : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+
+            {/* Conteúdo 3: Demonstrações (Balanço, DR, DFC) */}
+            {data?.lines ? (
+              <div className="space-y-4">
+                {data.statement === "BALANCE_SHEET" && data.summary ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E0E3EB] bg-[#F8FAFD] px-4 py-3 text-xs">
+                    <span className="text-[#1F1F1F]">
+                      <strong>Equação Patrimonial:</strong> Activo ({fmtVal(data.summary.totalActivoMinor)}) = Capital Próprio + Passivo ({fmtVal(data.summary.totalCpPassivoMinor)})
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 font-medium ${
+                        data.summary.isBalanced
+                          ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                          : "bg-rose-50 text-rose-800 border border-rose-200"
+                      }`}
+                    >
+                      {data.summary.isBalanced ? (
+                        <>
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Balanço Equilibrado
+                        </>
+                      ) : (
+                        `Diferença: ${fmtVal(data.summary.differenceMinor)}`
+                      )}
+                    </span>
+                  </div>
+                ) : null}
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs sm:text-[13px]">
+                    <thead>
+                      <tr className="bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]">
+                        <th className="px-3 py-2.5 text-left font-semibold">Rubrica PGCA</th>
+                        <th className="px-3 py-2.5 text-center font-semibold">Nota</th>
+                        <th className="px-3 py-2.5 text-right font-semibold">Período N</th>
+                        <th className="px-3 py-2.5 text-right font-semibold">Período N-1</th>
+                        <th className="px-3 py-2.5 text-right font-semibold">Var. %</th>
+                        <th className="no-print px-3 py-2.5 text-left font-semibold">Drill-down</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EDF0F5]">
+                      {data.lines.map((l: any) => (
+                        <tr
+                          key={l.code}
+                          className={
+                            l.isTotal
+                              ? "bg-[#E8F0FE]/70 font-semibold text-[#001D35]"
+                              : l.isSubtotal
+                              ? "bg-[#F8FAFD] font-semibold text-[#1F1F1F]"
+                              : l.isSectionHeader
+                              ? "bg-[#F0F4F9] font-semibold uppercase tracking-wider text-[11px] text-[#0B57D0]"
+                              : "hover:bg-[#F8FAFD]/70"
+                          }
+                        >
+                          <td className="px-3 py-2.5">{l.label}</td>
+                          <td className="px-3 py-2.5 text-center text-[#5F6368]">{l.noteRef ?? ""}</td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                            {l.isSectionHeader ? "" : fmtVal(l.currentMinor)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                            {l.isSectionHeader ? "" : fmtVal(l.priorMinor)}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                            {l.isSectionHeader ? "" : l.variationPct !== null ? `${l.variationPct}%` : "—"}
+                          </td>
+                          <td className="no-print px-3 py-2.5">
+                            {l.accountIds?.length > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => onDrillDownAccount(l.accountIds[0])}
+                                className="text-[#0B57D0] hover:underline font-mono text-[11px] cursor-pointer"
+                              >
+                                Razão ({l.accountCodes.slice(0, 3).join(", ")}
+                                {l.accountCodes.length > 3 ? "…" : ""})
+                              </button>
+                            ) : null}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Bloco de assinaturas oficiais da folha A4 */}
+            <footer className="pt-8 mt-6 border-t border-[#E8EAED] space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-10 pt-4">
+                <div className="text-center space-y-1">
+                  <div className="h-10 border-b border-[#5F6368] mx-4" />
+                  <p className="text-xs font-semibold text-[#1F1F1F]">A Administração / Gerência</p>
+                  <p className="text-[11px] text-[#5F6368]">{companyName || "Entidade"}</p>
+                </div>
+                <div className="text-center space-y-1">
+                  <div className="h-10 border-b border-[#5F6368] mx-4" />
+                  <p className="text-xs font-semibold text-[#1F1F1F]">O Contabilista Certificado</p>
+                  <p className="text-[11px] text-[#5F6368]">
+                    {accountantName
+                      ? `${accountantName}${ocpcaNum ? ` · OCPCA n.º ${ocpcaNum}` : ""}`
+                      : ocpcaNum
+                      ? `OCPCA n.º ${ocpcaNum}`
+                      : "Inscrito na OCPCA"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#5F6368] pt-2 border-t border-[#F0F4F9]">
+                <span>Emitido em Somaqui · Contabilidade Multiempresa Angola</span>
+                <span>Documento estruturado segundo o PGCA (Decreto n.º 82/01)</span>
+              </div>
+            </footer>
+          </article>
+        )}
+      </div>
     </div>
   );
 }

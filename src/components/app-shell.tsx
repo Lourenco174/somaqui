@@ -20,6 +20,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Plus,
   RotateCcw,
   Sparkles,
   Users,
@@ -61,6 +62,13 @@ const ROLE_LABELS: Record<Role, string> = {
   ACCOUNTANT: "Contabilista",
   TECHNICIAN: "Técnico",
 };
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "SQ";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 export function AppShell({
   user,
@@ -125,27 +133,26 @@ export function AppShell({
     }
   }
 
-  const activeNavItem =
-    NAV_ITEMS.find((item) => (item.href === "/" ? pathname === "/" : pathname.startsWith(item.href))) ??
-    (pathname.startsWith("/equipa") ? { label: "Equipa e Permissões" } : null);
+  const initials = getInitials(user.name);
 
   return (
-    <div className="min-h-screen flex bg-[#FAF8F2] text-[#17243A] overflow-x-clip">
-      {/* Sidebar esquerda retráctil (Desktop lg+): elimina qualquer sobreposição horizontal */}
+    <div className="min-h-screen flex bg-[#F8FAFD] text-[#1F1F1F] overflow-x-clip">
+      {/* Sidebar estilo Google Drive / Gmail Material Design 3 (#F8FAFD contínuo + FAB + pill #C2E7FF) */}
       <aside
         aria-label="Menu lateral"
-        className={`hidden lg:flex flex-col shrink-0 border-r border-[#E5E1D7] bg-white sticky top-0 h-screen transition-[width] duration-200 ${
-          sidebarCollapsed ? "w-[72px]" : "w-60"
+        className={`hidden lg:flex flex-col shrink-0 bg-[#F8FAFD] sticky top-0 h-screen transition-[width] duration-200 ${
+          sidebarCollapsed ? "w-[78px]" : "w-[252px]"
         }`}
       >
-        <div className="h-16 px-3.5 border-b border-[#ECE8DF] flex items-center justify-between gap-2">
+        {/* Logo + botão recolher */}
+        <div className="h-16 px-4 flex items-center justify-between gap-2">
           <Link
             href="/"
-            className="flex items-center min-w-0 focus-visible:outline-2 rounded-md"
+            className="flex items-center min-w-0 focus-visible:outline-2 rounded-full"
             aria-label="Somaqui — Ir para Visão geral"
           >
             {sidebarCollapsed ? (
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#17243A] text-sm font-bold text-[#16B89A]">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-2xl bg-[#0B57D0] text-sm font-bold text-white shadow-xs">
                 S
               </span>
             ) : (
@@ -157,7 +164,7 @@ export function AppShell({
             onClick={() => setSidebarCollapsed((v) => !v)}
             aria-label={sidebarCollapsed ? "Expandir barra lateral" : "Recolher barra lateral"}
             title={sidebarCollapsed ? "Expandir barra lateral" : "Recolher barra lateral"}
-            className="inline-flex items-center justify-center rounded-lg border border-[#E5E1D7] p-1.5 text-[#5A6578] hover:bg-[#FAF8F2] hover:text-[#17243A] cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center rounded-full p-2 text-[#444746] hover:bg-[#E8EDF5] hover:text-[#1F1F1F] cursor-pointer shrink-0 transition-colors"
           >
             {sidebarCollapsed ? (
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -167,8 +174,23 @@ export function AppShell({
           </button>
         </div>
 
+        {/* Botão FAB elevado estilo Google Drive (+ Novo lançamento) */}
+        <div className={`px-3 pt-1 pb-3 ${sidebarCollapsed ? "flex justify-center" : ""}`}>
+          <Link
+            href="/lancamentos"
+            title="Novo lançamento"
+            className={`md3-fab inline-flex items-center justify-center gap-2.5 rounded-2xl text-[13.5px] font-medium cursor-pointer ${
+              sidebarCollapsed ? "h-12 w-12 p-0" : "px-4 py-3"
+            }`}
+          >
+            <Plus className="h-5 w-5 text-[#0B57D0] shrink-0" aria-hidden="true" />
+            {!sidebarCollapsed ? <span>Novo lançamento</span> : null}
+          </Link>
+        </div>
+
+        {/* Navegação com pills Material 3 (#C2E7FF activo) */}
         <nav
-          className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1"
+          className="flex-1 overflow-y-auto px-3 py-1 space-y-0.5"
           aria-label="Navegação principal"
         >
           {NAV_ITEMS.map(({ href, label, Icon }) => {
@@ -178,16 +200,18 @@ export function AppShell({
                 key={href}
                 href={href}
                 title={sidebarCollapsed ? label : undefined}
-                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium whitespace-nowrap transition-colors ${
-                  sidebarCollapsed ? "justify-center" : ""
+                className={`flex items-center gap-3 rounded-full px-3.5 py-2 text-[13.5px] whitespace-nowrap transition-colors ${
+                  sidebarCollapsed ? "justify-center px-0 h-10 w-10 mx-auto" : ""
                 } ${
                   isActive
-                    ? "bg-[#17243A] text-white"
-                    : "text-[#4A576B] hover:bg-[#FAF8F2] hover:text-[#17243A]"
+                    ? "bg-[#C2E7FF] text-[#001D35] font-semibold"
+                    : "text-[#444746] font-medium hover:bg-[#E8EDF5] hover:text-[#1F1F1F]"
                 }`}
               >
                 <Icon
-                  className={`h-4 w-4 shrink-0 ${isActive ? "text-[#16B89A]" : "text-[#6D7A8E]"}`}
+                  className={`h-[18px] w-[18px] shrink-0 ${
+                    isActive ? "text-[#001D35]" : "text-[#444746]"
+                  }`}
                   aria-hidden="true"
                 />
                 {!sidebarCollapsed ? <span className="truncate">{label}</span> : null}
@@ -196,21 +220,21 @@ export function AppShell({
           })}
 
           {role === "ADMIN" ? (
-            <div className="pt-2 mt-2 border-t border-[#ECE8DF]">
+            <div className="pt-2.5 mt-2.5 border-t border-[#E0E3EB]">
               <Link
                 href="/equipa"
                 title={sidebarCollapsed ? "Equipa e Definições" : undefined}
-                className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium whitespace-nowrap transition-colors ${
-                  sidebarCollapsed ? "justify-center" : ""
+                className={`flex items-center gap-3 rounded-full px-3.5 py-2 text-[13.5px] whitespace-nowrap transition-colors ${
+                  sidebarCollapsed ? "justify-center px-0 h-10 w-10 mx-auto" : ""
                 } ${
                   pathname.startsWith("/equipa")
-                    ? "bg-[#17243A] text-white"
-                    : "text-[#4A576B] hover:bg-[#FAF8F2] hover:text-[#17243A]"
+                    ? "bg-[#C2E7FF] text-[#001D35] font-semibold"
+                    : "text-[#444746] font-medium hover:bg-[#E8EDF5] hover:text-[#1F1F1F]"
                 }`}
               >
                 <Users
-                  className={`h-4 w-4 shrink-0 ${
-                    pathname.startsWith("/equipa") ? "text-[#16B89A]" : "text-[#6D7A8E]"
+                  className={`h-[18px] w-[18px] shrink-0 ${
+                    pathname.startsWith("/equipa") ? "text-[#001D35]" : "text-[#444746]"
                   }`}
                   aria-hidden="true"
                 />
@@ -220,33 +244,34 @@ export function AppShell({
           ) : null}
         </nav>
 
-        <div className="border-t border-[#ECE8DF] p-2.5 space-y-2">
-          {!sidebarCollapsed ? (
-            <div className="px-2 py-1 rounded-lg bg-[#FAF8F2] border border-[#ECE8DF]">
-              <div className="text-[11px] font-semibold text-[#17243A] truncate">{workspace.name}</div>
-              <div className="text-[10px] text-[#5A6578] truncate">
-                Moeda padrão: {workspace.defaultCurrency}
+        {/* Rodapé discreto da sidebar */}
+        {!sidebarCollapsed ? (
+          <div className="p-3">
+            <div className="px-3.5 py-2.5 rounded-2xl bg-white border border-[#E0E3EB]/80">
+              <div className="text-xs font-semibold text-[#1F1F1F] truncate">{workspace.name}</div>
+              <div className="text-[11px] text-[#5F6368] truncate mt-0.5">
+                Moeda funcional: {workspace.defaultCurrency}
               </div>
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </aside>
 
-      {/* Área principal direita */}
+      {/* Área principal direita (Google Workspace Chrome + Superfície branca arredondada 24px) */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Faixa informativa apenas se ambiente for demonstração ou armazenamento temporário */}
         {workspace.isDemo || !storage.isPersistent ? (
-          <div className="bg-[#17243A] text-[#FAF8F2] text-xs px-4 py-1.5">
+          <div className="bg-[#0B57D0] text-white text-xs px-4 py-1.5">
             <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5">
-                <Info className="h-3.5 w-3.5 text-[#16B89A] shrink-0" aria-hidden="true" />
+                <Info className="h-3.5 w-3.5 text-[#C2E7FF] shrink-0" aria-hidden="true" />
                 {workspace.isDemo
                   ? "Ambiente de demonstração com dados fictícios."
                   : storage.label}
               </span>
               <div className="flex items-center gap-3">
                 {!storage.isPersistent ? (
-                  <span className="text-[#9EEBD9] font-medium">{storage.label}</span>
+                  <span className="text-[#C2E7FF] font-medium">{storage.label}</span>
                 ) : null}
                 {workspace.isDemo &&
                 storage.demoMode &&
@@ -256,7 +281,7 @@ export function AppShell({
                     type="button"
                     disabled={resettingDemo}
                     onClick={handleResetDemo}
-                    className="inline-flex items-center gap-1 rounded border border-[#16B89A]/50 bg-[#16B89A]/15 hover:bg-[#16B89A]/25 px-2 py-0.5 text-[11px] font-medium text-[#9EEBD9] cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1 rounded-full border border-white/30 bg-white/15 hover:bg-white/25 px-2.5 py-0.5 text-[11px] font-medium text-white cursor-pointer disabled:opacity-60"
                   >
                     <RotateCcw className="h-3 w-3" aria-hidden="true" />
                     {resettingDemo ? "A repor..." : "Repor demo"}
@@ -270,10 +295,10 @@ export function AppShell({
         {/* Alerta de licença expirada / suspensa ou teste de 7 dias */}
         {license && (license.isBlocked || license.effectiveStatus === "TRIAL") ? (
           <div
-            className={`text-xs px-4 py-1.5 border-b ${
+            className={`text-xs px-4 py-1.5 ${
               license.isBlocked
-                ? "bg-rose-700 text-white border-rose-800"
-                : "bg-sky-50 text-sky-950 border-sky-200"
+                ? "bg-[#B3261E] text-white"
+                : "bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]"
             }`}
           >
             <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
@@ -288,43 +313,40 @@ export function AppShell({
           </div>
         ) : null}
 
-        {/* Barra superior compacta e sem colisões */}
-        <header className="sticky top-0 z-30 border-b border-[#E5E1D7] bg-white/95 backdrop-blur-xs">
+        {/* Barra superior estilo Google Drive: Pesquisa global pill + Workspace + Avatar */}
+        <header className="sticky top-0 z-30 bg-[#F8FAFD]/95 backdrop-blur-xs">
           <div className="px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-2.5 flex-1 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileOpen((v) => !v)}
                 aria-label="Abrir menu de navegação"
-                className="lg:hidden inline-flex items-center justify-center rounded-lg border border-[#E5E1D7] p-2 text-[#17243A] cursor-pointer shrink-0"
+                className="lg:hidden inline-flex items-center justify-center rounded-full p-2 text-[#444746] hover:bg-[#E8EDF5] cursor-pointer shrink-0"
               >
-                {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </button>
 
               <Link
                 href="/"
-                className="lg:hidden shrink-0 focus-visible:outline-2 rounded-md"
+                className="lg:hidden shrink-0 focus-visible:outline-2 rounded-full"
                 aria-label="Somaqui — Ir para Visão geral"
               >
                 <SomaquiWordmark className="h-6 w-auto" />
               </Link>
 
-              <div className="hidden lg:flex items-center gap-2 min-w-0">
-                <span className="text-sm font-semibold text-[#17243A] truncate">
-                  {activeNavItem?.label ?? "Contabilidade"}
-                </span>
+              <div className="hidden sm:flex flex-1 min-w-0">
+                <CommandPalette />
               </div>
             </div>
 
             <div className="flex items-center gap-2.5 shrink-0">
-              <CommandPalette />
               {workspaces.length > 1 ? (
                 <select
                   aria-label="Escritório activo"
                   value={workspace.id}
                   disabled={switching}
                   onChange={(e) => handleSwitchWorkspace(e.target.value)}
-                  className="hidden sm:block max-w-[190px] truncate rounded-lg border border-[#E5E1D7] bg-[#FAF8F2] px-2.5 py-1.5 text-xs font-medium text-[#17243A]"
+                  className="hidden md:block max-w-[190px] truncate rounded-full border border-[#E0E3EB] bg-white px-3.5 py-1.5 text-xs font-medium text-[#1F1F1F] hover:bg-[#EDF2FA]"
                 >
                   {workspaces.map((w) => (
                     <option key={w.id} value={w.id}>
@@ -333,14 +355,22 @@ export function AppShell({
                   ))}
                 </select>
               ) : (
-                <span className="hidden md:inline-block max-w-[190px] truncate rounded-lg border border-[#E5E1D7] bg-[#FAF8F2] px-2.5 py-1.5 text-xs font-medium text-[#17243A]">
+                <span className="hidden xl:inline-block max-w-[190px] truncate rounded-full border border-[#E0E3EB] bg-white px-3.5 py-1.5 text-xs font-medium text-[#444746]">
                   {workspace.name}
                 </span>
               )}
 
-              <div className="hidden sm:flex flex-col items-end leading-tight whitespace-nowrap">
-                <span className="text-xs font-semibold text-[#17243A]">{user.name}</span>
-                <span className="text-[11px] text-[#5A6578]">{ROLE_LABELS[role]}</span>
+              <div className="hidden sm:flex items-center gap-2.5 pl-1">
+                <div className="flex flex-col items-end leading-tight whitespace-nowrap">
+                  <span className="text-xs font-semibold text-[#1F1F1F]">{user.name}</span>
+                  <span className="text-[11px] text-[#5F6368]">{ROLE_LABELS[role]}</span>
+                </div>
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#0B57D0] text-xs font-semibold text-white shrink-0"
+                >
+                  {initials}
+                </span>
               </div>
 
               <button
@@ -349,19 +379,23 @@ export function AppShell({
                 onClick={handleLogout}
                 title="Terminar sessão"
                 aria-label="Terminar sessão"
-                className="inline-flex items-center justify-center rounded-lg border border-[#E5E1D7] p-2 text-[#4A576B] hover:bg-[#FAF8F2] hover:text-[#17243A] cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center justify-center rounded-full p-2 text-[#444746] hover:bg-[#E8EDF5] hover:text-[#1F1F1F] cursor-pointer disabled:opacity-50 transition-colors"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </div>
 
-          {/* Menu mobile / tablet */}
+          {/* Menu mobile / tablet estilo Material 3 */}
           {mobileOpen ? (
-            <div className="lg:hidden border-t border-[#E5E1D7] bg-white px-4 py-3 space-y-1">
-              <div className="pb-2 mb-2 border-b border-[#ECE8DF] text-xs text-[#5A6578]">
-                <strong className="text-[#17243A]">{workspace.name}</strong> · {user.name} (
-                {ROLE_LABELS[role]})
+            <div className="lg:hidden border-t border-[#E0E3EB] bg-white px-4 py-3 space-y-1 shadow-md">
+              <div className="pb-2.5 mb-2 border-b border-[#E0E3EB] flex items-center justify-between gap-2 text-xs text-[#5F6368]">
+                <span className="truncate">
+                  <strong className="text-[#1F1F1F]">{workspace.name}</strong> · {user.name}
+                </span>
+                <span className="rounded-full bg-[#E8F0FE] px-2 py-0.5 text-[11px] font-medium text-[#0B57D0] shrink-0">
+                  {ROLE_LABELS[role]}
+                </span>
               </div>
               {NAV_ITEMS.map(({ href, label, Icon }) => {
                 const isActive = href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -370,14 +404,14 @@ export function AppShell({
                     key={href}
                     href={href}
                     onClick={() => setMobileOpen(false)}
-                    className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${
+                    className={`flex items-center gap-2.5 rounded-full px-3.5 py-2 text-sm font-medium ${
                       isActive
-                        ? "bg-[#17243A] text-white"
-                        : "text-[#4A576B] hover:bg-[#FAF8F2]"
+                        ? "bg-[#C2E7FF] text-[#001D35] font-semibold"
+                        : "text-[#444746] hover:bg-[#F0F4F9]"
                     }`}
                   >
                     <Icon
-                      className={`h-4 w-4 ${isActive ? "text-[#16B89A]" : "text-[#6D7A8E]"}`}
+                      className={`h-4 w-4 ${isActive ? "text-[#001D35]" : "text-[#444746]"}`}
                     />
                     {label}
                   </Link>
@@ -387,9 +421,9 @@ export function AppShell({
                 <Link
                   href="/equipa"
                   onClick={() => setMobileOpen(false)}
-                  className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-[#4A576B] hover:bg-[#FAF8F2]"
+                  className="flex items-center gap-2.5 rounded-full px-3.5 py-2 text-sm font-medium text-[#444746] hover:bg-[#F0F4F9]"
                 >
-                  <Users className="h-4 w-4 text-[#16B89A]" />
+                  <Users className="h-4 w-4 text-[#0B57D0]" />
                   Equipa e Definições
                 </Link>
               ) : null}
@@ -397,8 +431,11 @@ export function AppShell({
           ) : null}
         </header>
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 min-w-0">
-          {children}
+        {/* Área de trabalho principal: Cartão branco contínuo 24px (estilo Google Drive / Gmail) */}
+        <main className="flex-1 w-full px-3 sm:px-5 pb-5 min-w-0">
+          <div className="google-workspace-canvas max-w-[1440px] mx-auto bg-white rounded-[24px] border border-[#E0E3EB]/80 shadow-[0_1px_2px_rgba(60,64,67,0.05)] p-4 sm:p-6 lg:p-7 min-h-[calc(100vh-5.5rem)]">
+            {children}
+          </div>
         </main>
       </div>
     </div>

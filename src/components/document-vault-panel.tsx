@@ -1,11 +1,55 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { AlertTriangle, ExternalLink, FileUp, Lock, Mail, Sparkles } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Copy,
+  ExternalLink,
+  FileCode2,
+  FileImage,
+  FileText,
+  FileUp,
+  Lock,
+  Mail,
+  Search,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { formatKz } from "@/lib/money";
 
 interface Props {
   companyId: string;
+}
+
+type VaultFilter = "ALL" | "HIGH_OCR" | "NEEDS_REVIEW" | "DUPLICATES";
+
+function getFileVisual(filename: string) {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".pdf")) {
+    return {
+      icon: FileText,
+      bg: "bg-rose-50",
+      text: "text-rose-600",
+      badge: "PDF",
+    };
+  }
+  if (lower.endsWith(".xml") || lower.endsWith(".csv") || lower.endsWith(".txt")) {
+    return {
+      icon: FileCode2,
+      bg: "bg-emerald-50",
+      text: "text-emerald-700",
+      badge: lower.split(".").pop()?.toUpperCase() ?? "DOC",
+    };
+  }
+  return {
+    icon: FileImage,
+    bg: "bg-[#E8F0FE]",
+    text: "text-[#0B57D0]",
+    badge: "IMG",
+  };
 }
 
 export function DocumentVaultPanel({ companyId }: Props) {
@@ -13,6 +57,10 @@ export function DocumentVaultPanel({ companyId }: Props) {
   const [inboxEmail, setInboxEmail] = useState("");
   const [selectedFile, setSelectedFile] = useState<any>(null);
   const [uploading, setUploading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filter, setFilter] = useState<VaultFilter>("ALL");
+  const [copiedEmail, setCopiedEmail] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -21,9 +69,10 @@ export function DocumentVaultPanel({ companyId }: Props) {
     const res = await fetch(`/api/documents/files?companyId=${companyId}`, { cache: "no-store" });
     if (res.ok) {
       const d = await res.json();
-      setFiles(d.files ?? []);
+      const loaded = d.files ?? [];
+      setFiles(loaded);
       setInboxEmail(d.inboxEmail ?? "");
-      if (!selectedFile && d.files?.length > 0) setSelectedFile(d.files[0]);
+      if (!selectedFile && loaded.length > 0) setSelectedFile(loaded[0]);
     }
   }
 
@@ -57,38 +106,129 @@ export function DocumentVaultPanel({ companyId }: Props) {
     }
   }
 
+  function handleCopyInbox() {
+    if (!inboxEmail || typeof navigator === "undefined") return;
+    navigator.clipboard?.writeText(inboxEmail);
+    setCopiedEmail(true);
+    setTimeout(() => setCopiedEmail(false), 1800);
+  }
+
+  const filteredFiles = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return files.filter((f) => {
+      if (filter === "HIGH_OCR" && (f.ocrConfidence ?? 0) < 80) return false;
+      if (filter === "NEEDS_REVIEW" && (f.ocrConfidence ?? 0) >= 80 && !f.ocrExtractedJson?.arithmeticMismatch)
+        return false;
+      if (filter === "DUPLICATES" && !f.semanticDuplicateReason) return false;
+
+      if (!q) return true;
+      const hay = [
+        f.filename,
+        f.ocrExtractedJson?.supplierNif?.value,
+        f.ocrExtractedJson?.invoiceNumber?.value,
+        f.ocrExtractedJson?.issueDate?.value,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [files, filter, searchQuery]);
+
+  const counts = useMemo(
+    () => ({
+      all: files.length,
+      highOcr: files.filter((f) => (f.ocrConfidence ?? 0) >= 80).length,
+      review: files.filter((f) => (f.ocrConfidence ?? 0) < 80 || f.ocrExtractedJson?.arithmeticMismatch).length,
+      duplicates: files.filter((f) => Boolean(f.semanticDuplicateReason)).length,
+    }),
+    [files]
+  );
+
   return (
-    <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <section className="rounded-3xl border border-[#E0E3EB] bg-white p-5 sm:p-6 space-y-4">
+      {/* Cabeçalho estilo Google Drive */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-[#17243A] flex items-center gap-1.5">
-            <Lock className="h-4 w-4 text-[#0F967D]" aria-hidden="true" />
-            Arquivo Digital Privado + Extracção OCR / QR Code (Split-Screen)
-          </h2>
-          <p className="text-xs text-[#5A6578] mt-0.5">
-            Ficheiros encriptados (AES-256-GCM) com links assinados temporários (15 min) e detecção semântica de duplicados.
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-medium text-[#1F1F1F] flex items-center gap-2">
+              <span className="h-8 w-8 rounded-full bg-[#E8F0FE] text-[#0B57D0] inline-flex items-center justify-center">
+                <Lock className="h-4 w-4" aria-hidden="true" />
+              </span>
+              Arquivo Digital Privado · OCR &amp; QR Code
+            </h2>
+            <span className="rounded-full bg-[#F0F4F9] px-2.5 py-0.5 text-[11px] font-medium text-[#444746]">
+              AES-256-GCM · Links 15 min
+            </span>
+          </div>
+          <p className="text-xs text-[#444746] mt-1">
+            Carregue facturas em PDF ou imagem para extracção automática de NIF, valores, IVA e detecção de duplicados.
           </p>
         </div>
 
-        {inboxEmail ? (
-          <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#FAF8F2] border border-[#E5E1D7] px-3 py-1.5 text-xs text-[#17243A]">
-            <Mail className="h-3.5 w-3.5 text-[#0F967D]" aria-hidden="true" />
-            <span>E-mail de entrada:</span>
-            <code className="font-mono font-semibold">{inboxEmail}</code>
-          </div>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {inboxEmail ? (
+            <button
+              type="button"
+              onClick={handleCopyInbox}
+              title="Copiar endereço de entrada por e-mail"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#F0F4F9] hover:bg-[#E1E9F5] border border-[#E0E3EB] px-3.5 py-1.5 text-xs text-[#1F1F1F] transition-colors cursor-pointer"
+            >
+              <Mail className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
+              <code className="font-mono font-medium">{inboxEmail}</code>
+              {copiedEmail ? (
+                <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3 w-3 text-[#444746]" aria-hidden="true" />
+              )}
+            </button>
+          ) : null}
+
+          <label className="inline-flex items-center gap-2 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] px-4 py-2 text-xs font-medium text-white shadow-xs transition-colors cursor-pointer">
+            <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{uploading ? "A processar OCR..." : "Carregar ficheiros"}</span>
+            <input
+              type="file"
+              multiple
+              accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,.xml,.csv"
+              onChange={(e) => handleFilesUpload(e.target.files)}
+              className="sr-only"
+            />
+          </label>
+        </div>
       </div>
 
-      <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#DCD6C8] bg-[#FAF8F2]/70 hover:border-[#16B89A] p-5 text-center cursor-pointer transition-colors">
-        <FileUp className="h-6 w-6 text-[#0F967D] mb-1.5" aria-hidden="true" />
-        <span className="text-xs font-semibold text-[#17243A]">
-          {uploading
-            ? "A encriptar e extrair dados OCR/QR..."
-            : "Arraste ou seleccione múltiplos PDFs / fotografias de facturas"}
-        </span>
-        <span className="text-[11px] text-[#5A6578] mt-0.5">
-          PDF, JPG, PNG, WEBP, XML ou TXT (até 10 MB por ficheiro)
-        </span>
+      {/* Zona Drag & Drop compacta estilo Google Drive */}
+      <label
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragActive(true);
+        }}
+        onDragLeave={() => setDragActive(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragActive(false);
+          handleFilesUpload(e.dataTransfer.files);
+        }}
+        className={`flex flex-col sm:flex-row items-center justify-center gap-3 rounded-2xl border border-dashed px-5 py-4 text-center sm:text-left cursor-pointer transition-colors ${
+          dragActive
+            ? "border-[#0B57D0] bg-[#E8F0FE]/70"
+            : "border-[#C4C7C5] bg-[#F8FAFD] hover:border-[#0B57D0] hover:bg-[#F0F4F9]"
+        }`}
+      >
+        <div className="h-10 w-10 rounded-full bg-white border border-[#E0E3EB] flex items-center justify-center shrink-0">
+          <FileUp className="h-5 w-5 text-[#0B57D0]" aria-hidden="true" />
+        </div>
+        <div className="min-w-0">
+          <p className="text-xs font-medium text-[#1F1F1F]">
+            {uploading
+              ? "A encriptar e extrair campos OCR / QR Code..."
+              : "Arraste e largue múltiplos PDFs ou fotografias de facturas aqui"}
+          </p>
+          <p className="text-[11px] text-[#444746] mt-0.5">
+            Suporta PDF, JPG, PNG, WEBP, XML e CSV até 10 MB por ficheiro · Armazenamento privado isolado por empresa.
+          </p>
+        </div>
         <input
           type="file"
           multiple
@@ -98,101 +238,238 @@ export function DocumentVaultPanel({ companyId }: Props) {
         />
       </label>
 
-      {msg ? <p className="text-xs text-emerald-800">{msg}</p> : null}
-      {err ? <p className="text-xs text-rose-700">{err}</p> : null}
-
-      {files.length > 0 ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-5 space-y-2 max-h-96 overflow-y-auto pr-1">
-            {files.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setSelectedFile(f)}
-                className={`w-full text-left rounded-lg border p-3 text-xs cursor-pointer ${
-                  selectedFile?.id === f.id
-                    ? "border-[#16B89A] bg-[#E9F8F5]/60"
-                    : "border-[#ECE8DF] hover:bg-[#FAF8F2]"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 font-semibold text-[#17243A]">
-                  <span className="truncate">{f.filename}</span>
-                  <span className="rounded bg-white border border-[#DCD6C8] px-1.5 py-0.5 text-[10px]">
-                    OCR {f.ocrConfidence}%
-                  </span>
-                </div>
-                {f.semanticDuplicateReason ? (
-                  <div className="text-[11px] text-amber-800 mt-1 flex items-center gap-1">
-                    <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    Possível duplicado semântico
-                  </div>
-                ) : null}
-              </button>
-            ))}
-          </div>
-
-          {selectedFile ? (
-            <div className="lg:col-span-7 rounded-xl border border-[#ECE8DF] bg-[#FAF8F2] p-4 space-y-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[#17243A] flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-[#0F967D]" aria-hidden="true" />
-                  Campos extraídos ({selectedFile.ocrExtractedJson?.extractionMethod ?? "OCR"})
-                </span>
-                <a
-                  href={selectedFile.signedUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-[#0F967D] hover:underline font-medium"
-                >
-                  Abrir documento privado
-                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                </a>
-              </div>
-
-              {selectedFile.semanticDuplicateReason ? (
-                <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950">
-                  {selectedFile.semanticDuplicateReason}
-                </div>
-              ) : null}
-
-              {selectedFile.ocrExtractedJson?.arithmeticMismatch ? (
-                <div className="rounded-lg border border-rose-300 bg-rose-50 p-2.5 text-rose-950">
-                  {selectedFile.ocrExtractedJson.arithmeticNote}
-                </div>
-              ) : null}
-
-              <div className="grid grid-cols-2 gap-2 bg-white rounded-lg border border-[#ECE8DF] p-3">
-                <div>
-                  <span className="text-[#5A6578]">NIF Fornecedor:</span>{" "}
-                  <strong>{selectedFile.ocrExtractedJson?.supplierNif?.value ?? "Por rever"}</strong>
-                </div>
-                <div>
-                  <span className="text-[#5A6578]">N.º Factura:</span>{" "}
-                  <strong>{selectedFile.ocrExtractedJson?.invoiceNumber?.value ?? "Por rever"}</strong>
-                </div>
-                <div>
-                  <span className="text-[#5A6578]">Data:</span>{" "}
-                  <strong>{selectedFile.ocrExtractedJson?.issueDate?.value ?? "Por rever"}</strong>
-                </div>
-                <div>
-                  <span className="text-[#5A6578]">Total:</span>{" "}
-                  <strong>
-                    {selectedFile.ocrExtractedJson?.totalMinor?.value != null
-                      ? formatKz(selectedFile.ocrExtractedJson.totalMinor.value)
-                      : "Por rever"}
-                  </strong>
-                </div>
-              </div>
-
-              {selectedFile.ocrExtractedJson?.suggestedWithholding ? (
-                <div className="text-[11px] text-[#0F967D] font-medium">
-                  {selectedFile.ocrExtractedJson.suggestedWithholding}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+      {msg ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-900">
+          {msg}
         </div>
       ) : null}
-    </div>
+      {err ? (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-900">
+          {err}
+        </div>
+      ) : null}
+
+      {/* Barra de pesquisa e chips Material 3 + Split Drive / Inspector */}
+      {files.length > 0 ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="h-4 w-4 text-[#444746] absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Pesquisar no arquivo por ficheiro, NIF ou factura..."
+                className="w-full rounded-full bg-[#E9EEF6] focus:bg-white border border-transparent focus:border-[#0B57D0] pl-10 pr-4 py-2 text-xs text-[#1F1F1F] placeholder:text-[#444746] transition-colors outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ["ALL", `Todos (${counts.all})`],
+                  ["HIGH_OCR", `OCR ≥ 80% (${counts.highOcr})`],
+                  ["NEEDS_REVIEW", `Por rever (${counts.review})`],
+                  ["DUPLICATES", `Duplicados (${counts.duplicates})`],
+                ] as Array<[VaultFilter, string]>
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setFilter(id)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    filter === id
+                      ? "bg-[#C2E7FF] text-[#001D35]"
+                      : "border border-[#E0E3EB] bg-white text-[#444746] hover:bg-[#F0F4F9]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Lista de ficheiros estilo Google Drive */}
+            <div
+              className={`${
+                selectedFile ? "lg:col-span-7" : "lg:col-span-12"
+              } rounded-2xl border border-[#E0E3EB] overflow-hidden`}
+            >
+              <div className="grid grid-cols-12 gap-2 px-4 py-2.5 bg-[#F8FAFD] border-b border-[#E0E3EB] text-[11px] font-medium text-[#444746]">
+                <span className="col-span-6">Ficheiro</span>
+                <span className="col-span-3">NIF / Factura</span>
+                <span className="col-span-3 text-right">Confiança OCR</span>
+              </div>
+              <div className="divide-y divide-[#EDF0F5] max-h-[380px] overflow-y-auto">
+                {filteredFiles.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[#444746]">
+                    Nenhum ficheiro corresponde aos filtros seleccionados.
+                  </div>
+                ) : (
+                  filteredFiles.map((f) => {
+                    const vis = getFileVisual(f.filename || "");
+                    const Icon = vis.icon;
+                    const isSelected = selectedFile?.id === f.id;
+                    const conf = Number(f.ocrConfidence ?? 0);
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setSelectedFile(f)}
+                        className={`w-full text-left grid grid-cols-12 gap-2 items-center px-4 py-3 text-xs transition-colors cursor-pointer ${
+                          isSelected ? "bg-[#E8F0FE]" : "hover:bg-[#F8FAFD]"
+                        }`}
+                      >
+                        <div className="col-span-6 flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`h-8 w-8 rounded-lg ${vis.bg} ${vis.text} inline-flex items-center justify-center shrink-0`}
+                          >
+                            <Icon className="h-4 w-4" aria-hidden="true" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-medium text-[#1F1F1F] truncate">{f.filename}</p>
+                            {f.semanticDuplicateReason ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-800">
+                                <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                Possível duplicado
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-[#444746]">
+                                {f.ocrExtractedJson?.totalMinor?.value != null
+                                  ? formatKz(f.ocrExtractedJson.totalMinor.value)
+                                  : "Valor por rever"}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="col-span-3 min-w-0 text-[11px] text-[#444746]">
+                          <p className="font-mono truncate">
+                            {f.ocrExtractedJson?.invoiceNumber?.value ?? "—"}
+                          </p>
+                          <p className="text-[10px] text-[#5F6368] truncate">
+                            {f.ocrExtractedJson?.supplierNif?.value ?? "Sem NIF"}
+                          </p>
+                        </div>
+
+                        <div className="col-span-3 flex justify-end">
+                          <span
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                              conf >= 80
+                                ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                : "bg-amber-50 text-amber-800 border border-amber-200"
+                            }`}
+                          >
+                            {conf}%
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* Inspector lateral direito estilo Google Drive */}
+            {selectedFile ? (
+              <aside className="lg:col-span-5 rounded-2xl border border-[#E0E3EB] bg-[#F8FAFD] p-4 sm:p-5 space-y-4 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="h-9 w-9 rounded-xl bg-white border border-[#E0E3EB] text-[#0B57D0] inline-flex items-center justify-center shrink-0">
+                      <Sparkles className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="font-medium text-sm text-[#1F1F1F] truncate">{selectedFile.filename}</h3>
+                      <p className="text-[11px] text-[#444746]">
+                        Inspector OCR ({selectedFile.ocrExtractedJson?.extractionMethod ?? "OCR"}) ·{" "}
+                        {selectedFile.ocrConfidence ?? 0}% confiança
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFile(null)}
+                    aria-label="Fechar inspector de ficheiro"
+                    className="rounded-full p-1 text-[#444746] hover:bg-[#E8EAED] cursor-pointer"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {selectedFile.semanticDuplicateReason ? (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950 flex items-start gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+                    <span>{selectedFile.semanticDuplicateReason}</span>
+                  </div>
+                ) : null}
+
+                {selectedFile.ocrExtractedJson?.arithmeticMismatch ? (
+                  <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-rose-950">
+                    {selectedFile.ocrExtractedJson.arithmeticNote}
+                  </div>
+                ) : null}
+
+                <div className="rounded-2xl bg-white border border-[#E0E3EB] divide-y divide-[#EDF0F5]">
+                  <div className="flex items-center justify-between px-3.5 py-2.5">
+                    <span className="text-[#444746]">NIF Fornecedor</span>
+                    <strong className="font-mono text-[#1F1F1F]">
+                      {selectedFile.ocrExtractedJson?.supplierNif?.value ?? "Por rever"}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between px-3.5 py-2.5">
+                    <span className="text-[#444746]">N.º Factura</span>
+                    <strong className="font-mono text-[#1F1F1F]">
+                      {selectedFile.ocrExtractedJson?.invoiceNumber?.value ?? "Por rever"}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between px-3.5 py-2.5">
+                    <span className="text-[#444746]">Data de Emissão</span>
+                    <strong className="text-[#1F1F1F]">
+                      {selectedFile.ocrExtractedJson?.issueDate?.value ?? "Por rever"}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between px-3.5 py-2.5">
+                    <span className="text-[#444746]">Total Extraído</span>
+                    <strong className="text-sm font-semibold tabular-nums text-[#0B57D0]">
+                      {selectedFile.ocrExtractedJson?.totalMinor?.value != null
+                        ? formatKz(selectedFile.ocrExtractedJson.totalMinor.value)
+                        : "Por rever"}
+                    </strong>
+                  </div>
+                </div>
+
+                {selectedFile.ocrExtractedJson?.suggestedWithholding ? (
+                  <div className="rounded-xl bg-[#E8F0FE] px-3 py-2 text-[11px] font-medium text-[#001D35]">
+                    {selectedFile.ocrExtractedJson.suggestedWithholding}
+                  </div>
+                ) : null}
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Link
+                    href={`/lancamentos?companyId=${companyId}`}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] px-4 py-2 text-xs font-medium text-white transition-colors"
+                  >
+                    <span>Criar lançamento</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                  {selectedFile.signedUrl ? (
+                    <a
+                      href={selectedFile.signedUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#F0F4F9] px-3.5 py-2 text-xs font-medium text-[#1F1F1F] transition-colors"
+                    >
+                      <span>Abrir ficheiro</span>
+                      <ExternalLink className="h-3 w-3 text-[#0B57D0]" aria-hidden="true" />
+                    </a>
+                  ) : null}
+                </div>
+              </aside>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }

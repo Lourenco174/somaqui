@@ -74,29 +74,29 @@ export default async function OverviewPage() {
 
   return (
     <div className="space-y-6">
-      {/* Cabeçalho e pesquisa rápida */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      {/* Cabeçalho estilo Google Workspace */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#17243A]">
+          <h1 className="text-[24px] font-normal tracking-tight text-[#1F1F1F]">
             Visão geral do escritório
           </h1>
-          <p className="text-sm text-[#5A6578] mt-0.5">
-            Prioridades accionáveis de <strong className="text-[#17243A]">{ctx.workspace.name}</strong> — clique em qualquer indicador para abrir a fila filtrada.
+          <p className="text-sm text-[#444746] mt-0.5">
+            Prioridades accionáveis de <strong className="font-semibold text-[#1F1F1F]">{ctx.workspace.name}</strong> — clique em qualquer cartão para abrir a fila filtrada.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/documentos"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm font-medium text-[#17243A] hover:bg-[#FAF8F2]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white px-4 py-2 text-sm font-medium text-[#1F1F1F] hover:bg-[#F0F4F9] transition-colors"
           >
-            <Plus className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
+            <Plus className="h-4 w-4 text-[#0B57D0]" aria-hidden="true" />
             Registar documento
           </Link>
           <Link
             href="/lancamentos"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-3.5 py-2 text-sm font-medium text-white"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] px-4 py-2 text-sm font-medium text-white shadow-xs transition-colors"
           >
-            <Plus className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
             Novo lançamento
           </Link>
         </div>
@@ -105,7 +105,7 @@ export default async function OverviewPage() {
       {/* Pesquisa rápida por empresa, documento ou estado */}
       <QuickSearchBar companies={data.companiesCloseStatus} />
 
-      {/* Cartões de prioridade accionável */}
+      {/* Cartões KPI Material Design 3 */}
       <section aria-label="Prioridades de trabalho" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {priorityCards.map((card) => {
           const Icon = card.Icon;
@@ -113,28 +113,28 @@ export default async function OverviewPage() {
             <Link
               key={card.title}
               href={card.href}
-              className="group rounded-xl border border-[#E5E1D7] bg-white p-5 hover:border-[#16B89A] transition-colors flex flex-col justify-between"
+              className="group rounded-2xl border border-[#E0E3EB] bg-[#F8FAFD] hover:bg-[#EDF2FA] hover:border-[#0B57D0]/40 p-5 transition-colors flex flex-col justify-between"
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="text-sm font-medium text-[#4A576B]">{card.title}</span>
+                <span className="text-[13px] font-medium text-[#444746]">{card.title}</span>
                 <span
-                  className={`rounded-lg p-2 ${
+                  className={`rounded-full p-2 ${
                     card.highlight
-                      ? "bg-[#E9F8F5] text-[#0E8A73]"
-                      : "bg-[#FAF8F2] text-[#5A6578]"
+                      ? "bg-[#C2E7FF] text-[#001D35]"
+                      : "bg-white text-[#444746] border border-[#E0E3EB]"
                   }`}
                 >
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </span>
               </div>
-              <div className="mt-3">
-                <div className="text-3xl font-semibold tabular-nums text-[#17243A]">
+              <div className="mt-4">
+                <div className="text-[32px] font-normal tabular-nums text-[#1F1F1F] leading-none">
                   {card.value}
                 </div>
-                <div className="mt-1 flex items-center justify-between text-xs text-[#5A6578]">
+                <div className="mt-2.5 flex items-center justify-between text-xs text-[#5F6368]">
                   <span>{card.sub}</span>
                   <ArrowRight
-                    className="h-3.5 w-3.5 text-[#16B89A] opacity-70 group-hover:translate-x-0.5 transition-transform shrink-0"
+                    className="h-3.5 w-3.5 text-[#0B57D0] opacity-75 group-hover:translate-x-0.5 transition-transform shrink-0"
                     aria-hidden="true"
                   />
                 </div>
@@ -144,69 +144,69 @@ export default async function OverviewPage() {
         })}
       </section>
 
-      {/* Empresas e estado de fecho */}
-      <section className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#ECE8DF] flex flex-wrap items-center justify-between gap-2">
+      {/* Tabela limpa estilo Google Drive */}
+      <section className="rounded-2xl border border-[#E0E3EB] bg-white overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E0E3EB] flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-[#17243A]">
+            <h2 className="text-base font-medium text-[#1F1F1F]">
               Fecho do período por empresa-cliente
             </h2>
-            <p className="text-xs text-[#5A6578]">
+            <p className="text-xs text-[#5F6368] mt-0.5">
               Acompanhe documentos pendentes, alertas de duplicados e lançamentos à espera de revisão.
             </p>
           </div>
           <Link
             href="/empresas"
-            className="text-xs font-semibold text-[#0E8A73] hover:underline inline-flex items-center gap-1"
+            className="rounded-full px-3 py-1.5 text-xs font-medium text-[#0B57D0] hover:bg-[#E8F0FE] inline-flex items-center gap-1 transition-colors"
           >
             Gerir empresas <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
 
         {data.companiesCloseStatus.length === 0 ? (
-          <div className="p-8 text-center space-y-3">
-            <p className="text-sm text-[#5A6578]">
+          <div className="p-10 text-center space-y-3">
+            <p className="text-sm text-[#5F6368]">
               Ainda não existem empresas-clientes neste escritório.
             </p>
             <Link
               href="/empresas"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] px-4 py-2 text-sm font-medium text-white"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] px-5 py-2.5 text-sm font-medium text-white"
             >
-              <Plus className="h-4 w-4 text-[#16B89A]" />
+              <Plus className="h-4 w-4" />
               Criar primeira empresa-cliente
             </Link>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
-              <thead className="bg-[#FAF8F2] text-xs uppercase tracking-wider text-[#5A6578] border-b border-[#ECE8DF]">
+              <thead className="bg-[#F8FAFD] text-xs text-[#444746] border-b border-[#E0E3EB]">
                 <tr>
-                  <th className="px-5 py-3 font-semibold">Empresa</th>
-                  <th className="px-4 py-3 font-semibold">Período actual</th>
-                  <th className="px-4 py-3 font-semibold text-right">Docs pendentes</th>
-                  <th className="px-4 py-3 font-semibold text-right">Para revisão</th>
-                  <th className="px-4 py-3 font-semibold text-right">Tarefas</th>
-                  <th className="px-4 py-3 font-semibold">Estado</th>
-                  <th className="px-5 py-3 font-semibold text-right">Acesso</th>
+                  <th className="px-5 py-3 font-medium">Empresa</th>
+                  <th className="px-4 py-3 font-medium">Período actual</th>
+                  <th className="px-4 py-3 font-medium text-right">Docs pendentes</th>
+                  <th className="px-4 py-3 font-medium text-right">Para revisão</th>
+                  <th className="px-4 py-3 font-medium text-right">Tarefas</th>
+                  <th className="px-4 py-3 font-medium">Estado</th>
+                  <th className="px-5 py-3 font-medium text-right">Acesso</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#ECE8DF]">
+              <tbody className="divide-y divide-[#EDF0F5]">
                 {data.companiesCloseStatus.map((c) => (
-                  <tr key={c.companyId} className="hover:bg-[#FAF8F2]/60">
+                  <tr key={c.companyId} className="hover:bg-[#F8FAFD] transition-colors">
                     <td className="px-5 py-3.5">
                       <Link
                         href={`/empresas/${c.companyId}`}
-                        className="font-semibold text-[#17243A] hover:text-[#0E8A73]"
+                        className="font-medium text-[#1F1F1F] hover:text-[#0B57D0]"
                       >
                         {c.companyName}
                       </Link>
-                      <div className="text-xs text-[#5A6578]">NIF {c.nif}</div>
+                      <div className="text-xs text-[#5F6368] font-mono">NIF {c.nif}</div>
                     </td>
-                    <td className="px-4 py-3.5 text-[#4A576B]">{c.currentPeriodName}</td>
+                    <td className="px-4 py-3.5 text-[#444746]">{c.currentPeriodName}</td>
                     <td className="px-4 py-3.5 text-right tabular-nums">
                       <Link
                         href={`/documentos?companyId=${c.companyId}`}
-                        className="hover:underline font-medium"
+                        className="hover:underline font-medium text-[#1F1F1F]"
                       >
                         {c.pendingDocs}
                       </Link>
@@ -220,7 +220,7 @@ export default async function OverviewPage() {
                     <td className="px-4 py-3.5 text-right tabular-nums">
                       <Link
                         href={`/lancamentos?companyId=${c.companyId}&status=SUBMITTED`}
-                        className="hover:underline font-medium"
+                        className="hover:underline font-medium text-[#1F1F1F]"
                       >
                         {c.awaitingReview}
                       </Link>
@@ -228,7 +228,7 @@ export default async function OverviewPage() {
                     <td className="px-4 py-3.5 text-right tabular-nums">
                       <Link
                         href={`/tarefas?companyId=${c.companyId}`}
-                        className="hover:underline font-medium"
+                        className="hover:underline font-medium text-[#1F1F1F]"
                       >
                         {c.pendingTasks}
                       </Link>
@@ -239,7 +239,7 @@ export default async function OverviewPage() {
                     <td className="px-5 py-3.5 text-right">
                       <Link
                         href={`/empresas/${c.companyId}`}
-                        className="text-xs font-semibold text-[#17243A] hover:text-[#0E8A73]"
+                        className="rounded-full px-3 py-1 text-xs font-medium text-[#0B57D0] hover:bg-[#E8F0FE]"
                       >
                         Abrir →
                       </Link>
@@ -252,42 +252,42 @@ export default async function OverviewPage() {
         )}
       </section>
 
-      {/* Duas colunas: Lançamentos para revisão + Tarefas & Actividade recente */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#ECE8DF] flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[#17243A]">
+      {/* Duas colunas: Lançamentos para revisão + Actividade recente */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section className="rounded-2xl border border-[#E0E3EB] bg-white overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E0E3EB] flex items-center justify-between">
+            <h2 className="text-base font-medium text-[#1F1F1F]">
               Lançamentos à espera de revisão
             </h2>
             <Link
               href="/lancamentos?status=SUBMITTED"
-              className="text-xs font-semibold text-[#0E8A73] hover:underline"
+              className="rounded-full px-3 py-1 text-xs font-medium text-[#0B57D0] hover:bg-[#E8F0FE]"
             >
               Ver todos
             </Link>
           </div>
           {data.entriesToReview.length === 0 ? (
-            <div className="p-6 text-sm text-[#5A6578]">
+            <div className="p-6 text-sm text-[#5F6368]">
               Sem lançamentos pendentes de aprovação neste momento.
             </div>
           ) : (
-            <ul className="divide-y divide-[#ECE8DF]">
+            <ul className="divide-y divide-[#EDF0F5]">
               {data.entriesToReview.map((e) => (
-                <li key={e.id} className="px-5 py-3.5 hover:bg-[#FAF8F2]/60">
+                <li key={e.id} className="px-5 py-3.5 hover:bg-[#F8FAFD] transition-colors">
                   <Link
                     href={`/lancamentos/${e.id}`}
                     className="flex items-start justify-between gap-3"
                   >
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-[#17243A] truncate">
+                      <div className="text-sm font-medium text-[#1F1F1F] truncate">
                         #{e.entryNumber} — {e.description}
                       </div>
-                      <div className="text-xs text-[#5A6578] mt-0.5">
+                      <div className="text-xs text-[#5F6368] mt-0.5">
                         {e.companyName} · {formatDateAO(e.entryDate)}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-sm font-semibold tabular-nums text-[#17243A]">
+                      <div className="text-sm font-semibold tabular-nums text-[#1F1F1F]">
                         {formatKz(e.totalDebitMinor)}
                       </div>
                       <div className="mt-1">
@@ -301,28 +301,28 @@ export default async function OverviewPage() {
           )}
         </section>
 
-        <section className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#ECE8DF] flex items-center justify-between">
-            <h2 className="text-base font-semibold text-[#17243A] flex items-center gap-1.5">
-              <History className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
+        <section className="rounded-2xl border border-[#E0E3EB] bg-white overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E0E3EB] flex items-center justify-between">
+            <h2 className="text-base font-medium text-[#1F1F1F] flex items-center gap-2">
+              <History className="h-4 w-4 text-[#0B57D0]" aria-hidden="true" />
               Actividade recente e auditoria
             </h2>
             <Link
               href="/relatorios?tab=audit"
-              className="text-xs font-semibold text-[#0E8A73] hover:underline"
+              className="rounded-full px-3 py-1 text-xs font-medium text-[#0B57D0] hover:bg-[#E8F0FE]"
             >
               Ver registo completo
             </Link>
           </div>
           {data.recentActivity.length === 0 ? (
-            <div className="p-6 text-sm text-[#5A6578]">Sem actividade registada.</div>
+            <div className="p-6 text-sm text-[#5F6368]">Sem actividade registada.</div>
           ) : (
-            <ul className="divide-y divide-[#ECE8DF]">
+            <ul className="divide-y divide-[#EDF0F5]">
               {data.recentActivity.slice(0, 6).map((a) => (
                 <li key={a.id} className="px-5 py-3 text-sm">
-                  <p className="text-[#17243A]">{a.summary}</p>
-                  <p className="text-xs text-[#5A6578] mt-0.5 flex items-center gap-2">
-                    <span className="font-medium">{a.actorName}</span>
+                  <p className="text-[#1F1F1F]">{a.summary}</p>
+                  <p className="text-xs text-[#5F6368] mt-0.5 flex items-center gap-2">
+                    <span className="font-medium text-[#444746]">{a.actorName}</span>
                     <span>·</span>
                     <span className="inline-flex items-center gap-1">
                       <Clock className="h-3 w-3" aria-hidden="true" />
