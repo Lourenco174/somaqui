@@ -2,7 +2,7 @@ import React from "react";
 import { redirect } from "next/navigation";
 import { ensureDbReady, getDb, getStorageMode, type StorageMode } from "@/db";
 import { getSessionResolution } from "@/lib/auth";
-import { isPublicSignupEnabled } from "@/lib/env";
+import { getAdminResetTokens, isPublicSignupEnabled } from "@/lib/env";
 import { ConfigurationError } from "@/lib/errors";
 import { getProductionSetupStatus } from "@/services/bootstrap-service";
 import { LoginClient } from "./login-client";
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 function sanitizeNextPath(raw: string | undefined): string {
   if (!raw) return "/";
-  if (!raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/login")) {
+  if (!raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/login") || raw.startsWith("/admin/login")) {
     return "/";
   }
   return raw;
@@ -20,18 +20,26 @@ function sanitizeNextPath(raw: string | undefined): string {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ reason?: string; next?: string; invite?: string; resetToken?: string }>;
+  searchParams: Promise<{
+    reason?: string;
+    next?: string;
+    invite?: string;
+    resetToken?: string;
+    mode?: string;
+  }>;
 }) {
   const params = await searchParams;
   const nextPath = sanitizeNextPath(params.next);
   const inviteToken = params.invite?.trim() || null;
   const resetToken = params.resetToken?.trim() || null;
+  const requestedAdminReset = params.mode === "reset-admin";
   let reason = params.reason === "expired" ? "expired" : null;
   let storage: StorageMode | null = null;
   let configError: string | null = null;
   let hasStaleCookie = false;
   let ownerBootstrapRequired = false;
   let bootstrapTokenConfigured = false;
+  const canResetAdmin = getAdminResetTokens().length > 0;
 
   try {
     await ensureDbReady();
@@ -42,8 +50,17 @@ export default async function LoginPage({
     ]);
     storage = mode;
 
-    if (resolution.status === "authenticated" && !inviteToken && !resetToken) {
-      redirect(nextPath);
+    if (
+      resolution.status === "authenticated" &&
+      !inviteToken &&
+      !resetToken &&
+      !requestedAdminReset
+    ) {
+      const target =
+        resolution.ctx.user.isPlatformAdmin && (nextPath === "/" || nextPath.startsWith("/admin"))
+          ? "/admin"
+          : nextPath;
+      redirect(target);
     }
     if (resolution.status === "expired" || resolution.status === "invalid") {
       reason = "expired";
@@ -69,6 +86,8 @@ export default async function LoginPage({
       canPublicRegister={Boolean(
         !configError && isPublicSignupEnabled() && storage?.driver !== "pglite-vercel-demo"
       )}
+      canResetAdmin={Boolean(!configError && !ownerBootstrapRequired && canResetAdmin)}
+      requestedAdminReset={Boolean(requestedAdminReset && canResetAdmin)}
       reason={reason}
       nextPath={nextPath}
       configError={configError}

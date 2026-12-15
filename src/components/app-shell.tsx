@@ -11,13 +11,14 @@ import {
   Building2,
   CalendarCheck2,
   CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   FileText,
   FolderSync,
+  Home,
   Info,
   Landmark,
-  LayoutDashboard,
   LogOut,
   Menu,
   Plus,
@@ -42,26 +43,26 @@ interface NavSessionProps {
   children: React.ReactNode;
 }
 
-const NAV_ITEMS = [
-  { href: "/", label: "Visão geral", Icon: LayoutDashboard },
-  { href: "/fecho", label: "Fecho", Icon: CalendarCheck2 },
+// 5 itens essenciais do dia-a-dia (simples como o Google Drive)
+const PRIMARY_NAV = [
+  { href: "/", label: "Início", Icon: Home },
   { href: "/empresas", label: "Empresas", Icon: Building2 },
   { href: "/documentos", label: "Documentos", Icon: FileText },
-  { href: "/tarefas", label: "Tarefas", Icon: CheckSquare },
   { href: "/lancamentos", label: "Lançamentos", Icon: BookOpen },
-  { href: "/reconciliacao", label: "Reconciliação", Icon: ArrowLeftRight },
-  { href: "/fiscalidade", label: "Fiscalidade AO", Icon: Landmark },
-  { href: "/copilot", label: "Copilot IA", Icon: Sparkles },
-  { href: "/escritorio", label: "Escritório & Portal", Icon: Briefcase },
-  { href: "/migracao", label: "Migração", Icon: FolderSync },
   { href: "/relatorios", label: "Relatórios", Icon: BarChart3 },
 ];
 
-const ROLE_LABELS: Record<Role, string> = {
-  ADMIN: "Administrador",
-  ACCOUNTANT: "Contabilista",
-  TECHNICIAN: "Técnico",
-};
+// Ferramentas avançadas recolhíveis em "Mais" para manter o ecrã leve
+const MORE_NAV = [
+  { href: "/fecho", label: "Fecho mensal", Icon: CalendarCheck2 },
+  { href: "/reconciliacao", label: "Reconciliação", Icon: ArrowLeftRight },
+  { href: "/fiscalidade", label: "Fiscalidade AO", Icon: Landmark },
+  { href: "/copilot", label: "Assistente IA", Icon: Sparkles },
+  { href: "/tarefas", label: "Tarefas", Icon: CheckSquare },
+  { href: "/migracao", label: "Importar dados", Icon: FolderSync },
+  { href: "/escritorio", label: "Portal & Prazos", Icon: Briefcase },
+  { href: "/equipa", label: "Equipa", Icon: Users },
+];
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -74,13 +75,14 @@ export function AppShell({
   user,
   workspace,
   license,
-  role,
   workspaces,
   storage,
   children,
 }: NavSessionProps) {
   const pathname = usePathname();
+  const isMoreRoute = MORE_NAV.some((item) => pathname.startsWith(item.href));
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(isMoreRoute);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -117,7 +119,7 @@ export function AppShell({
   async function handleResetDemo() {
     if (
       !window.confirm(
-        "Repor os dados fictícios do ambiente de demonstração para o estado inicial? Escritórios reais não são afectados."
+        "Repor os dados fictícios do ambiente de demonstração para o estado inicial?"
       )
     ) {
       return;
@@ -125,9 +127,7 @@ export function AppShell({
     setResettingDemo(true);
     try {
       const res = await fetch("/api/demo/reset", { method: "POST" });
-      if (res.ok) {
-        window.location.assign("/");
-      }
+      if (res.ok) window.location.assign("/");
     } finally {
       setResettingDemo(false);
     }
@@ -135,36 +135,61 @@ export function AppShell({
 
   const initials = getInitials(user.name);
 
-  return (
-    <div className="min-h-screen flex bg-[#F8FAFD] text-[#1F1F1F] overflow-x-clip">
-      {/* Sidebar estilo Google Drive / Gmail Material Design 3 (#F8FAFD contínuo + FAB + pill #C2E7FF) */}
-      <aside
-        aria-label="Menu lateral"
-        className={`hidden lg:flex flex-col shrink-0 bg-[#F8FAFD] sticky top-0 h-screen transition-[width] duration-200 ${
-          sidebarCollapsed ? "w-[78px]" : "w-[252px]"
+  function renderLink(item: (typeof PRIMARY_NAV)[number], closeMobile = false) {
+    const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+    const Icon = item.Icon;
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        title={sidebarCollapsed && !closeMobile ? item.label : undefined}
+        onClick={closeMobile ? () => setMobileOpen(false) : undefined}
+        className={`flex items-center gap-3 rounded-full text-[13.5px] transition-colors ${
+          sidebarCollapsed && !closeMobile ? "justify-center px-0 py-2.5" : "px-4 py-2"
+        } ${
+          active
+            ? "bg-[#E8F0FE] text-[#1967D2] font-medium"
+            : "text-[#3C4043] font-normal hover:bg-[#F1F3F4]"
         }`}
       >
-        {/* Logo + botão recolher */}
-        <div className="h-16 px-4 flex items-center justify-between gap-2">
+        <Icon
+          className={`h-[18px] w-[18px] shrink-0 ${active ? "text-[#1967D2]" : "text-[#5F6368]"}`}
+          aria-hidden="true"
+        />
+        {!sidebarCollapsed || closeMobile ? <span className="truncate">{item.label}</span> : null}
+      </Link>
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex bg-[#F8F9FA] text-[#202124] overflow-x-clip">
+      {/* Barra lateral leve estilo Google Drive (5 itens principais + Mais recolhível) */}
+      <aside
+        aria-label="Menu lateral"
+        className={`hidden lg:flex flex-col shrink-0 bg-[#F8F9FA] sticky top-0 h-screen transition-[width] duration-200 ${
+          sidebarCollapsed ? "w-[72px]" : "w-[236px]"
+        }`}
+      >
+        <div className="h-14 px-4 flex items-center justify-between gap-2">
           <Link
             href="/"
             className="flex items-center min-w-0 focus-visible:outline-2 rounded-full"
-            aria-label="Somaqui — Ir para Visão geral"
+            aria-label="Somaqui — Início"
           >
             {sidebarCollapsed ? (
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-2xl bg-[#0B57D0] text-sm font-bold text-white shadow-xs">
+              <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#1A73E8] text-sm font-medium text-white">
                 S
               </span>
             ) : (
-              <SomaquiWordmark className="h-7 w-auto" />
+              <SomaquiWordmark className="h-6 w-auto" />
             )}
           </Link>
+
           <button
             type="button"
             onClick={() => setSidebarCollapsed((v) => !v)}
-            aria-label={sidebarCollapsed ? "Expandir barra lateral" : "Recolher barra lateral"}
-            title={sidebarCollapsed ? "Expandir barra lateral" : "Recolher barra lateral"}
-            className="inline-flex items-center justify-center rounded-full p-2 text-[#444746] hover:bg-[#E8EDF5] hover:text-[#1F1F1F] cursor-pointer shrink-0 transition-colors"
+            aria-label={sidebarCollapsed ? "Expandir menu" : "Recolher menu"}
+            className="rounded-full p-1.5 text-[#5F6368] hover:bg-[#F1F3F4] cursor-pointer shrink-0 transition-colors"
           >
             {sidebarCollapsed ? (
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -174,164 +199,99 @@ export function AppShell({
           </button>
         </div>
 
-        {/* Botão FAB elevado estilo Google Drive (+ Novo lançamento) */}
-        <div className={`px-3 pt-1 pb-3 ${sidebarCollapsed ? "flex justify-center" : ""}`}>
+        {/* Botão FAB leve estilo Google Drive */}
+        <div className="px-3 pt-2 pb-4">
           <Link
             href="/lancamentos"
             title="Novo lançamento"
-            className={`md3-fab inline-flex items-center justify-center gap-2.5 rounded-2xl text-[13.5px] font-medium cursor-pointer ${
-              sidebarCollapsed ? "h-12 w-12 p-0" : "px-4 py-3"
+            className={`md3-fab inline-flex items-center gap-2.5 rounded-2xl text-sm font-medium text-[#202124] ${
+              sidebarCollapsed ? "h-11 w-11 justify-center px-0" : "h-12 px-5"
             }`}
           >
-            <Plus className="h-5 w-5 text-[#0B57D0] shrink-0" aria-hidden="true" />
-            {!sidebarCollapsed ? <span>Novo lançamento</span> : null}
+            <Plus className="h-5 w-5 text-[#1A73E8] shrink-0" aria-hidden="true" />
+            {!sidebarCollapsed ? <span>Novo</span> : null}
           </Link>
         </div>
 
-        {/* Navegação com pills Material 3 (#C2E7FF activo) */}
         <nav
-          className="flex-1 overflow-y-auto px-3 py-1 space-y-0.5"
           aria-label="Navegação principal"
+          className="flex-1 overflow-y-auto px-2.5 pb-4 space-y-0.5"
         >
-          {NAV_ITEMS.map(({ href, label, Icon }) => {
-            const isActive = href === "/" ? pathname === "/" : pathname.startsWith(href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                title={sidebarCollapsed ? label : undefined}
-                className={`flex items-center gap-3 rounded-full px-3.5 py-2 text-[13.5px] whitespace-nowrap transition-colors ${
-                  sidebarCollapsed ? "justify-center px-0 h-10 w-10 mx-auto" : ""
-                } ${
-                  isActive
-                    ? "bg-[#C2E7FF] text-[#001D35] font-semibold"
-                    : "text-[#444746] font-medium hover:bg-[#E8EDF5] hover:text-[#1F1F1F]"
-                }`}
-              >
-                <Icon
-                  className={`h-[18px] w-[18px] shrink-0 ${
-                    isActive ? "text-[#001D35]" : "text-[#444746]"
-                  }`}
-                  aria-hidden="true"
-                />
-                {!sidebarCollapsed ? <span className="truncate">{label}</span> : null}
-              </Link>
-            );
-          })}
+          {PRIMARY_NAV.map((item) => renderLink(item))}
 
-          {role === "ADMIN" ? (
-            <div className="pt-2.5 mt-2.5 border-t border-[#E0E3EB]">
-              <Link
-                href="/equipa"
-                title={sidebarCollapsed ? "Equipa e Definições" : undefined}
-                className={`flex items-center gap-3 rounded-full px-3.5 py-2 text-[13.5px] whitespace-nowrap transition-colors ${
-                  sidebarCollapsed ? "justify-center px-0 h-10 w-10 mx-auto" : ""
-                } ${
-                  pathname.startsWith("/equipa")
-                    ? "bg-[#C2E7FF] text-[#001D35] font-semibold"
-                    : "text-[#444746] font-medium hover:bg-[#E8EDF5] hover:text-[#1F1F1F]"
-                }`}
+          <div className="pt-3 mt-3 border-t border-[#E8EAED]">
+            {sidebarCollapsed ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSidebarCollapsed(false);
+                  setMoreOpen(true);
+                }}
+                title="Mais ferramentas"
+                className="w-full flex items-center justify-center py-2.5 rounded-full text-[#5F6368] hover:bg-[#F1F3F4] cursor-pointer"
               >
-                <Users
-                  className={`h-[18px] w-[18px] shrink-0 ${
-                    pathname.startsWith("/equipa") ? "text-[#001D35]" : "text-[#444746]"
-                  }`}
-                  aria-hidden="true"
-                />
-                {!sidebarCollapsed ? <span className="truncate">Equipa e Definições</span> : null}
-              </Link>
-            </div>
-          ) : null}
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setMoreOpen((v) => !v)}
+                  aria-expanded={moreOpen}
+                  className="w-full flex items-center justify-between px-4 py-2 rounded-full text-xs font-medium text-[#5F6368] hover:bg-[#F1F3F4] cursor-pointer transition-colors"
+                >
+                  <span>Mais ferramentas</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform ${moreOpen ? "rotate-180" : ""}`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {moreOpen ? (
+                  <div className="mt-1 space-y-0.5">
+                    {MORE_NAV.map((item) => renderLink(item))}
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
         </nav>
 
-        {/* Rodapé discreto da sidebar */}
-        {!sidebarCollapsed ? (
-          <div className="p-3">
-            <div className="px-3.5 py-2.5 rounded-2xl bg-white border border-[#E0E3EB]/80">
-              <div className="text-xs font-semibold text-[#1F1F1F] truncate">{workspace.name}</div>
-              <div className="text-[11px] text-[#5F6368] truncate mt-0.5">
-                Moeda funcional: {workspace.defaultCurrency}
-              </div>
-            </div>
+        {/* Selector de escritório apenas se pertencer a vários */}
+        {!sidebarCollapsed && workspaces.length > 1 ? (
+          <div className="px-3 py-3 border-t border-[#E8EAED]">
+            <select
+              aria-label="Mudar de escritório"
+              disabled={switching}
+              value={workspace.id}
+              onChange={(e) => handleSwitchWorkspace(e.target.value)}
+              className="w-full rounded-full border border-[#DADCE0] bg-white px-3 py-1.5 text-xs text-[#3C4043] cursor-pointer"
+            >
+              {workspaces.map((ws) => (
+                <option key={ws.id} value={ws.id}>
+                  {ws.name}
+                </option>
+              ))}
+            </select>
           </div>
         ) : null}
       </aside>
 
-      {/* Área principal direita (Google Workspace Chrome + Superfície branca arredondada 24px) */}
+      {/* Coluna principal */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Faixa informativa apenas se ambiente for demonstração ou armazenamento temporário */}
-        {workspace.isDemo || !storage.isPersistent ? (
-          <div className="bg-[#0B57D0] text-white text-xs px-4 py-1.5">
-            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5">
-                <Info className="h-3.5 w-3.5 text-[#C2E7FF] shrink-0" aria-hidden="true" />
-                {workspace.isDemo
-                  ? "Ambiente de demonstração com dados fictícios."
-                  : storage.label}
-              </span>
-              <div className="flex items-center gap-3">
-                {!storage.isPersistent ? (
-                  <span className="text-[#C2E7FF] font-medium">{storage.label}</span>
-                ) : null}
-                {workspace.isDemo &&
-                storage.demoMode &&
-                !(storage.driver === "postgres" && storage.environment === "production") &&
-                role === "ADMIN" ? (
-                  <button
-                    type="button"
-                    disabled={resettingDemo}
-                    onClick={handleResetDemo}
-                    className="inline-flex items-center gap-1 rounded-full border border-white/30 bg-white/15 hover:bg-white/25 px-2.5 py-0.5 text-[11px] font-medium text-white cursor-pointer disabled:opacity-60"
-                  >
-                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                    {resettingDemo ? "A repor..." : "Repor demo"}
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Alerta de licença expirada / suspensa ou teste de 7 dias */}
-        {license && (license.isBlocked || license.effectiveStatus === "TRIAL") ? (
-          <div
-            className={`text-xs px-4 py-1.5 ${
-              license.isBlocked
-                ? "bg-[#B3261E] text-white"
-                : "bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]"
-            }`}
-          >
-            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-              <span>
-                {license.effectiveStatus === "SUSPENDED"
-                  ? "Licença suspensa pela administração. Operações de escrita bloqueadas até regularização."
-                  : license.effectiveStatus === "EXPIRED"
-                  ? `A licença (${license.planType}) expirou. Renove para o plano Mensal ou Anual para continuar a publicar.`
-                  : `Período de teste (7 dias): restam ${license.daysRemaining} dia(s) · Chave ${license.licenseKey}.`}
-              </span>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Barra superior estilo Google Drive: Pesquisa global pill + Workspace + Avatar */}
-        <header className="sticky top-0 z-30 bg-[#F8FAFD]/95 backdrop-blur-xs">
-          <div className="px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-30 h-14 bg-[#F8F9FA]/95 backdrop-blur-xs">
+          <div className="h-full px-3 sm:px-5 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 flex-1 min-w-0">
               <button
                 type="button"
-                onClick={() => setMobileOpen((v) => !v)}
-                aria-label="Abrir menu de navegação"
-                className="lg:hidden inline-flex items-center justify-center rounded-full p-2 text-[#444746] hover:bg-[#E8EDF5] cursor-pointer shrink-0"
+                aria-label="Abrir menu"
+                onClick={() => setMobileOpen(true)}
+                className="lg:hidden rounded-full p-2 text-[#5F6368] hover:bg-[#F1F3F4] cursor-pointer shrink-0"
               >
-                {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+                <Menu className="h-5 w-5" aria-hidden="true" />
               </button>
 
-              <Link
-                href="/"
-                className="lg:hidden shrink-0 focus-visible:outline-2 rounded-full"
-                aria-label="Somaqui — Ir para Visão geral"
-              >
-                <SomaquiWordmark className="h-6 w-auto" />
+              <Link href="/" className="lg:hidden flex items-center shrink-0">
+                <SomaquiWordmark className="h-5 w-auto" />
               </Link>
 
               <div className="hidden sm:flex flex-1 min-w-0">
@@ -339,38 +299,17 @@ export function AppShell({
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
-              {workspaces.length > 1 ? (
-                <select
-                  aria-label="Escritório activo"
-                  value={workspace.id}
-                  disabled={switching}
-                  onChange={(e) => handleSwitchWorkspace(e.target.value)}
-                  className="hidden md:block max-w-[190px] truncate rounded-full border border-[#E0E3EB] bg-white px-3.5 py-1.5 text-xs font-medium text-[#1F1F1F] hover:bg-[#EDF2FA]"
-                >
-                  {workspaces.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="hidden xl:inline-block max-w-[190px] truncate rounded-full border border-[#E0E3EB] bg-white px-3.5 py-1.5 text-xs font-medium text-[#444746]">
-                  {workspace.name}
-                </span>
-              )}
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-white border border-[#E8EAED] px-3 py-1 text-xs font-normal text-[#5F6368] max-w-[180px] truncate">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#137333] shrink-0" aria-hidden="true" />
+                <span className="truncate">{workspace.name}</span>
+              </span>
 
-              <div className="hidden sm:flex items-center gap-2.5 pl-1">
-                <div className="flex flex-col items-end leading-tight whitespace-nowrap">
-                  <span className="text-xs font-semibold text-[#1F1F1F]">{user.name}</span>
-                  <span className="text-[11px] text-[#5F6368]">{ROLE_LABELS[role]}</span>
-                </div>
-                <span
-                  aria-hidden="true"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#0B57D0] text-xs font-semibold text-white shrink-0"
-                >
-                  {initials}
-                </span>
+              <div
+                title={`${user.name} (${user.email})`}
+                className="h-8 w-8 rounded-full bg-[#1A73E8] text-white text-xs font-medium inline-flex items-center justify-center shrink-0 select-none"
+              >
+                {initials}
               </div>
 
               <button
@@ -378,66 +317,103 @@ export function AppShell({
                 disabled={loggingOut}
                 onClick={handleLogout}
                 title="Terminar sessão"
-                aria-label="Terminar sessão"
-                className="inline-flex items-center justify-center rounded-full p-2 text-[#444746] hover:bg-[#E8EDF5] hover:text-[#1F1F1F] cursor-pointer disabled:opacity-50 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-full hover:bg-[#F1F3F4] px-2.5 py-1.5 text-xs font-normal text-[#5F6368] hover:text-[#202124] cursor-pointer disabled:opacity-50 transition-colors"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden xl:inline">{loggingOut ? "A sair..." : "Sair"}</span>
               </button>
             </div>
           </div>
-
-          {/* Menu mobile / tablet estilo Material 3 */}
-          {mobileOpen ? (
-            <div className="lg:hidden border-t border-[#E0E3EB] bg-white px-4 py-3 space-y-1 shadow-md">
-              <div className="pb-2.5 mb-2 border-b border-[#E0E3EB] flex items-center justify-between gap-2 text-xs text-[#5F6368]">
-                <span className="truncate">
-                  <strong className="text-[#1F1F1F]">{workspace.name}</strong> · {user.name}
-                </span>
-                <span className="rounded-full bg-[#E8F0FE] px-2 py-0.5 text-[11px] font-medium text-[#0B57D0] shrink-0">
-                  {ROLE_LABELS[role]}
-                </span>
-              </div>
-              {NAV_ITEMS.map(({ href, label, Icon }) => {
-                const isActive = href === "/" ? pathname === "/" : pathname.startsWith(href);
-                return (
-                  <Link
-                    key={href}
-                    href={href}
-                    onClick={() => setMobileOpen(false)}
-                    className={`flex items-center gap-2.5 rounded-full px-3.5 py-2 text-sm font-medium ${
-                      isActive
-                        ? "bg-[#C2E7FF] text-[#001D35] font-semibold"
-                        : "text-[#444746] hover:bg-[#F0F4F9]"
-                    }`}
-                  >
-                    <Icon
-                      className={`h-4 w-4 ${isActive ? "text-[#001D35]" : "text-[#444746]"}`}
-                    />
-                    {label}
-                  </Link>
-                );
-              })}
-              {role === "ADMIN" ? (
-                <Link
-                  href="/equipa"
-                  onClick={() => setMobileOpen(false)}
-                  className="flex items-center gap-2.5 rounded-full px-3.5 py-2 text-sm font-medium text-[#444746] hover:bg-[#F0F4F9]"
-                >
-                  <Users className="h-4 w-4 text-[#0B57D0]" />
-                  Equipa e Definições
-                </Link>
-              ) : null}
-            </div>
-          ) : null}
         </header>
 
-        {/* Área de trabalho principal: Cartão branco contínuo 24px (estilo Google Drive / Gmail) */}
-        <main className="flex-1 w-full px-3 sm:px-5 pb-5 min-w-0">
-          <div className="google-workspace-canvas max-w-[1440px] mx-auto bg-white rounded-[24px] border border-[#E0E3EB]/80 shadow-[0_1px_2px_rgba(60,64,67,0.05)] p-4 sm:p-6 lg:p-7 min-h-[calc(100vh-5.5rem)]">
-            {children}
+        {/* Banner discreto apenas em modo demo ou licença bloqueada */}
+        {workspace.isDemo || storage.demoMode ? (
+          <div className="no-print mx-3 sm:mx-5 mb-2 rounded-2xl bg-[#FEF7E0] px-4 py-2 text-xs text-[#7A4F01] flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Ambiente de demonstração ({storage.label}).
+            </span>
+            <button
+              type="button"
+              disabled={resettingDemo}
+              onClick={handleResetDemo}
+              className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-xs font-medium text-[#7A4F01] border border-amber-300 cursor-pointer"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              Repor demo
+            </button>
           </div>
-        </main>
+        ) : null}
+
+        {!workspace.isDemo && license && license.isBlocked ? (
+          <div className="no-print mx-3 sm:mx-5 mb-2 rounded-2xl bg-[#FCE8E6] px-4 py-2 text-xs text-[#C5221F]">
+            Licença <strong>{license.effectiveStatus === "SUSPENDED" ? "suspensa" : "expirada"}</strong> — apenas leitura. Contacte a administração Somaqui para renovar.
+          </div>
+        ) : null}
+
+        {/* Folha branca principal — espaçosa e limpa estilo Google */}
+        <div className="flex-1 px-2 sm:px-4 pb-4">
+          <main className="google-workspace-canvas min-h-[calc(100vh-4.5rem)] rounded-3xl bg-white border border-[#E8EAED] px-5 sm:px-8 py-6">
+            <div className="max-w-[1200px] mx-auto">{children}</div>
+          </main>
+        </div>
       </div>
+
+      {/* Menu mobile */}
+      {mobileOpen ? (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-[#202124]/35 flex"
+          onClick={() => setMobileOpen(false)}
+        >
+          <div
+            className="w-[270px] max-w-[85vw] bg-white h-full flex flex-col shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-14 px-4 flex items-center justify-between border-b border-[#E8EAED]">
+              <SomaquiWordmark className="h-6 w-auto" />
+              <button
+                type="button"
+                aria-label="Fechar menu"
+                onClick={() => setMobileOpen(false)}
+                className="rounded-full p-1.5 text-[#5F6368] hover:bg-[#F1F3F4] cursor-pointer"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="p-3">
+              <Link
+                href="/lancamentos"
+                onClick={() => setMobileOpen(false)}
+                className="md3-fab w-full inline-flex items-center justify-center gap-2 rounded-2xl py-2.5 text-sm font-medium text-[#202124]"
+              >
+                <Plus className="h-4 w-4 text-[#1A73E8]" aria-hidden="true" />
+                Novo lançamento
+              </Link>
+            </div>
+
+            <nav className="flex-1 overflow-y-auto px-3 pb-4 space-y-0.5">
+              {PRIMARY_NAV.map((item) => renderLink(item, true))}
+              <div className="pt-3 mt-3 border-t border-[#E8EAED] space-y-0.5">
+                <p className="px-4 py-1 text-[11px] font-medium text-[#5F6368]">Mais ferramentas</p>
+                {MORE_NAV.map((item) => renderLink(item, true))}
+              </div>
+            </nav>
+
+            <div className="p-3 border-t border-[#E8EAED]">
+              <button
+                type="button"
+                disabled={loggingOut}
+                onClick={handleLogout}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-full border border-[#DADCE0] py-2 text-xs text-[#3C4043] hover:bg-[#F1F3F4] cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                Terminar sessão
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

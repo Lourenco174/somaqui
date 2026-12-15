@@ -32,6 +32,8 @@ import {
   createOwnerBootstrapToken,
   createWorkspaceInvitation,
   getProductionSetupStatus,
+  resetPlatformAdminCredentials,
+  updateOwnPlatformAdminAccount,
 } from "@/services/bootstrap-service";
 import {
   createCompany,
@@ -482,6 +484,88 @@ describe("Fase 2 — Produção Segura: Bootstrap Proprietário, Limpeza Demo, A
       }
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("7. Reposição segura de e-mail e palavra-passe do Admin + gestão da própria conta Admin", async () => {
+    const isolated = await createIsolatedTestDb();
+    try {
+      const testDb = isolated.db;
+      const validResetKey = "chave-secreta-vercel-com-mais-de-32-caracteres-2026";
+      const env = { OWNER_BOOTSTRAP_TOKEN: validResetKey };
+
+      // Criar primeiro proprietário (bootstrap inicial)
+      const boot = await bootstrapOwnerAccount(
+        testDb,
+        {
+          bootstrapToken: validResetKey,
+          workspaceName: "Somaqui Admin",
+          adminName: "Admin Antigo",
+          email: "antigo.admin@somaqui.ao",
+          password: "PasswordAntiga#2026!",
+        },
+        { env }
+      );
+      const oldSessionToken = boot.session.rawToken;
+
+      // 1. Chave inválida deve ser recusada (401)
+      await expect(
+        resetPlatformAdminCredentials(
+          testDb,
+          {
+            resetToken: "chave-errada-qualquer-1234567890",
+            newEmail: "hack@somaqui.ao",
+            newPassword: "PasswordForte#2027!",
+          },
+          { env }
+        )
+      ).rejects.toThrow(UnauthorizedError);
+
+      // 2. Chave válida repõe e-mail e palavra-passe do Admin e revoga sessões antigas
+      const reset = await resetPlatformAdminCredentials(
+        testDb,
+        {
+          resetToken: validResetKey,
+          newEmail: "novo.admin@somaqui.ao",
+          newPassword: "NovaPasswordAdmin#2027!",
+          newName: "Admin Reposto",
+        },
+        { env }
+      );
+      expect(reset.user.email).toBe("novo.admin@somaqui.ao");
+      expect(reset.user.isPlatformAdmin).toBe(true);
+
+      // Sessão antiga foi revogada
+      const oldCtx = await resolveAuthContextFromToken(testDb, oldSessionToken, {
+        demoModeEnabled: false,
+      });
+      expect(oldCtx).toBeNull();
+
+      // Nova sessão válida imediatamente
+      const newCtx = await resolveAuthContextFromToken(testDb, reset.session.rawToken, {
+        demoModeEnabled: false,
+      });
+      expect(newCtx?.user.email).toBe("novo.admin@somaqui.ao");
+      expect(newCtx?.user.isPlatformAdmin).toBe(true);
+
+      // 3. Próprio Admin pode actualizar novamente o e-mail/senha via updateOwnPlatformAdminAccount
+      await expect(
+        updateOwnPlatformAdminAccount(testDb, newCtx!, {
+          currentPassword: "SenhaErrada#2027!",
+          newEmail: "outro@somaqui.ao",
+        })
+      ).rejects.toThrow(UnauthorizedError);
+
+      const updated = await updateOwnPlatformAdminAccount(testDb, newCtx!, {
+        currentPassword: "NovaPasswordAdmin#2027!",
+        newEmail: "admin.final@somaqui.ao",
+        newName: "Proprietário Final",
+        newPassword: "PasswordFinalAdmin#2028!",
+      });
+      expect(updated.user.email).toBe("admin.final@somaqui.ao");
+      expect(updated.user.name).toBe("Proprietário Final");
+    } finally {
+      await isolated.close();
     }
   });
 });

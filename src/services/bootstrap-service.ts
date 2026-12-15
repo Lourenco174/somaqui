@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { and, desc, eq, gt, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, ne } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import {
   bootstrapInvitations,
@@ -19,7 +19,7 @@ import {
   verifyPassword,
   type AuthContext,
 } from "@/lib/auth";
-import { getOwnerBootstrapToken, type EnvLike } from "@/lib/env";
+import { getAdminResetTokens, getOwnerBootstrapToken, type EnvLike } from "@/lib/env";
 import {
   ConflictError,
   NotFoundError,
@@ -602,4 +602,253 @@ export async function changeUserPassword(
   });
 
   return { ok: true };
+}
+
+/**
+ * Repõe de forma segura o e-mail e a palavra-passe do Administrador Geral da Plataforma
+ * usando a chave secreta configurada no servidor (`SOMAQUI_ADMIN_RESET_TOKEN` ou `OWNER_BOOTSTRAP_TOKEN`).
+ * Revoga todas as sessões anteriores do administrador e regista auditoria imutável.
+ */
+export async function resetPlatformAdminCredentials(
+  db: AppDb,
+  input: {
+    resetToken: string;
+    newEmail: string;
+    newPassword: string;
+    newName?: string;
+  },
+  opts?: { env?: EnvLike }
+) {
+  strongPasswordSchema.parse(input.newPassword);
+  const emailNormalized = input.newEmail.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNormalized)) {
+    throw new ValidationError("Indique um endereço de e-mail válido.");
+  }
+
+  const env = opts?.env ?? process.env;
+  const rawToken = input.resetToken.trim();
+  const validTokens = getAdminResetTokens(env);
+  if (validTokens.length === 0) {
+    throw new UnauthorizedError(
+      "A reposição de administrador não está activada neste servidor (configure OWNER_BOOTSTRAP_TOKEN ou SOMAQUI_ADMIN_RESET_TOKEN na Vercel)."
+    );
+  }
+  const tokenMatched = validTokens.some((t) => safeEqualStrings(rawToken, t));
+  if (!tokenMatched) {
+    throw new UnauthorizedError("Chave de recuperação de administrador inválida.");
+  }
+
+  const now = new Date();
+
+  return db.transaction(async (tx) => {
+    const txDb = tx as unknown as AppDb;
+
+    // 1. Localizar o Administrador Geral actual (não-demo)
+    const platformAdmins = await tx
+      .select({
+        userId: users.id,
+        email: users.email,
+        name: users.name,
+        workspaceId: workspaceMembers.workspaceId,
+      })
+      .from(users)
+      .innerJoin(workspaceMembers, eq(workspaceMembers.userId, users.id))
+      .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
+      .where(and(eq(users.isPlatformAdmin, true), eq(workspaces.isDemo, false)))
+      .orderBy(asc(users.createdAt))
+      .limit(1);
+
+    let target = platformAdmins[0];
+
+    // Se ainda não houver isPlatformAdmin marcado, promover o primeiro ADMIN operacional
+    if (!target) {
+      const fallbackAdmins = await tx
+        .select({
+          userId: users.id,
+          email: users.email,
+          name: users.name,
+          workspaceId: workspaceMembers.workspaceId,
+        })
+        .from(users)
+        .innerJoin(workspaceMembers, eq(workspaceMembers.userId, users.id))
+        .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
+        .where(and(eq(workspaceMembers.role, "ADMIN"), eq(workspaces.isDemo, false)))
+        .orderBy(asc(users.createdAt))
+        .limit(1);
+      target = fallbackAdmins[0];
+    }
+
+    if (!target) {
+      throw new NotFoundError(
+        "Não existe ainda nenhuma conta administradora criada nesta instância. Utilize a activação inicial."
+      );
+    }
+
+    // 2. Garantir que o novo e-mail não pertence a outro utilizador diferente
+    const [emailOwner] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, emailNormalized))
+      .limit(1);
+
+    if (emailOwner && emailOwner.id !== target.userId) {
+      throw new ConflictError("Este endereço de e-mail já está associado a outra conta.");
+    }
+
+    const updatedName = input.newName?.trim() || target.name;
+    const oldEmail = target.email;
+
+    const [updatedUser] = await tx
+      .update(users)
+      .set({
+        email: emailNormalized,
+        name: updatedName,
+        passwordHash: hashPassword(input.newPassword),
+        isActive: true,
+        isPlatformAdmin: true,
+        mustChangePassword: false,
+        passwordUpdatedAt: now,
+      })
+      .where(eq(users.id, target.userId))
+      .returning({
+        id: users.id,
+        email: users.email,
+        name: users.name,
+        isPlatformAdmin: users.isPlatformAdmin,
+      });
+
+    // Sincronizar ownerEmail na licença do proprietário caso correspondesse ao e-mail antigo
+    if (oldEmail.toLowerCase() !== emailNormalized) {
+      await tx
+        .update(workspaceLicenses)
+        .set({ ownerEmail: emailNormalized, updatedAt: now })
+        .where(
+          and(
+            eq(workspaceLicenses.workspaceId, target.workspaceId),
+            eq(workspaceLicenses.ownerEmail, oldEmail)
+          )
+        );
+    }
+
+    // Revogar todas as sessões anteriores deste administrador
+    await tx.delete(sessions).where(eq(sessions.userId, target.userId));
+
+    await recordAudit(txDb, {
+      workspaceId: target.workspaceId,
+      actorUserId: updatedUser.id,
+      actorName: updatedUser.name,
+      action: "PLATFORM_ADMIN_CREDENTIALS_RESET",
+      entityType: "user",
+      entityId: updatedUser.id,
+      summary: `Credenciais do Administrador Geral repostas com segurança (${oldEmail} → ${emailNormalized}). Todas as sessões anteriores foram revogadas.`,
+      after: { email: emailNormalized, name: updatedUser.name },
+    });
+
+    const session = await createSessionRecord(txDb, updatedUser.id, target.workspaceId, {
+      email: updatedUser.email,
+      isDemoWorkspace: false,
+    });
+
+    return {
+      user: updatedUser,
+      workspaceId: target.workspaceId,
+      session,
+    };
+  });
+}
+
+/**
+ * Permite ao Administrador Geral autenticado actualizar o seu próprio nome, e-mail e/ou palavra-passe
+ * directamente no Portal Admin, mediante confirmação da palavra-passe actual.
+ */
+export async function updateOwnPlatformAdminAccount(
+  db: AppDb,
+  ctx: AuthContext,
+  input: {
+    currentPassword: string;
+    newEmail?: string;
+    newName?: string;
+    newPassword?: string;
+  }
+) {
+  if (!ctx.user.isPlatformAdmin) {
+    throw new UnauthorizedError("Acesso reservado ao Administrador Geral.");
+  }
+
+  const [user] = await db.select().from(users).where(eq(users.id, ctx.user.id)).limit(1);
+  if (!user || !verifyPassword(input.currentPassword, user.passwordHash)) {
+    throw new UnauthorizedError("A palavra-passe actual está incorrecta.");
+  }
+
+  const nextEmail = input.newEmail?.trim().toLowerCase() || user.email;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+    throw new ValidationError("Indique um endereço de e-mail válido.");
+  }
+  const nextName = input.newName?.trim() || user.name;
+
+  if (input.newPassword && input.newPassword.length > 0) {
+    strongPasswordSchema.parse(input.newPassword);
+  }
+
+  if (nextEmail !== user.email) {
+    const [dup] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, nextEmail), ne(users.id, user.id)))
+      .limit(1);
+    if (dup) {
+      throw new ConflictError("Este endereço de e-mail já está a ser utilizado por outra conta.");
+    }
+  }
+
+  const now = new Date();
+  const updateData: Record<string, unknown> = {
+    email: nextEmail,
+    name: nextName,
+  };
+  if (input.newPassword && input.newPassword.length > 0) {
+    updateData.passwordHash = hashPassword(input.newPassword);
+    updateData.mustChangePassword = false;
+    updateData.passwordUpdatedAt = now;
+  }
+
+  const [updated] = await db
+    .update(users)
+    .set(updateData)
+    .where(eq(users.id, user.id))
+    .returning({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      isPlatformAdmin: users.isPlatformAdmin,
+    });
+
+  if (nextEmail !== user.email) {
+    await db
+      .update(workspaceLicenses)
+      .set({ ownerEmail: nextEmail, updatedAt: now })
+      .where(
+        and(
+          eq(workspaceLicenses.workspaceId, ctx.workspace.id),
+          eq(workspaceLicenses.ownerEmail, user.email)
+        )
+      );
+  }
+
+  await db
+    .delete(sessions)
+    .where(and(eq(sessions.userId, user.id), ne(sessions.id, ctx.sessionId)));
+
+  await recordAudit(db, {
+    workspaceId: ctx.workspace.id,
+    actorUserId: user.id,
+    actorName: updated.name,
+    action: "PLATFORM_ADMIN_ACCOUNT_UPDATED",
+    entityType: "user",
+    entityId: user.id,
+    summary: `Conta do Administrador Geral actualizada (${user.email} → ${updated.email}).`,
+    after: { email: updated.email, name: updated.name, passwordChanged: Boolean(input.newPassword) },
+  });
+
+  return { user: updated };
 }

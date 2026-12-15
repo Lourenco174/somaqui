@@ -1,22 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  /* Google Workspace / Material Design 3 Design Tokens */
-  --md-surface: #f8fafd;
-  --md-surface-login: #f0f4f9;
-  --md-surface-paper: #f9fbfd;
-  --md-surface-white: #ffffff;
-  --md-surface-search: #e9eef6;
-  --md-primary: #0b57d0;
-  --md-primary-hover: #0842a0;
-  --md-primary-bright: #1a73e8;
-  --md-primary-container: #c2e7ff;
-  --md-on-primary-container: #001d35;
-  --md-accent-teal: #0f967d;
-  --md-ink: #1f1f1f;
-  --md-muted: #444746;
-  --md-outline: #e0e3eb;
-  --md-outline-strong: #c4c7c5;
+  /* Google Workspace Light — ultra-leve, calmo e arejado */
+  --g-bg: #f8f9fa;
+  --g-bg-login: #f0f4f9;
+  --g-bg-paper: #f9fbfd;
+  --g-surface: #ffffff;
+  --g-hover: #f1f3f4;
+  --g-blue: #1a73e8;
+  --g-blue-hover: #1557b0;
+  --g-blue-tint: #e8f0fe;
+  --g-blue-ink: #1967d2;
+  --g-ink: #202124;
+  --g-ink-soft: #3c4043;
+  --g-muted: #5f6368;
+  --g-border: #e8eaed;
+  --g-border-strong: #dadce0;
 }
 
 * {
@@ -25,80 +24,138 @@
 
 html,
 body {
-  background-color: var(--md-surface);
-  color: var(--md-ink);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  background-color: var(--g-bg);
+  color: var(--g-ink);
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Foco acessível estilo Material Design 3 */
+/* Foco acessível discreto estilo Google */
 :focus-visible {
-  outline: 2px solid var(--md-primary-bright);
+  outline: 2px solid var(--g-blue);
   outline-offset: 2px;
 }
 
-/* Harmonização suave de páginas internas para superfícies Google Workspace Material 3 */
-.google-workspace-canvas .bg-\[\#FAF8F2\] {
-  background-color: #f8fafd;
+/* Harmonização global ultra-leve para todas as páginas internas e Portal Admin */
+.google-workspace-canvas {
+  color: var(--g-ink);
+  font-weight: 400;
 }
-.google-workspace-canvas .bg-\[\#FAF8F2\]\/70 {
-  background-color: rgba(240, 244, 249, 0.72);
+
+/* Títulos leves ao estilo Google (nunca carregados ou pesados) */
+.google-workspace-canvas h1 {
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  color: #202124;
+}
+.google-workspace-canvas h2,
+.google-workspace-canvas h3 {
+  font-weight: 500;
+  color: #202124;
+}
+
+/* Suavizar negritos excessivos em páginas legadas para manter leveza visual Google */
+.google-workspace-canvas .font-bold {
+  font-weight: 500;
+}
+.google-workspace-canvas .font-semibold {
+  font-weight: 500;
+}
+
+/* Superfícies e contornos finos (#E8EAED) */
+.google-workspace-canvas .bg-\[\#FAF8F2\],
+.google-workspace-canvas .bg-\[\#F8FAFD\] {
+  background-color: #f8f9fa;
+}
+.google-workspace-canvas .bg-\[\#FAF8F2\]\/70,
+.google-workspace-canvas .bg-\[\#FAF8F2\]\/50 {
+  background-color: #f8f9fa;
 }
 .google-workspace-canvas .border-\[\#E5E1D7\],
 .google-workspace-canvas .border-\[\#ECE8DF\],
 .google-workspace-canvas .border-\[\#DCD6C8\],
-.google-workspace-canvas .border-\[\#D8D3C8\] {
-  border-color: #e0e3eb;
+.google-workspace-canvas .border-\[\#D8D3C8\],
+.google-workspace-canvas .border-\[\#E0E3EB\] {
+  border-color: #e8eaed;
 }
-.google-workspace-canvas .divide-\[\#ECE8DF\] > :not(:last-child) {
-  border-color: #edf0f5;
+.google-workspace-canvas .border-\[\#C4C7C5\] {
+  border-color: #dadce0;
 }
-.google-workspace-canvas .text-\[\#17243A\] {
-  color: #1f1f1f;
+.google-workspace-canvas .divide-\[\#ECE8DF\] > :not(:last-child),
+.google-workspace-canvas .divide-\[\#EDF0F5\] > :not(:last-child) {
+  border-color: #f1f3f4;
+}
+
+/* Cores de texto e acentos Google Blue */
+.google-workspace-canvas .text-\[\#17243A\],
+.google-workspace-canvas .text-\[\#1F1F1F\] {
+  color: #202124;
 }
 .google-workspace-canvas .text-\[\#5A6578\],
-.google-workspace-canvas .text-\[\#4A576B\] {
-  color: #444746;
+.google-workspace-canvas .text-\[\#4A576B\],
+.google-workspace-canvas .text-\[\#444746\] {
+  color: #5f6368;
 }
-.google-workspace-canvas .bg-\[\#17243A\] {
-  background-color: #0b57d0;
+.google-workspace-canvas .bg-\[\#17243A\],
+.google-workspace-canvas .bg-\[\#0B57D0\] {
+  background-color: #1a73e8;
 }
 .google-workspace-canvas .bg-\[\#17243A\]:hover,
+.google-workspace-canvas .bg-\[\#0B57D0\]:hover,
 .google-workspace-canvas .hover\:bg-\[\#233554\]:hover,
-.google-workspace-canvas .hover\:bg-\[\#223454\]:hover {
-  background-color: #0842a0;
+.google-workspace-canvas .hover\:bg-\[\#223454\]:hover,
+.google-workspace-canvas .hover\:bg-\[\#0842A0\]:hover {
+  background-color: #1557b0;
 }
 .google-workspace-canvas .bg-\[\#E9F8F5\] {
   background-color: #e8f0fe;
 }
 .google-workspace-canvas .text-\[\#0F967D\],
-.google-workspace-canvas .text-\[\#0E8A73\] {
-  color: #0b57d0;
+.google-workspace-canvas .text-\[\#0E8A73\],
+.google-workspace-canvas .text-\[\#0B57D0\] {
+  color: #1a73e8;
 }
 .google-workspace-canvas .border-\[\#16B89A\] {
-  border-color: #0b57d0;
+  border-color: #1a73e8;
 }
 
-/* Botões e cartões com toque Material 3 limpo */
+/* Inputs e selects leves estilo Google */
+.google-workspace-canvas input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+.google-workspace-canvas select,
+.google-workspace-canvas textarea {
+  border-color: #dadce0;
+  color: #202124;
+  font-weight: 400;
+}
+.google-workspace-canvas input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+.google-workspace-canvas select:focus,
+.google-workspace-canvas textarea:focus {
+  border-color: #1a73e8;
+}
+
+/* Botão FAB elevado ultra-leve estilo Google Drive */
 .md3-fab {
   background: #ffffff;
-  color: #1f1f1f;
-  border: 1px solid #e0e3eb;
-  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.18), 0 1px 3px 1px rgba(60, 64, 67, 0.1);
+  color: #202124;
+  border: 1px solid #e8eaed;
+  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.16), 0 1px 3px 1px rgba(60, 64, 67, 0.08);
   transition: background-color 150ms ease, box-shadow 150ms ease;
 }
 .md3-fab:hover {
-  background: #edf2fa;
-  box-shadow: 0 2px 6px 2px rgba(60, 64, 67, 0.14), 0 1px 2px rgba(60, 64, 67, 0.18);
+  background: #f1f3f4;
+  box-shadow: 0 2px 6px 2px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.16);
 }
 
+/* Folha A4 limpa estilo Google Docs */
 .google-docs-sheet {
   background: #ffffff;
   border: 1px solid #dadce0;
-  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.14), 0 4px 12px rgba(60, 64, 67, 0.06);
+  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.1), 0 4px 10px rgba(60, 64, 67, 0.04);
 }
 
 @media print {

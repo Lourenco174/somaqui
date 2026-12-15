@@ -2,7 +2,9 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { KeyRound, LogOut, ShieldCheck } from "lucide-react";
+import { CheckCircle2, LogOut, Settings, ShieldCheck, X } from "lucide-react";
+import { PasswordInput } from "@/components/password-input";
+import { SomaquiWordmark } from "@/components/somaqui-logo";
 import type { StorageMode } from "@/db";
 
 interface AdminShellProps {
@@ -12,67 +14,231 @@ interface AdminShellProps {
 }
 
 /**
- * Shell totalmente independente do software de contabilidade.
- * Dedicado exclusivamente à administração da plataforma Somaqui (licenças, empresas e utilizadores).
+ * Portal Admin independente do software de contabilidade, com estética leve estilo Google Admin Console.
+ * Inclui gestão da própria conta de administrador (alterar nome, e-mail e palavra-passe).
  */
 export function AdminShell({ user, storage, children }: AdminShellProps) {
   const [loggingOut, setLoggingOut] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+
+  const [displayUser, setDisplayUser] = useState(user);
+  const [newName, setNewName] = useState(user.name);
+  const [newEmail, setNewEmail] = useState(user.email);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+  const [saveOk, setSaveOk] = useState<string | null>(null);
 
   async function handleLogout() {
     setLoggingOut(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {
-      window.location.assign("/admin/login");
+      window.location.assign("/login");
+    }
+  }
+
+  async function handleSaveAccount(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setSaveErr(null);
+    setSaveOk(null);
+    try {
+      const res = await fetch("/api/admin/account", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword,
+          newName: newName.trim(),
+          newEmail: newEmail.trim(),
+          newPassword: newPassword.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setSaveErr(data.error ?? "Não foi possível actualizar a conta.");
+        return;
+      }
+      if (data.user) setDisplayUser(data.user);
+      setCurrentPassword("");
+      setNewPassword("");
+      setSaveOk("Credenciais do administrador actualizadas com sucesso.");
+    } catch {
+      setSaveErr("Erro de ligação ao servidor.");
+    } finally {
+      setSaving(false);
     }
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F6F9] text-[#17243A]">
-      <header className="sticky top-0 z-30 border-b border-[#1E2E4A] bg-[#0F1A2B] text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen flex flex-col bg-[#F8F9FA] text-[#202124]">
+      <header className="sticky top-0 z-30 h-14 border-b border-[#E8EAED] bg-white/95 backdrop-blur-xs">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
             <Link
               href="/admin"
-              className="inline-flex items-center gap-2.5 focus-visible:outline-2 rounded-md"
+              className="inline-flex items-center gap-2.5 focus-visible:outline-2 rounded-full"
             >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#16B89A]/20 border border-[#16B89A]/50">
-                <KeyRound className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
+              <SomaquiWordmark className="h-6 w-auto" />
+              <span className="rounded-full bg-[#E8F0FE] text-[#1967D2] px-2.5 py-0.5 text-xs font-medium">
+                Admin
               </span>
-              <div className="leading-tight">
-                <div className="text-sm font-bold tracking-tight text-white">
-                  Somaqui · Portal Admin
-                </div>
-                <div className="text-[11px] text-[#9EB0C9]">
-                  Gestão de Licenças, Empresas e Utilizadores
-                </div>
-              </div>
             </Link>
-            <span className="hidden md:inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
+            <span className="hidden md:inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] text-[#137333] px-2.5 py-0.5 text-[11px] font-medium">
               <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-              {storage.isPersistent ? "PostgreSQL Produção" : storage.label}
+              {storage.isPersistent ? "Produção activa" : storage.label}
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="hidden sm:flex flex-col items-end leading-tight">
-              <span className="text-xs font-semibold text-white">{user.name}</span>
-              <span className="text-[11px] text-[#9EB0C9]">{user.email}</span>
+          <div className="flex items-center gap-2">
+            <div className="hidden sm:flex flex-col items-end leading-tight mr-1">
+              <span className="text-xs font-medium text-[#202124]">{displayUser.name}</span>
+              <span className="text-[11px] text-[#5F6368]">{displayUser.email}</span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSaveErr(null);
+                setSaveOk(null);
+                setAccountOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-3 py-1.5 text-xs font-medium text-[#3C4043] cursor-pointer transition-colors"
+            >
+              <Settings className="h-3.5 w-3.5 text-[#5F6368]" aria-hidden="true" />
+              <span>Minha conta</span>
+            </button>
+
             <button
               type="button"
               disabled={loggingOut}
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 hover:bg-white/15 px-3 py-1.5 text-xs font-medium text-white cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-full hover:bg-[#F1F3F4] px-3 py-1.5 text-xs text-[#5F6368] hover:text-[#202124] cursor-pointer disabled:opacity-50 transition-colors"
             >
-              <LogOut className="h-3.5 w-3.5 text-[#16B89A]" aria-hidden="true" />
-              <span>{loggingOut ? "A sair..." : "Terminar sessão"}</span>
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{loggingOut ? "A sair..." : "Sair"}</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">{children}</main>
+      <main className="google-workspace-canvas flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+        <div className="rounded-3xl bg-white border border-[#E8EAED] p-5 sm:p-8">{children}</div>
+      </main>
+
+      {/* Modal leve estilo Google para alterar e-mail e palavra-passe do Admin */}
+      {accountOpen ? (
+        <div
+          className="fixed inset-0 z-50 bg-[#202124]/35 flex items-center justify-center p-4"
+          onClick={() => setAccountOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Conta do Administrador"
+            className="w-full max-w-md rounded-[28px] bg-white p-6 sm:p-7 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-normal text-[#202124]">Minha conta Admin</h2>
+                <p className="text-xs text-[#5F6368] mt-0.5">
+                  Actualize o seu e-mail de acesso ou defina uma nova palavra-passe.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setAccountOpen(false)}
+                className="rounded-full p-1.5 text-[#5F6368] hover:bg-[#F1F3F4] cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {saveOk ? (
+              <div className="rounded-2xl bg-[#E6F4EA] px-3.5 py-2.5 text-xs text-[#137333] flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{saveOk}</span>
+              </div>
+            ) : null}
+
+            {saveErr ? (
+              <div role="alert" className="rounded-2xl bg-[#FCE8E6] px-3.5 py-2.5 text-xs text-[#C5221F]">
+                {saveErr}
+              </div>
+            ) : null}
+
+            <form onSubmit={handleSaveAccount} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-[#5F6368] mb-1">Nome</label>
+                <input
+                  type="text"
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  className="w-full rounded-lg border border-[#DADCE0] px-3 py-2 text-sm text-[#202124] focus:border-[#1A73E8] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#5F6368] mb-1">E-mail do Admin</label>
+                <input
+                  type="email"
+                  required
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  className="w-full rounded-lg border border-[#DADCE0] px-3 py-2 text-sm text-[#202124] focus:border-[#1A73E8] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#5F6368] mb-1">
+                  Palavra-passe actual (obrigatória)
+                </label>
+                <PasswordInput
+                  required
+                  value={currentPassword}
+                  onChange={setCurrentPassword}
+                  autoComplete="current-password"
+                  placeholder="Confirme a palavra-passe actual"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#5F6368] mb-1">
+                  Nova palavra-passe (opcional)
+                </label>
+                <PasswordInput
+                  value={newPassword}
+                  onChange={setNewPassword}
+                  autoComplete="new-password"
+                  showRequirements
+                  placeholder="Deixe vazio para manter a actual"
+                />
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAccountOpen(false)}
+                  className="rounded-full border border-[#DADCE0] px-4 py-2 text-xs font-medium text-[#3C4043] hover:bg-[#F1F3F4] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-5 py-2 text-xs font-medium text-white cursor-pointer"
+                >
+                  {saving ? "A guardar..." : "Guardar alterações"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

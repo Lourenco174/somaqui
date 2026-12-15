@@ -11,8 +11,8 @@ export function SomaquiWordmark({
   className?: string;
   variant?: "color" | "inverse" | "mono";
 }) {
-  const mainColor = variant === "inverse" ? "#FFFFFF" : "#1F1F1F";
-  const tailColor = variant === "mono" ? "#1F1F1F" : "#0B57D0";
+  const mainColor = variant === "inverse" ? "#FFFFFF" : "#202124";
+  const tailColor = variant === "mono" ? "#202124" : "#1A73E8";
 
   return (
     <svg

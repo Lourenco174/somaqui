@@ -54,14 +54,14 @@ export function PasswordInput({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className={`w-full rounded-lg border border-[#747775] bg-white px-3.5 py-2.5 pr-11 text-sm text-[#1F1F1F] placeholder:text-[#747775] focus:border-[#0B57D0] focus:ring-2 focus:ring-[#0B57D0]/15 focus:outline-none disabled:bg-[#F8FAFD] transition-colors ${className}`}
+          className={`w-full rounded-lg border border-[#DADCE0] bg-white px-3.5 py-2.5 pr-11 text-sm text-[#202124] placeholder:text-[#80868B] focus:border-[#1A73E8] focus:outline-none disabled:bg-[#F8F9FA] transition-colors ${className}`}
         />
         <button
           type="button"
           tabIndex={-1}
           aria-label={visible ? "Ocultar palavra-passe" : "Mostrar palavra-passe"}
           onClick={() => setVisible((v) => !v)}
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#444746] hover:text-[#1F1F1F] hover:bg-[#F0F4F9] rounded-full p-1.5 cursor-pointer transition-colors"
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5F6368] hover:text-[#202124] hover:bg-[#F1F3F4] rounded-full p-1.5 cursor-pointer transition-colors"
         >
           {visible ? (
             <EyeOff className="h-4 w-4" aria-hidden="true" />

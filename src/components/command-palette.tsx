@@ -92,17 +92,17 @@ export function CommandPalette() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="Pesquisar empresas, contas PGCA, documentos ou Ctrl+K"
-        className="w-full max-w-[540px] h-11 flex items-center justify-between gap-3 rounded-full bg-[#E9EEF6] hover:bg-[#DFE6F1] px-4 text-sm text-[#444746] transition-colors cursor-pointer min-w-0"
+        aria-label="Pesquisar no Somaqui (Ctrl+K)"
+        className="w-full max-w-[480px] h-10 flex items-center justify-between gap-3 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] px-4 text-sm text-[#5F6368] transition-colors cursor-pointer min-w-0"
       >
-        <span className="flex items-center gap-3 min-w-0">
-          <Search className="h-4 w-4 text-[#444746] shrink-0" aria-hidden="true" />
-          <span className="truncate text-[13.5px]">
-            Pesquisar empresas, contas PGCA, documentos...
+        <span className="flex items-center gap-2.5 min-w-0">
+          <Search className="h-4 w-4 text-[#5F6368] shrink-0" aria-hidden="true" />
+          <span className="truncate text-[13.5px] font-normal">
+            Pesquisar no Somaqui
           </span>
         </span>
-        <kbd className="hidden md:inline-flex shrink-0 rounded-full bg-white/85 border border-[#DADCE0] px-2 py-0.5 text-[11px] font-mono text-[#444746]">
-          Ctrl+K
+        <kbd className="hidden md:inline-flex shrink-0 rounded-full bg-white/90 border border-[#DADCE0] px-2 py-0.5 text-[10px] font-mono text-[#5F6368]">
+          Ctrl K
         </kbd>
       </button>
     );

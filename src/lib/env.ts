@@ -69,6 +69,20 @@ export function getOwnerBootstrapToken(env: EnvLike = process.env): string | nul
   return raw.length >= 32 ? raw : null;
 }
 
+/**
+ * Chave de recuperação do Administrador Geral da Plataforma (configurada na Vercel).
+ * Aceita `SOMAQUI_ADMIN_RESET_TOKEN` (>= 16 chars) ou, por conveniência segura,
+ * o próprio `OWNER_BOOTSTRAP_TOKEN` (>= 32 chars) já existente na Vercel.
+ */
+export function getAdminResetTokens(env: EnvLike = process.env): string[] {
+  const tokens: string[] = [];
+  const reset = env.SOMAQUI_ADMIN_RESET_TOKEN?.trim() ?? "";
+  if (reset.length >= 16) tokens.push(reset);
+  const bootstrap = getOwnerBootstrapToken(env);
+  if (bootstrap && !tokens.includes(bootstrap)) tokens.push(bootstrap);
+  return tokens;
+}
+
 export function isUsingExplicitSessionSecret(env: EnvLike = process.env): boolean {
   const s = env.SESSION_SECRET?.trim() ?? "";
   return s.length >= 16;

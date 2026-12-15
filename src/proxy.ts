@@ -6,9 +6,8 @@ import { SESSION_COOKIE_NAME, verifySignedSessionToken } from "@/lib/session-tok
 /**
  * Proxy de protecção de rotas e segurança HTTP (Next.js 16):
  * - Em `/api/*`, valida origem CSRF em pedidos mutáveis (`POST`, `PUT`, `PATCH`, `DELETE`).
- * - Em `/admin/login`, permite acesso público ao ecrã autónomo do Portal Admin.
- * - Em `/admin` e `/admin/*`, redirecciona sem sessão para `/admin/login` (separado do software contabilístico).
- * - Nas páginas de contabilidade, redirecciona sem sessão para `/login`.
+ * - Login único (`/login`) para contabilidade e Portal Admin — a credencial decide o destino.
+ * - `/admin/login` redirecciona directamente para `/login?next=/admin`.
  */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -27,9 +26,11 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // O ecrã de login do Portal Admin é autónomo e acessível sem sessão
+  // Login unificado: /admin/login redirecciona para o mesmo /login
   if (pathname === "/admin/login") {
-    return NextResponse.next();
+    const unified = new URL("/login", request.url);
+    unified.searchParams.set("next", "/admin");
+    return NextResponse.redirect(unified);
   }
 
   const rawToken = request.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -38,18 +39,12 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const isAdminPath = pathname === "/admin" || pathname.startsWith("/admin/");
-  const loginUrl = new URL(isAdminPath ? "/admin/login" : "/login", request.url);
+  const loginUrl = new URL("/login", request.url);
   if (verification.reason === "expired" || verification.reason === "invalid") {
     loginUrl.searchParams.set("reason", "expired");
   }
   const requestedPath = `${pathname}${search}`;
-  if (
-    !isAdminPath &&
-    requestedPath &&
-    requestedPath !== "/" &&
-    requestedPath.startsWith("/")
-  ) {
+  if (requestedPath && requestedPath !== "/" && requestedPath.startsWith("/")) {
     loginUrl.searchParams.set("next", requestedPath);
   }
 

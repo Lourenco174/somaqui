@@ -330,18 +330,16 @@ export default function AdminPortalPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-[#17243A]">
-          Portal Admin — Licenças, Empresas e Utilizadores
+        <h1 className="text-[22px] font-normal tracking-[-0.015em] text-[#202124]">
+          Licenças e Clientes
         </h1>
-        <p className="text-sm text-[#5A6578] mt-0.5">
-          Crie escritórios e empresas com todos os dados fiscais/comerciais, atribua licenças de{" "}
-          <strong>7 dias de teste</strong>, <strong>Mensal</strong> ou <strong>Anual</strong> e
-          active utilizadores por e-mail com link único seguro.
+        <p className="text-xs text-[#5F6368] mt-0.5">
+          Gira escritórios, planos (7 dias, Mensal, Anual) e convites de utilizadores.
         </p>
       </div>
 
       {/* KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 text-xs">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 divide-y sm:divide-y-0 sm:divide-x divide-[#E8EAED] rounded-2xl border border-[#E8EAED] bg-[#F8F9FA]/70 text-xs">
         {[
           { label: "Escritórios", val: data.kpis.totalWorkspaces },
           { label: "Teste 7 dias", val: data.kpis.trial7dCount },
@@ -351,9 +349,9 @@ export default function AdminPortalPage() {
           { label: "Empresas", val: data.kpis.totalCompanies },
           { label: "Utilizadores", val: data.kpis.totalUsers },
         ].map((k) => (
-          <div key={k.label} className="rounded-xl border border-[#E5E1D7] bg-white px-3.5 py-3">
-            <div className="text-[#5A6578]">{k.label}</div>
-            <div className="text-xl font-bold text-[#17243A] mt-0.5">{k.val}</div>
+          <div key={k.label} className="px-4 py-3">
+            <div className="text-[#5F6368]">{k.label}</div>
+            <div className="text-xl font-normal tabular-nums text-[#202124] mt-0.5">{k.val}</div>
           </div>
         ))}
       </div>

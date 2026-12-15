@@ -18,116 +18,109 @@ type BadgeConfig = {
 };
 
 const MAP: Record<string, BadgeConfig> = {
-  // Documentos
   TO_PROCESS: {
     label: "Por tratar",
-    className: "bg-amber-50 text-amber-900 border-amber-200",
+    className: "bg-[#FEF7E0] text-[#B06000]",
     Icon: Clock,
   },
   IN_REVIEW: {
     label: "Em análise",
-    className: "bg-sky-50 text-sky-900 border-sky-200",
+    className: "bg-[#E8F0FE] text-[#1967D2]",
     Icon: Eye,
   },
   PENDING: {
     label: "Pendente",
-    className: "bg-orange-50 text-orange-900 border-orange-200",
+    className: "bg-[#FEF7E0] text-[#B06000]",
     Icon: AlertTriangle,
   },
   POSTED: {
     label: "Publicado",
-    className: "bg-emerald-50 text-emerald-900 border-emerald-200",
+    className: "bg-[#E6F4EA] text-[#137333]",
     Icon: CheckCircle2,
   },
-  // Lançamentos
   DRAFT: {
     label: "Rascunho",
-    className: "bg-slate-100 text-slate-800 border-slate-200",
+    className: "bg-[#F1F3F4] text-[#5F6368]",
     Icon: FileEdit,
   },
   SUBMITTED: {
     label: "Para revisão",
-    className: "bg-sky-50 text-sky-900 border-sky-200",
+    className: "bg-[#E8F0FE] text-[#1967D2]",
     Icon: Eye,
   },
   REVERSED: {
     label: "Estornado",
-    className: "bg-rose-50 text-rose-900 border-rose-200",
+    className: "bg-[#FCE8E6] text-[#C5221F]",
     Icon: RotateCcw,
   },
-  // Períodos
   OPEN: {
     label: "Aberto",
-    className: "bg-emerald-50 text-emerald-900 border-emerald-200",
+    className: "bg-[#E6F4EA] text-[#137333]",
     Icon: Unlock,
   },
   CLOSED: {
     label: "Fechado",
-    className: "bg-slate-100 text-slate-800 border-slate-300",
+    className: "bg-[#F1F3F4] text-[#5F6368]",
     Icon: Lock,
   },
-  // Tarefas
   TODO: {
     label: "Por fazer",
-    className: "bg-slate-100 text-slate-800 border-slate-200",
+    className: "bg-[#F1F3F4] text-[#5F6368]",
     Icon: Clock,
   },
   IN_PROGRESS: {
     label: "Em curso",
-    className: "bg-sky-50 text-sky-900 border-sky-200",
+    className: "bg-[#E8F0FE] text-[#1967D2]",
     Icon: Eye,
   },
   WAITING: {
     label: "A aguardar",
-    className: "bg-amber-50 text-amber-900 border-amber-200",
+    className: "bg-[#FEF7E0] text-[#B06000]",
     Icon: AlertTriangle,
   },
   DONE: {
     label: "Concluída",
-    className: "bg-emerald-50 text-emerald-900 border-emerald-200",
+    className: "bg-[#E6F4EA] text-[#137333]",
     Icon: CheckCircle2,
   },
-  // Empresas
   ACTIVE: {
     label: "Activa",
-    className: "bg-emerald-50 text-emerald-900 border-emerald-200",
+    className: "bg-[#E6F4EA] text-[#137333]",
     Icon: CheckCircle2,
   },
   ARCHIVED: {
     label: "Arquivada",
-    className: "bg-slate-100 text-slate-700 border-slate-300",
+    className: "bg-[#F1F3F4] text-[#5F6368]",
     Icon: Archive,
   },
-  // Fecho empresa
   BLOCKED: {
     label: "Com pendências",
-    className: "bg-amber-50 text-amber-900 border-amber-200",
+    className: "bg-[#FEF7E0] text-[#B06000]",
     Icon: AlertTriangle,
   },
   READY: {
-    label: "Pronto p/ fecho",
-    className: "bg-emerald-50 text-emerald-900 border-emerald-200",
+    label: "Pronto",
+    className: "bg-[#E6F4EA] text-[#137333]",
     Icon: CheckCircle2,
   },
-  // Plano de contas validação
   PENDING_VALIDATION: {
     label: "Por validar",
-    className: "bg-amber-50 text-amber-900 border-amber-200",
+    className: "bg-[#FEF7E0] text-[#B06000]",
     Icon: AlertTriangle,
   },
   VALIDATED: {
     label: "Validada",
-    className: "bg-emerald-50 text-emerald-900 border-emerald-200",
+    className: "bg-[#E6F4EA] text-[#137333]",
     Icon: CheckCircle2,
   },
   APPLIED: {
     label: "Aplicado",
-    className: "bg-emerald-50 text-emerald-900 border-emerald-200",
+    className: "bg-[#E6F4EA] text-[#137333]",
     Icon: CheckCircle2,
   },
   ROLLED_BACK: {
     label: "Revertido",
-    className: "bg-slate-100 text-slate-700 border-slate-300",
+    className: "bg-[#F1F3F4] text-[#5F6368]",
     Icon: RotateCcw,
   },
 };
@@ -141,15 +134,15 @@ export function StatusBadge({
 }) {
   const cfg = MAP[status] ?? {
     label: status,
-    className: "bg-slate-100 text-slate-800 border-slate-200",
+    className: "bg-[#F1F3F4] text-[#5F6368]",
     Icon: Clock,
   };
   const Icon = cfg.Icon;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${cfg.className}`}
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${cfg.className}`}
     >
-      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span>{overrideLabel ?? cfg.label}</span>
     </span>
   );

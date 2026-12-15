@@ -210,14 +210,14 @@ function DocumentosInner() {
 
   return (
     <div className="space-y-6">
-      {/* Cabeçalho estilo Google Drive Workspace */}
+      {/* Cabeçalho limpo estilo Google Drive */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-normal tracking-tight text-[#1F1F1F]">
-            Documentos &amp; Arquivo Digital
+          <h1 className="text-[22px] font-normal tracking-[-0.015em] text-[#202124]">
+            Documentos
           </h1>
-          <p className="text-sm text-[#444746] mt-0.5">
-            Gestão de facturas, recibos e extractos por empresa com OCR privado e detecção de duplicados.
+          <p className="text-xs text-[#5F6368] mt-0.5">
+            Carregue facturas ou registe documentos para lançar em 1 clique.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
@@ -229,9 +229,9 @@ function DocumentosInner() {
                 "lote;data;conta;descricao;debito;credito\nMOV-001;2026-12-02;75.2.12;Consumo energia ENDE;85000,00;0,00\nMOV-001;2026-12-02;43.1.1;Pagamento via Banco AOA;0,00;85000,00"
               )
             }
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#F0F4F9] px-3.5 py-2 text-xs font-medium text-[#1F1F1F] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-full hover:bg-[#F1F3F4] px-3 py-1.5 text-xs text-[#5F6368] hover:text-[#202124] transition-colors cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5 text-[#0B57D0]" /> Template Movimentos
+            <Download className="h-3.5 w-3.5" /> CSV Movimentos
           </button>
           <button
             type="button"
@@ -241,22 +241,22 @@ function DocumentosInner() {
                 "data;descricao;referencia;valor;saldo\n2026-12-02;Transferência recebida Cliente;TRF-001;450000,00;2950000,00\n2026-12-05;Pagamento energia ENDE;PAG-002;-85000,00;2865000,00"
               )
             }
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#F0F4F9] px-3.5 py-2 text-xs font-medium text-[#1F1F1F] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-full hover:bg-[#F1F3F4] px-3 py-1.5 text-xs text-[#5F6368] hover:text-[#202124] transition-colors cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5 text-[#0B57D0]" /> Template Extracto
+            <Download className="h-3.5 w-3.5" /> CSV Extracto
           </button>
           <Link
             href="/migracao"
-            className="inline-flex items-center gap-1 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#F0F4F9] px-3.5 py-2 text-xs font-medium text-[#1F1F1F] transition-colors"
+            className="inline-flex items-center gap-1 rounded-full hover:bg-[#F1F3F4] px-3 py-1.5 text-xs text-[#5F6368] hover:text-[#202124] transition-colors"
           >
-            Importar em lote →
+            Importar lote
           </Link>
           <button
             type="button"
             onClick={() => setShowForm((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] px-4 py-2 text-sm font-medium text-white shadow-xs transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-4 py-2 text-xs font-medium text-white transition-colors cursor-pointer"
           >
-            {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+            {showForm ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
             <span>{showForm ? "Fechar" : "Registar documento"}</span>
           </button>
         </div>
