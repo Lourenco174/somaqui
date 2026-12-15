@@ -4,10 +4,9 @@ import React, { useState } from "react";
 import { AlertTriangle, KeyRound, ShieldCheck } from "lucide-react";
 import { PasswordInput } from "@/components/password-input";
 import { SomaquiWordmark } from "@/components/somaqui-logo";
-import type { StorageMode } from "@/db";
 
 interface AdminLoginClientProps {
-  storage: StorageMode | null;
+  isPersistent: boolean;
   reason: string | null;
   configError: string | null;
   ownerBootstrapRequired: boolean;
@@ -15,14 +14,14 @@ interface AdminLoginClientProps {
 }
 
 export function AdminLoginClient({
-  storage,
+  isPersistent,
   reason,
   configError,
   ownerBootstrapRequired,
   bootstrapTokenConfigured,
 }: AdminLoginClientProps) {
   const showBootstrap =
-    !configError && ownerBootstrapRequired && Boolean(storage?.isPersistent);
+    !configError && ownerBootstrapRequired && isPersistent;
   const [mode, setMode] = useState<"login" | "bootstrap">(showBootstrap ? "bootstrap" : "login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

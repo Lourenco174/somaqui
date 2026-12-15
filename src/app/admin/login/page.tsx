@@ -1,6 +1,6 @@
 import React from "react";
 import { redirect } from "next/navigation";
-import { ensureDbReady, getDb, getStorageMode, type StorageMode } from "@/db";
+import { ensureDbReady, getDb, getStorageMode } from "@/db";
 import { getSessionResolution } from "@/lib/auth";
 import { ConfigurationError } from "@/lib/errors";
 import { getProductionSetupStatus } from "@/services/bootstrap-service";
@@ -15,7 +15,7 @@ export default async function AdminLoginPage({
 }) {
   const params = await searchParams;
   let reason = params.reason === "expired" ? "expired" : null;
-  let storage: StorageMode | null = null;
+  let isPersistent = false;
   let configError: string | null = null;
   let ownerBootstrapRequired = false;
   let bootstrapTokenConfigured = false;
@@ -27,7 +27,7 @@ export default async function AdminLoginPage({
       getSessionResolution(),
       getStorageMode(),
     ]);
-    storage = mode;
+    isPersistent = Boolean(mode.isPersistent);
 
     if (resolution.status === "authenticated" && resolution.ctx.user.isPlatformAdmin) {
       redirect("/admin");
@@ -49,7 +49,7 @@ export default async function AdminLoginPage({
 
   return (
     <AdminLoginClient
-      storage={storage}
+      isPersistent={isPersistent}
       reason={reason}
       configError={configError}
       ownerBootstrapRequired={ownerBootstrapRequired}
