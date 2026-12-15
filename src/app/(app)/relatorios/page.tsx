@@ -8,6 +8,7 @@ import { LoadErrorBanner } from "@/components/load-error-banner";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
+import { pickDefaultPeriod } from "@/lib/periods";
 import { StatusBadge } from "@/components/status-badge";
 
 type ReportTab = "trial-balance" | "ledger" | "journal" | "saft" | "telemetry" | "audit";
@@ -20,6 +21,8 @@ interface PeriodOpt {
   id: string;
   companyId: string;
   name: string;
+  startDate: string;
+  endDate: string;
   status: string;
 }
 interface AccountOpt {
@@ -46,7 +49,8 @@ function RelatoriosInner() {
   const [companyId, setCompanyId] = useState(searchParams.get("companyId") ?? "");
   const [periodId, setPeriodId] = useState(searchParams.get("periodId") ?? "");
   const [journalId, setJournalId] = useState("");
-  const [accountId, setAccountId] = useState(searchParams.get("accountId") ?? "");
+  const [ledgerAccountId, setLedgerAccountId] = useState(searchParams.get("accountId") ?? "");
+  const [journalAccountId, setJournalAccountId] = useState("");
 
   const [trialData, setTrialData] = useState<any>(null);
   const [ledgerData, setLedgerData] = useState<any>(null);
@@ -78,7 +82,7 @@ function RelatoriosInner() {
           setCompanyId(chosenCompany);
         }
         if (chosenCompany && !periodId) {
-          const openP = pers.find((p) => p.companyId === chosenCompany && p.status === "OPEN");
+          const openP = pickDefaultPeriod(pers, chosenCompany);
           if (openP) setPeriodId(openP.id);
         }
       } catch (err) {
@@ -106,7 +110,7 @@ function RelatoriosInner() {
         const accs: AccountOpt[] = aJson.accounts ?? [];
         setAccounts(accs);
         setJournals(jJson.journals ?? []);
-        if (!accountId && accs.length > 0) setAccountId(accs[0].id);
+        if (!ledgerAccountId && accs.length > 0) setLedgerAccountId(accs[0].id);
       } catch (err) {
         if (active) {
           setLoadError(err instanceof Error ? err.message : "Erro ao carregar contas e diários.");
@@ -116,7 +120,7 @@ function RelatoriosInner() {
     return () => {
       active = false;
     };
-  }, [companyId, accountId]);
+  }, [companyId, ledgerAccountId]);
 
   const loadReport = useCallback(async () => {
     setLoadError(null);
@@ -157,10 +161,10 @@ function RelatoriosInner() {
       if (tab === "trial-balance") {
         setTrialData(await apiFetchJson(`/api/reports/trial-balance?${qs}`));
       } else if (tab === "journal") {
-        if (accountId) qs.set("accountId", accountId);
+        if (journalAccountId) qs.set("accountId", journalAccountId);
         setJournalData(await apiFetchJson(`/api/reports/journal?${qs}`));
-      } else if (tab === "ledger" && accountId) {
-        qs.set("accountId", accountId);
+      } else if (tab === "ledger" && ledgerAccountId) {
+        qs.set("accountId", ledgerAccountId);
         setLedgerData(await apiFetchJson(`/api/reports/ledger?${qs}`));
       } else if (tab === "saft") {
         const sqs = new URLSearchParams({ companyId, mode: "validate", fiscalYear: saftYear });
@@ -172,7 +176,7 @@ function RelatoriosInner() {
     } finally {
       setLoading(false);
     }
-  }, [tab, companyId, periodId, journalId, accountId, saftYear]);
+  }, [tab, companyId, periodId, journalId, ledgerAccountId, journalAccountId, saftYear]);
 
   useEffect(() => {
     loadReport();
@@ -186,12 +190,12 @@ function RelatoriosInner() {
     if (periodId) qs.set("periodId", periodId);
     if (journalId) qs.set("journalId", journalId);
     if (tab === "ledger") {
-      if (!accountId) return null;
-      qs.set("accountId", accountId);
+      if (!ledgerAccountId) return null;
+      qs.set("accountId", ledgerAccountId);
       return `/api/reports/ledger?${qs}`;
     }
     if (tab === "journal") {
-      if (accountId) qs.set("accountId", accountId);
+      if (journalAccountId) qs.set("accountId", journalAccountId);
       return `/api/reports/journal?${qs}`;
     }
     return `/api/reports/trial-balance?${qs}`;
@@ -259,9 +263,10 @@ function RelatoriosInner() {
           onChange={(e) => {
             const cid = e.target.value;
             setCompanyId(cid);
-            const openP = periods.find((p) => p.companyId === cid && p.status === "OPEN");
+            const openP = pickDefaultPeriod(periods, cid);
             setPeriodId(openP?.id ?? "");
-            setAccountId("");
+            setLedgerAccountId("");
+            setJournalAccountId("");
             setJournalId("");
           }}
           className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
@@ -309,8 +314,12 @@ function RelatoriosInner() {
         {tab === "ledger" || tab === "journal" ? (
           <select
             aria-label="Conta"
-            value={accountId}
-            onChange={(e) => setAccountId(e.target.value)}
+            value={tab === "ledger" ? ledgerAccountId : journalAccountId}
+            onChange={(e) =>
+              tab === "ledger"
+                ? setLedgerAccountId(e.target.value)
+                : setJournalAccountId(e.target.value)
+            }
             className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
           >
             {tab === "journal" ? <option value="">Todas as contas</option> : null}
@@ -380,7 +389,7 @@ function RelatoriosInner() {
                           <button
                             type="button"
                             onClick={() => {
-                              setAccountId(r.accountId);
+                              setLedgerAccountId(r.accountId);
                               setTab("ledger");
                             }}
                             className="text-left font-medium text-[#17243A] hover:text-[#0E8A73] cursor-pointer"
@@ -646,12 +655,14 @@ function RelatoriosInner() {
                 <div className="rounded-lg bg-[#FAF8F2] p-3">
                   <div className="text-[#5A6578]">Intervalo</div>
                   <div className="font-semibold text-[#17243A]">
-                    {saftData.summary.startDate} → {saftData.summary.endDate}
+                    {formatDateAO(saftData.summary.startDate)} → {formatDateAO(saftData.summary.endDate)}
                   </div>
                 </div>
                 <div className="rounded-lg bg-[#FAF8F2] p-3">
-                  <div className="text-[#5A6578]">Contas exportadas</div>
-                  <div className="font-semibold text-[#17243A]">{saftData.summary.accountsCount}</div>
+                  <div className="text-[#5A6578]">Contas / Terceiros</div>
+                  <div className="font-semibold text-[#17243A]">
+                    {saftData.summary.accountsCount} / {(saftData.summary.customersCount ?? 0) + (saftData.summary.suppliersCount ?? 0)}
+                  </div>
                 </div>
                 <div className="rounded-lg bg-[#FAF8F2] p-3">
                   <div className="text-[#5A6578]">Lançamentos</div>

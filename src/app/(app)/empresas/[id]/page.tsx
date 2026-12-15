@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Lock,
   Plus,
+  Trash2,
   Unlock,
 } from "lucide-react";
 import {
@@ -18,22 +19,52 @@ import {
 } from "@/components/company-chart-tab";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
+import { ANGOLA_PROVINCES_21 } from "@/lib/angola-tax";
 import { apiFetchJson, ClientApiError } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
+
+interface CounterpartyItem {
+  id: string;
+  kind: "CUSTOMER" | "SUPPLIER" | "BOTH";
+  code: string;
+  name: string;
+  nif: string;
+  accountCode: string | null;
+  accountName: string | null;
+  taxResidency: string;
+  countryCode: string;
+  city: string;
+  province: string;
+  withholdingRegime: string;
+  vatWithholdingRegime: string;
+  isActive: boolean;
+}
 
 interface CompanyDetailPayload {
   company: {
     id: string;
     name: string;
+    commercialName?: string;
     nif: string;
     defaultCurrency: string;
     sectorRegime?: string;
+    address?: string;
+    municipality?: string;
+    city?: string;
+    province?: string;
+    postalCode?: string;
+    commercialRegistry?: string;
+    phone?: string;
+    contactEmail?: string;
+    taxEntity?: string;
+    softwareValidationNumber?: string;
     status: string;
     notes: string;
   };
   chartMeta?: ChartMetaPayload | null;
   importBatches?: ImportBatchItem[];
+  counterparties?: CounterpartyItem[];
   periods: {
     id: string;
     name: string;
@@ -81,7 +112,7 @@ interface CompanyDetailPayload {
   }[];
 }
 
-type TabId = "resumo" | "periodos" | "contas" | "diarios" | "movimentos";
+type TabId = "resumo" | "periodos" | "contas" | "terceiros" | "diarios" | "movimentos";
 
 export default function CompanyDetailPage() {
   const params = useParams<{ id: string }>();
@@ -94,16 +125,42 @@ export default function CompanyDetailPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  // Forms
+  // Forms — dados fiscais completos da empresa
   const [editName, setEditName] = useState("");
+  const [editCommercialName, setEditCommercialName] = useState("");
   const [editNif, setEditNif] = useState("");
+  const [editAddress, setEditAddress] = useState("");
+  const [editMunicipality, setEditMunicipality] = useState("");
+  const [editProvince, setEditProvince] = useState("");
+  const [editPostalCode, setEditPostalCode] = useState("");
+  const [editRegistry, setEditRegistry] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editTaxEntity, setEditTaxEntity] = useState("Sede");
+  const [editSoftwareValNum, setEditSoftwareValNum] = useState("0");
   const [editNotes, setEditNotes] = useState("");
+
+  // Form — terceiros (Clientes / Fornecedores)
+  const [cpKind, setCpKind] = useState<"CUSTOMER" | "SUPPLIER" | "BOTH">("CUSTOMER");
+  const [cpCode, setCpCode] = useState("");
+  const [cpName, setCpName] = useState("");
+  const [cpNif, setCpNif] = useState("");
+  const [cpAccountId, setCpAccountId] = useState("");
+  const [cpResidency, setCpResidency] = useState<"RESIDENT" | "PERMANENT_ESTABLISHMENT" | "NON_RESIDENT">("RESIDENT");
+  const [cpCountry, setCpCountry] = useState("AO");
+  const [cpAddress, setCpAddress] = useState("");
+  const [cpCity, setCpCity] = useState("");
+  const [cpProvince, setCpProvince] = useState("");
+  const [cpWithholding, setCpWithholding] = useState<"STANDARD" | "EXEMPT" | "NON_RESIDENT_6_5" | "SELF_BILLING">("STANDARD");
+  const [cpVatWithholding, setCpVatWithholding] = useState<"NONE" | "CAPTIVE_50" | "CAPTIVE_100">("NONE");
 
   const [pName, setPName] = useState("");
   const [pStart, setPStart] = useState("2026-12-01");
   const [pEnd, setPEnd] = useState("2026-12-31");
   const [reopenTarget, setReopenTarget] = useState<string | null>(null);
   const [reopenReason, setReopenReason] = useState("");
+  const [overrideTarget, setOverrideTarget] = useState<{ id: string; name: string; blockers: string[] } | null>(null);
+  const [overrideReason, setOverrideReason] = useState("");
 
   const [jCode, setJCode] = useState("");
   const [jName, setJName] = useState("");
@@ -119,7 +176,17 @@ export default function CompanyDetailPage() {
       if (me.role) setRole(me.role);
       setData(payload);
       setEditName(payload.company.name);
+      setEditCommercialName(payload.company.commercialName ?? "");
       setEditNif(payload.company.nif);
+      setEditAddress(payload.company.address ?? "");
+      setEditMunicipality(payload.company.municipality || payload.company.city || "");
+      setEditProvince(payload.company.province ?? "");
+      setEditPostalCode(payload.company.postalCode ?? "");
+      setEditRegistry(payload.company.commercialRegistry ?? "");
+      setEditPhone(payload.company.phone ?? "");
+      setEditEmail(payload.company.contactEmail ?? "");
+      setEditTaxEntity(payload.company.taxEntity || "Sede");
+      setEditSoftwareValNum(payload.company.softwareValidationNumber || "0");
       setEditNotes(payload.company.notes);
     } catch (err) {
       setData(null);
@@ -220,6 +287,7 @@ export default function CompanyDetailPage() {
             ["resumo", "Resumo e Actividade"],
             ["periodos", `Períodos (${data.periods.length})`],
             ["contas", `Plano de Contas (${data.accounts.length})`],
+            ["terceiros", `Terceiros (${data.counterparties?.length ?? 0})`],
             ["diarios", `Diários (${data.journals.length})`],
             ["movimentos", `Docs, Tarefas e Lançamentos`],
           ] as [TabId, string][]
@@ -256,32 +324,139 @@ export default function CompanyDetailPage() {
                       headers: { "Content-Type": "application/json" },
                       body: JSON.stringify({
                         name: editName,
+                        commercialName: editCommercialName,
                         nif: editNif,
+                        address: editAddress,
+                        municipality: editMunicipality,
+                        city: editMunicipality,
+                        province: editProvince,
+                        postalCode: editPostalCode,
+                        commercialRegistry: editRegistry,
+                        phone: editPhone,
+                        contactEmail: editEmail,
+                        taxEntity: editTaxEntity,
+                        softwareValidationNumber: editSoftwareValNum,
                         notes: editNotes,
                       }),
                     }),
-                  "Dados da empresa actualizados."
+                  "Dados fiscais da empresa actualizados."
                 );
               }}
               className="space-y-3"
             >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Denominação social</label>
+                  <input
+                    disabled={!canManage}
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Nome comercial</label>
+                  <input
+                    disabled={!canManage}
+                    value={editCommercialName}
+                    onChange={(e) => setEditCommercialName(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">NIF Angolano (10d ou BI 14c)</label>
+                  <input
+                    disabled={!canManage}
+                    value={editNif}
+                    onChange={(e) => setEditNif(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono disabled:bg-[#FAF8F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Conservatória / Registo Comercial</label>
+                  <input
+                    disabled={!canManage}
+                    value={editRegistry}
+                    onChange={(e) => setEditRegistry(e.target.value)}
+                    placeholder="Ex.: Luanda 12345 (CompanyID SAF-T)"
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  />
+                </div>
+              </div>
               <div>
-                <label className="block text-xs font-semibold mb-1">Denominação</label>
+                <label className="block text-xs font-semibold mb-1">Endereço fiscal</label>
                 <input
                   disabled={!canManage}
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
+                  value={editAddress}
+                  onChange={(e) => setEditAddress(e.target.value)}
+                  placeholder="Rua, n.º, bairro"
                   className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold mb-1">NIF (texto livre)</label>
-                <input
-                  disabled={!canManage}
-                  value={editNif}
-                  onChange={(e) => setEditNif(e.target.value)}
-                  className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono disabled:bg-[#FAF8F2]"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Município / Cidade</label>
+                  <input
+                    disabled={!canManage}
+                    value={editMunicipality}
+                    onChange={(e) => setEditMunicipality(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Província</label>
+                  <select
+                    disabled={!canManage}
+                    value={editProvince}
+                    onChange={(e) => setEditProvince(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  >
+                    <option value="">Seleccione...</option>
+                    {ANGOLA_PROVINCES_21.map((prov) => (
+                      <option key={prov} value={prov}>
+                        {prov}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Código postal</label>
+                  <input
+                    disabled={!canManage}
+                    value={editPostalCode}
+                    onChange={(e) => setEditPostalCode(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Telefone</label>
+                  <input
+                    disabled={!canManage}
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">E-mail de contacto</label>
+                  <input
+                    type="email"
+                    disabled={!canManage}
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">N.º Validação AGT</label>
+                  <input
+                    disabled={!canManage}
+                    value={editSoftwareValNum}
+                    onChange={(e) => setEditSoftwareValNum(e.target.value)}
+                    placeholder="0 ou NNN/AGT/AAAA"
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono disabled:bg-[#FAF8F2]"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Observações internas</label>
@@ -333,19 +508,19 @@ export default function CompanyDetailPage() {
             </form>
           </div>
 
-          <div className="lg:col-span-6 rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
+          <div className="lg:col-span-6 rounded-xl border border-[#E5E1D7] bg-white">
             <div className="px-5 py-4 border-b border-[#ECE8DF]">
               <h2 className="text-base font-semibold text-[#17243A]">
                 Auditoria recente desta empresa
               </h2>
             </div>
-            <ul className="divide-y divide-[#ECE8DF] max-h-[380px] overflow-y-auto">
+            <ul className="divide-y divide-[#ECE8DF]">
               {data.audit.length === 0 ? (
                 <li className="p-5 text-sm text-[#5A6578]">Sem eventos registados.</li>
               ) : (
-                data.audit.map((a) => (
-                  <li key={a.id} className="px-5 py-3 text-xs">
-                    <p className="text-sm text-[#17243A]">{a.summary}</p>
+                data.audit.slice(0, 15).map((a) => (
+                  <li key={a.id} className="px-5 py-3 text-xs break-words">
+                    <p className="text-sm text-[#17243A] leading-snug">{a.summary}</p>
                     <p className="text-[#5A6578] mt-0.5">
                       {a.actorName} · {formatDateTimeAO(a.createdAt)}
                     </p>
@@ -473,7 +648,83 @@ export default function CompanyDetailPage() {
             </form>
           ) : null}
 
-          <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
+          {overrideTarget ? (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const ok = await runAction(
+                  () =>
+                    fetch(`/api/periods/${overrideTarget.id}/close`, {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        overrideBlockers: true,
+                        overrideReason,
+                      }),
+                    }),
+                  `Período "${overrideTarget.name}" fechado com autorização excepcional auditada.`
+                );
+                if (ok) {
+                  setOverrideTarget(null);
+                  setOverrideReason("");
+                }
+              }}
+              className="rounded-xl border border-rose-300 bg-rose-50 p-4 space-y-3"
+            >
+              <div className="text-sm font-semibold text-rose-950">
+                Fecho bloqueado por pendências obrigatórias em «{overrideTarget.name}»
+              </div>
+              <ul className="list-disc pl-5 text-xs text-rose-900 space-y-0.5">
+                {overrideTarget.blockers.map((b, idx) => (
+                  <li key={idx}>{b}</li>
+                ))}
+              </ul>
+              {role === "ADMIN" ? (
+                <>
+                  <p className="text-xs text-rose-900">
+                    Como Administrador, pode autorizar fecho excepcional mediante motivo obrigatório
+                    registado em auditoria imutável:
+                  </p>
+                  <input
+                    required
+                    minLength={8}
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                    placeholder="Motivo obrigatório do fecho excepcional (mín. 8 caracteres)..."
+                    className="w-full rounded-lg border border-rose-300 bg-white px-3 py-2 text-sm"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-rose-700 hover:bg-rose-800 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      Confirmar fecho excepcional (Admin)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOverrideTarget(null);
+                        setOverrideReason("");
+                      }}
+                      className="rounded-lg border border-rose-300 bg-white px-3.5 py-1.5 text-xs font-medium cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setOverrideTarget(null)}
+                  className="rounded-lg border border-rose-300 bg-white px-3.5 py-1.5 text-xs font-medium cursor-pointer"
+                >
+                  Fechar aviso
+                </button>
+              )}
+            </form>
+          ) : null}
+
+          <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead className="bg-[#FAF8F2] text-xs uppercase text-[#5A6578] border-b border-[#ECE8DF]">
                 <tr>
@@ -501,28 +752,75 @@ export default function CompanyDetailPage() {
                         ? `Reaberto: ${p.reopenReason}`
                         : "Pronto para movimentos"}
                     </td>
-                    <td className="px-5 py-3 text-right">
+                    <td className="px-5 py-3 text-right space-x-2 whitespace-nowrap">
                       {canManage ? (
                         p.status === "OPEN" ? (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              if (
-                                !window.confirm(
-                                  `Fechar o período "${p.name}"? Nenhum lançamento poderá ser criado ou alterado neste período sem reabertura auditada.`
-                                )
-                              ) {
-                                return;
-                              }
-                              await runAction(
-                                () => fetch(`/api/periods/${p.id}/close`, { method: "POST" }),
-                                `Período "${p.name}" fechado com sucesso.`
-                              );
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] px-3 py-1.5 text-xs font-medium hover:bg-[#FAF8F2] cursor-pointer"
-                          >
-                            <Lock className="h-3.5 w-3.5" /> Fechar
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (
+                                  !window.confirm(
+                                    `Fechar o período "${p.name}"? Nenhum lançamento poderá ser criado ou alterado neste período sem reabertura auditada.`
+                                  )
+                                ) {
+                                  return;
+                                }
+                                setMsg(null);
+                                const res = await fetch(`/api/periods/${p.id}/close`, {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({}),
+                                });
+                                const json = await res.json().catch(() => ({}));
+                                if (!res.ok) {
+                                  if (res.status === 409 && Array.isArray(json.details?.blockers)) {
+                                    setOverrideTarget({
+                                      id: p.id,
+                                      name: p.name,
+                                      blockers: json.details.blockers.map(
+                                        (b: { title: string; detail: string }) =>
+                                          `${b.title}: ${b.detail}`
+                                      ),
+                                    });
+                                  }
+                                  setMsg({
+                                    type: "err",
+                                    text: json.error ?? "Fecho bloqueado pelo servidor.",
+                                  });
+                                  return;
+                                }
+                                setOverrideTarget(null);
+                                setMsg({
+                                  type: "ok",
+                                  text: `Período "${p.name}" fechado com sucesso.`,
+                                });
+                                await load();
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] px-3 py-1.5 text-xs font-medium hover:bg-[#FAF8F2] cursor-pointer"
+                            >
+                              <Lock className="h-3.5 w-3.5" /> Fechar
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (
+                                  !window.confirm(
+                                    `Eliminar o período "${p.name}"? Apenas períodos abertos sem movimentos podem ser eliminados.`
+                                  )
+                                ) {
+                                  return;
+                                }
+                                await runAction(
+                                  () => fetch(`/api/periods/${p.id}`, { method: "DELETE" }),
+                                  `Período vazio "${p.name}" eliminado.`
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-800 hover:bg-rose-100 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" /> Eliminar
+                            </button>
+                          </>
                         ) : (
                           <button
                             type="button"
@@ -556,6 +854,252 @@ export default function CompanyDetailPage() {
           onRefresh={load}
           setMsg={setMsg}
         />
+      ) : null}
+
+      {/* TAB 3.5: TERCEIROS (CLIENTES & FORNECEDORES — MASTERFILES SAF-T AO) */}
+      {tab === "terceiros" ? (
+        <div className="space-y-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const ok = await runAction(
+                () =>
+                  fetch("/api/counterparties", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      companyId,
+                      kind: cpKind,
+                      code: cpCode,
+                      name: cpName,
+                      nif: cpNif,
+                      accountId: cpAccountId || null,
+                      taxResidency: cpResidency,
+                      countryCode: cpCountry,
+                      address: cpAddress,
+                      city: cpCity,
+                      province: cpProvince,
+                      withholdingRegime: cpWithholding,
+                      vatWithholdingRegime: cpVatWithholding,
+                      selfBilling: cpWithholding === "SELF_BILLING",
+                    }),
+                  }),
+                `Terceiro "${cpName}" registado e pronto para o SAF-T (AO).`
+              );
+              if (ok) {
+                setCpCode("");
+                setCpName("");
+                setCpNif("");
+                setCpAccountId("");
+                setCpAddress("");
+                setCpCity("");
+                setCpProvince("");
+              }
+            }}
+            className="rounded-xl border border-[#E5E1D7] bg-white p-4 space-y-3"
+          >
+            <h3 className="text-sm font-semibold text-[#17243A]">
+              Registar Cliente ou Fornecedor (ligado a 31.x / 32.x e exportado no SAF-T AO)
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Tipo</label>
+                <select
+                  value={cpKind}
+                  onChange={(e) => setCpKind(e.target.value as any)}
+                  className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-xs"
+                >
+                  <option value="CUSTOMER">Cliente (31.x)</option>
+                  <option value="SUPPLIER">Fornecedor (32.x)</option>
+                  <option value="BOTH">Cliente e Fornecedor</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Código</label>
+                <input
+                  required
+                  value={cpCode}
+                  onChange={(e) => setCpCode(e.target.value)}
+                  placeholder="Ex.: CLI-001 ou FOR-001"
+                  className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-xs font-mono"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold mb-1">Denominação / Nome</label>
+                <input
+                  required
+                  value={cpName}
+                  onChange={(e) => setCpName(e.target.value)}
+                  placeholder="Ex.: ENDE — Empresa Nacional de Distribuição de Electricidade"
+                  className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">NIF</label>
+                <input
+                  required
+                  value={cpNif}
+                  onChange={(e) => setCpNif(e.target.value)}
+                  placeholder="5401000033 ou BI 14c"
+                  className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Subconta PGCA (31.x / 32.x)</label>
+                <select
+                  value={cpAccountId}
+                  onChange={(e) => setCpAccountId(e.target.value)}
+                  className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-xs"
+                >
+                  <option value="">Automática (31.1.2.1 / 32.1.2.1)</option>
+                  {data.accounts
+                    .filter(
+                      (a) =>
+                        a.isActive &&
+                        a.postingPolicy !== "AGGREGATION" &&
+                        (a.code.startsWith("31") || a.code.startsWith("32"))
+                    )
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.code} — {a.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Residência fiscal</label>
+                <select
+                  value={cpResidency}
+                  onChange={(e) => {
+                    const next = e.target.value as any;
+                    setCpResidency(next);
+                    if (next !== "NON_RESIDENT") setCpCountry("AO");
+                  }}
+                  className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-xs"
+                >
+                  <option value="RESIDENT">Residente em Angola</option>
+                  <option value="PERMANENT_ESTABLISHMENT">Estabelecimento estável em Angola</option>
+                  <option value="NON_RESIDENT">Não residente</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">País (ISO-2)</label>
+                <input
+                  value={cpCountry}
+                  maxLength={2}
+                  onChange={(e) => setCpCountry(e.target.value.toUpperCase())}
+                  className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-xs font-mono uppercase"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Retenção na fonte (II)</label>
+                <select
+                  value={cpWithholding}
+                  onChange={(e) => setCpWithholding(e.target.value as any)}
+                  className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-xs"
+                >
+                  <option value="STANDARD">Regime geral (6,5% serviços)</option>
+                  <option value="EXEMPT">Isento / Excluído de retenção</option>
+                  <option value="NON_RESIDENT_6_5">Não residente (6,5% liberatório)</option>
+                  <option value="SELF_BILLING">Auto-facturação (2% / 6,5%)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Enquadramento IVA cativo</label>
+                <select
+                  value={cpVatWithholding}
+                  onChange={(e) => setCpVatWithholding(e.target.value as any)}
+                  className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-xs"
+                >
+                  <option value="NONE">Sem IVA cativo</option>
+                  <option value="CAPTIVE_50">Cativa 50% do IVA</option>
+                  <option value="CAPTIVE_100">Cativa 100% do IVA (Estado/Grandes)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Endereço / Município</label>
+                <input
+                  value={cpAddress}
+                  onChange={(e) => setCpAddress(e.target.value)}
+                  placeholder="Endereço fiscal"
+                  className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="block text-xs font-semibold mb-1">Cidade</label>
+                  <input
+                    value={cpCity}
+                    onChange={(e) => setCpCity(e.target.value)}
+                    placeholder="Ex.: Luanda"
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#17243A] hover:bg-[#233554] px-3.5 py-2 text-xs font-semibold text-white cursor-pointer shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5 text-[#16B89A]" /> Adicionar
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-[#FAF8F2] text-[11px] uppercase text-[#5A6578] border-b border-[#ECE8DF]">
+                <tr>
+                  <th className="px-4 py-3">Código</th>
+                  <th className="px-3 py-3">Terceiro</th>
+                  <th className="px-3 py-3">Tipo</th>
+                  <th className="px-3 py-3">NIF</th>
+                  <th className="px-3 py-3">Subconta</th>
+                  <th className="px-3 py-3">Residência / Retenção / IVA</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#ECE8DF]">
+                {(data.counterparties ?? []).length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-6 text-center text-[#5A6578]">
+                      Nenhum cliente ou fornecedor registado ainda.
+                    </td>
+                  </tr>
+                ) : (
+                  (data.counterparties ?? []).map((cp) => (
+                    <tr key={cp.id}>
+                      <td className="px-4 py-2.5 font-mono font-semibold">{cp.code}</td>
+                      <td className="px-3 py-2.5 font-medium text-[#17243A]">{cp.name}</td>
+                      <td className="px-3 py-2.5">
+                        {cp.kind === "CUSTOMER"
+                          ? "Cliente"
+                          : cp.kind === "SUPPLIER"
+                          ? "Fornecedor"
+                          : "Cliente / Fornecedor"}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono">{cp.nif}</td>
+                      <td className="px-3 py-2.5 font-mono">
+                        {cp.accountCode ? `${cp.accountCode} — ${cp.accountName}` : "—"}
+                      </td>
+                      <td className="px-3 py-2.5 text-[#5A6578]">
+                        {cp.taxResidency === "NON_RESIDENT"
+                          ? `Não residente (${cp.countryCode})`
+                          : cp.taxResidency === "PERMANENT_ESTABLISHMENT"
+                          ? "Estab. estável"
+                          : "Residente (AO)"}{" "}
+                        ·{" "}
+                        {cp.vatWithholdingRegime === "CAPTIVE_100"
+                          ? "IVA cativo 100%"
+                          : cp.vatWithholdingRegime === "CAPTIVE_50"
+                          ? "IVA cativo 50%"
+                          : "Sem cativação IVA"}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       ) : null}
 
       {/* TAB 4: DIÁRIOS */}
@@ -650,9 +1194,9 @@ export default function CompanyDetailPage() {
         </div>
       ) : null}
 
-      {/* TAB 5: MOVIMENTOS DA EMPRESA */}
+      {/* TAB 5: MOVIMENTOS DA EMPRESA (DOCUMENTOS, TAREFAS E LANÇAMENTOS) */}
       {tab === "movimentos" ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
             <div className="px-5 py-3.5 border-b border-[#ECE8DF] flex justify-between items-center">
               <h3 className="text-sm font-semibold">Documentos ({data.documents.length})</h3>
@@ -664,22 +1208,58 @@ export default function CompanyDetailPage() {
               </Link>
             </div>
             <ul className="divide-y divide-[#ECE8DF]">
-              {data.documents.slice(0, 8).map((d) => (
-                <li key={d.id} className="px-5 py-3 flex items-center justify-between gap-2 text-xs">
-                  <div>
-                    <div className="font-semibold text-[#17243A]">
-                      {d.docType} {d.docNumber}
+              {data.documents.length === 0 ? (
+                <li className="px-5 py-4 text-xs text-[#5A6578]">Sem documentos registados.</li>
+              ) : (
+                data.documents.slice(0, 8).map((d) => (
+                  <li key={d.id} className="px-5 py-3 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#17243A] truncate">
+                        {d.docType} {d.docNumber}
+                      </div>
+                      <div className="text-[#5A6578] truncate">
+                        {formatDateAO(d.docDate)} · {d.description}
+                      </div>
                     </div>
-                    <div className="text-[#5A6578]">
-                      {formatDateAO(d.docDate)} · {d.description}
+                    <div className="text-right shrink-0 space-y-1">
+                      <div className="font-semibold tabular-nums">{formatKz(d.amountMinor)}</div>
+                      <StatusBadge status={d.status} />
                     </div>
-                  </div>
-                  <div className="text-right shrink-0 space-y-1">
-                    <div className="font-semibold tabular-nums">{formatKz(d.amountMinor)}</div>
-                    <StatusBadge status={d.status} />
-                  </div>
-                </li>
-              ))}
+                  </li>
+                ))
+              )}
+            </ul>
+          </div>
+
+          <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#ECE8DF] flex justify-between items-center">
+              <h3 className="text-sm font-semibold">Tarefas ({data.tasks.length})</h3>
+              <Link
+                href={`/tarefas?companyId=${companyId}`}
+                className="text-xs font-semibold text-[#0E8A73] hover:underline"
+              >
+                Abrir tarefas →
+              </Link>
+            </div>
+            <ul className="divide-y divide-[#ECE8DF]">
+              {data.tasks.length === 0 ? (
+                <li className="px-5 py-4 text-xs text-[#5A6578]">Sem tarefas registadas.</li>
+              ) : (
+                data.tasks.slice(0, 8).map((t) => (
+                  <li key={t.id} className="px-5 py-3 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#17243A] truncate">{t.title}</div>
+                      <div className="text-[#5A6578] truncate">
+                        {t.dueDate ? `Prazo ${formatDateAO(t.dueDate)}` : "Sem prazo"}
+                        {t.assignedToName ? ` · ${t.assignedToName}` : ""}
+                      </div>
+                    </div>
+                    <div className="shrink-0">
+                      <StatusBadge status={t.status} />
+                    </div>
+                  </li>
+                ))
+              )}
             </ul>
           </div>
 
@@ -694,29 +1274,33 @@ export default function CompanyDetailPage() {
               </Link>
             </div>
             <ul className="divide-y divide-[#ECE8DF]">
-              {data.entries.slice(0, 8).map((e) => (
-                <li key={e.id} className="px-5 py-3 text-xs hover:bg-[#FAF8F2]/60">
-                  <Link
-                    href={`/lancamentos/${e.id}`}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <div>
-                      <div className="font-semibold text-[#17243A]">
-                        #{e.entryNumber} — {e.description}
+              {data.entries.length === 0 ? (
+                <li className="px-5 py-4 text-xs text-[#5A6578]">Sem lançamentos registados.</li>
+              ) : (
+                data.entries.slice(0, 8).map((e) => (
+                  <li key={e.id} className="px-5 py-3 text-xs hover:bg-[#FAF8F2]/60">
+                    <Link
+                      href={`/lancamentos/${e.id}`}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#17243A] truncate">
+                          #{e.entryNumber} — {e.description}
+                        </div>
+                        <div className="text-[#5A6578] truncate">
+                          {formatDateAO(e.entryDate)} · {e.periodName}
+                        </div>
                       </div>
-                      <div className="text-[#5A6578]">
-                        {formatDateAO(e.entryDate)} · {e.periodName}
+                      <div className="text-right shrink-0 space-y-1">
+                        <div className="font-semibold tabular-nums">
+                          {formatKz(e.totalDebitMinor)}
+                        </div>
+                        <StatusBadge status={e.status} />
                       </div>
-                    </div>
-                    <div className="text-right shrink-0 space-y-1">
-                      <div className="font-semibold tabular-nums">
-                        {formatKz(e.totalDebitMinor)}
-                      </div>
-                      <StatusBadge status={e.status} />
-                    </div>
-                  </Link>
-                </li>
-              ))}
+                    </Link>
+                  </li>
+                ))
+              )}
             </ul>
           </div>
         </div>

@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Building2, Copy, KeyRound, Mail, Plus, Shield, Users } from "lucide-react";
+import { Building2, Copy, KeyRound, Mail, Plus, Shield, ShieldCheck, Users } from "lucide-react";
 import { LoadErrorBanner } from "@/components/load-error-banner";
+import { PasswordInput } from "@/components/password-input";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateTimeAO } from "@/lib/format";
 
@@ -71,28 +72,59 @@ export default function EquipaPage() {
   // Novo escritório
   const [wsName, setWsName] = useState("");
 
+  // Definições de segurança e SAF-T do escritório
+  const [producerNif, setProducerNif] = useState("");
+  const [enforceSod, setEnforceSod] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const [mJson, cJson, meJson, iJson] = await Promise.all([
+      const [mJson, cJson, meJson, iJson, sJson] = await Promise.all([
         apiFetchJson<{ members?: MemberItem[] }>("/api/workspace/members"),
         apiFetchJson<{ companies?: CompanyOpt[] }>("/api/companies?status=ALL"),
         apiFetchJson<{ role?: string }>("/api/auth/me"),
         apiFetchJson<{ invitations?: InvitationItem[] }>("/api/workspace/invitations").catch(() => ({
           invitations: [],
         })),
+        apiFetchJson<{ settings?: { producerNif?: string; enforceSegregationOfDuties?: boolean } }>(
+          "/api/workspace/settings"
+        ).catch(() => ({ settings: undefined })),
       ]);
       setMembers(mJson.members ?? []);
       setInvitations(iJson.invitations ?? []);
       setCompanies(cJson.companies ?? []);
       if (meJson.role) setMyRole(meJson.role);
+      if (sJson.settings) {
+        setProducerNif(sJson.settings.producerNif ?? "");
+        setEnforceSod(Boolean(sJson.settings.enforceSegregationOfDuties));
+      }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Erro ao carregar equipa.");
     } finally {
       setLoading(false);
     }
   }, []);
+
+  async function handleSaveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    const res = await fetch("/api/workspace/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        producerNif,
+        enforceSegregationOfDuties: enforceSod,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setMsg({ type: "err", text: data.error ?? "Erro ao guardar definições do escritório." });
+      return;
+    }
+    setMsg({ type: "ok", text: "Definições de segurança e SAF-T do escritório actualizadas." });
+    await load();
+  }
 
   useEffect(() => {
     load();
@@ -393,24 +425,24 @@ export default function EquipaPage() {
           </p>
           <div>
             <label className="block text-xs font-semibold mb-1">Palavra-passe actual</label>
-            <input
-              type="password"
+            <PasswordInput
               required
+              autoComplete="current-password"
               value={curPass}
-              onChange={(e) => setCurPass(e.target.value)}
-              className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              onChange={setCurPass}
+              placeholder="••••••••"
             />
           </div>
           <div>
             <label className="block text-xs font-semibold mb-1">Nova palavra-passe forte</label>
-            <input
-              type="password"
+            <PasswordInput
               required
               minLength={12}
+              autoComplete="new-password"
+              showRequirements
               value={newPass}
-              onChange={(e) => setNewPass(e.target.value)}
+              onChange={setNewPass}
               placeholder="Mín. 12 caracteres (Aa1!)"
-              className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
             />
           </div>
           <button
@@ -418,6 +450,52 @@ export default function EquipaPage() {
             className="rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
           >
             Actualizar palavra-passe
+          </button>
+        </form>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Definições de segurança e SAF-T do escritório */}
+        <form
+          onSubmit={handleSaveSettings}
+          className="lg:col-span-12 rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4"
+        >
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-[#16B89A]" /> Definições de controlo interno e SAF-T (AO) do escritório
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+            <label className="flex items-start gap-2.5 rounded-lg border border-[#ECE8DF] bg-[#FAF8F2] p-3.5 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={enforceSod}
+                onChange={(e) => setEnforceSod(e.target.checked)}
+                className="mt-0.5 accent-[#17243A]"
+              />
+              <span>
+                <strong className="text-[#17243A] block">
+                  Segregação de funções na aprovação de lançamentos
+                </strong>
+                Quando activa, o servidor impede que o utilizador que criou ou submeteu um
+                lançamento seja o mesmo a aprová-lo/publicá-lo.
+              </span>
+            </label>
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                NIF da entidade produtora do software (ProductCompanyTaxID no SAF-T AO)
+              </label>
+              <input
+                value={producerNif}
+                onChange={(e) => setProducerNif(e.target.value)}
+                placeholder="Ex.: 5401000033 (10 dígitos iniciados por 5)"
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono"
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            className="rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+          >
+            Guardar definições do escritório
           </button>
         </form>
       </div>
@@ -453,14 +531,14 @@ export default function EquipaPage() {
             </div>
             <div>
               <label className="block text-xs font-semibold mb-1">Palavra-passe inicial</label>
-              <input
-                type="password"
+              <PasswordInput
                 required
-                minLength={8}
+                minLength={12}
+                autoComplete="new-password"
+                showRequirements
                 value={uPass}
-                onChange={(e) => setUPass(e.target.value)}
-                placeholder="Mínimo 8 caracteres"
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+                onChange={setUPass}
+                placeholder="Mín. 12 caracteres (Aa1!)"
               />
             </div>
             <div>

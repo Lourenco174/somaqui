@@ -9,6 +9,7 @@ import {
   journalEntryLines,
   journals,
   users,
+  workspaces,
 } from "@/db/schema";
 import {
   assertCompanyAccess,
@@ -16,7 +17,7 @@ import {
   getAccessibleCompanyIds,
   type AuthContext,
 } from "@/lib/auth";
-import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { formatDateAO } from "@/lib/format";
 import { checkDoubleEntryBalance, formatKz } from "@/lib/money";
 import type { EntryStatus } from "@/lib/validation";
@@ -179,9 +180,9 @@ async function validateEntryCore(
         `Linha ${i + 1}: a conta ${acc.code} (${acc.name}) está inactiva e não pode receber lançamentos.`
       );
     }
-    if (acc.postingPolicyValidated && acc.postingPolicy === "AGGREGATION") {
+    if (acc.postingPolicy === "AGGREGATION") {
       throw new ValidationError(
-        `Linha ${i + 1}: a conta ${acc.code} (${acc.name}) é uma conta de agregação validada e não permite lançamentos directos. Seleccione uma subconta lançável.`
+        `Linha ${i + 1}: a conta ${acc.code} (${acc.name}) é uma conta de agregação (integradora) e não permite lançamentos directos. Seleccione uma subconta movimentável.`
       );
     }
   }
@@ -279,6 +280,7 @@ export async function getJournalEntryDetail(db: AppDb, ctx: AuthContext, entryId
       entryDate: journalEntries.entryDate,
       description: journalEntries.description,
       sourceDocumentId: journalEntries.sourceDocumentId,
+      counterpartyId: journalEntries.counterpartyId,
       status: journalEntries.status,
       totalDebitMinor: journalEntries.totalDebitMinor,
       totalCreditMinor: journalEntries.totalCreditMinor,
@@ -286,7 +288,11 @@ export async function getJournalEntryDetail(db: AppDb, ctx: AuthContext, entryId
       reversedByEntryId: journalEntries.reversedByEntryId,
       reversalReason: journalEntries.reversalReason,
       createdBy: journalEntries.createdBy,
+      submittedBy: journalEntries.submittedBy,
       submittedAt: journalEntries.submittedAt,
+      rejectedBy: journalEntries.rejectedBy,
+      rejectedAt: journalEntries.rejectedAt,
+      rejectionReason: journalEntries.rejectionReason,
       postedAt: journalEntries.postedAt,
       createdAt: journalEntries.createdAt,
     })
@@ -352,6 +358,7 @@ export async function createJournalEntry(
     entryDate: string;
     description: string;
     sourceDocumentId?: string | null;
+    counterpartyId?: string | null;
     lines: EntryLineInput[];
   }
 ) {
@@ -371,6 +378,7 @@ export async function createJournalEntry(
         entryDate: input.entryDate,
         description: input.description.trim(),
         sourceDocumentId: input.sourceDocumentId ?? null,
+        counterpartyId: input.counterpartyId ?? null,
         status: "DRAFT",
         totalDebitMinor: balance.totalDebitMinor,
         totalCreditMinor: balance.totalCreditMinor,
@@ -428,6 +436,7 @@ export async function updateJournalEntry(
     entryDate?: string;
     description?: string;
     sourceDocumentId?: string | null;
+    counterpartyId?: string | null;
     lines?: EntryLineInput[];
   }
 ) {
@@ -475,6 +484,8 @@ export async function updateJournalEntry(
   const nextJournalId = input.journalId ?? existing.journalId;
   const nextDocId =
     input.sourceDocumentId !== undefined ? input.sourceDocumentId : existing.sourceDocumentId;
+  const nextCounterpartyId =
+    input.counterpartyId !== undefined ? input.counterpartyId : existing.counterpartyId;
 
   const { balance } = await validateEntryCore(db, ctx, {
     companyId: existing.companyId,
@@ -493,6 +504,7 @@ export async function updateJournalEntry(
         entryDate: nextDate,
         description: input.description?.trim() ?? existing.description,
         sourceDocumentId: nextDocId,
+        counterpartyId: nextCounterpartyId,
         totalDebitMinor: balance.totalDebitMinor,
         totalCreditMinor: balance.totalCreditMinor,
         updatedAt: new Date(),
@@ -565,12 +577,32 @@ export async function submitJournalEntry(db: AppDb, ctx: AuthContext, entryId: s
     throw new ValidationError("O lançamento não está equilibrado e não pode ser submetido.");
   }
 
+  // Revalida contas activas, não-agregadoras e datas no período antes de submeter
+  await validateEntryCore(db, ctx, {
+    companyId: detail.companyId,
+    periodId: detail.periodId,
+    journalId: detail.journalId,
+    entryDate: detail.entryDate,
+    sourceDocumentId: detail.sourceDocumentId,
+    lines: detail.lines.map((l) => ({
+      accountId: l.accountId,
+      description: l.description,
+      sourceDocumentId: l.sourceDocumentId,
+      lineDate: l.lineDate,
+      debitMinor: l.debitMinor,
+      creditMinor: l.creditMinor,
+    })),
+  });
+
   const [updated] = await db
     .update(journalEntries)
     .set({
       status: "SUBMITTED",
       submittedBy: ctx.user.id,
       submittedAt: new Date(),
+      rejectedBy: null,
+      rejectedAt: null,
+      rejectionReason: null,
       updatedAt: new Date(),
     })
     .where(eq(journalEntries.id, detail.id))
@@ -592,6 +624,57 @@ export async function submitJournalEntry(db: AppDb, ctx: AuthContext, entryId: s
   return updated;
 }
 
+export async function rejectJournalEntry(
+  db: AppDb,
+  ctx: AuthContext,
+  entryId: string,
+  reason: string
+) {
+  assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "rejeitar ou devolver lançamentos para rascunho");
+
+  const detail = await getJournalEntryDetail(db, ctx, entryId);
+  if (detail.status !== "SUBMITTED") {
+    throw new ConflictError(
+      `Apenas lançamentos submetidos para revisão podem ser devolvidos para rascunho (estado actual: ${detail.status}).`
+    );
+  }
+  if (detail.periodStatus === "CLOSED") {
+    throw new ConflictError(`O período "${detail.periodName}" está fechado.`);
+  }
+
+  const cleanReason = reason.trim();
+  if (cleanReason.length < 5) {
+    throw new ValidationError("Indique o motivo da devolução para rascunho (mínimo 5 caracteres).");
+  }
+
+  const [updated] = await db
+    .update(journalEntries)
+    .set({
+      status: "DRAFT",
+      rejectedBy: ctx.user.id,
+      rejectedAt: new Date(),
+      rejectionReason: cleanReason,
+      updatedAt: new Date(),
+    })
+    .where(eq(journalEntries.id, detail.id))
+    .returning();
+
+  await recordAudit(db, {
+    workspaceId: ctx.workspace.id,
+    companyId: detail.companyId,
+    actorUserId: ctx.user.id,
+    actorName: ctx.user.name,
+    action: "ENTRY_REJECTED_TO_DRAFT",
+    entityType: "journal_entry",
+    entityId: detail.id,
+    summary: `Lançamento #${detail.entryNumber} devolvido para rascunho por ${ctx.user.name}. Motivo: ${cleanReason}`,
+    before: { status: detail.status },
+    after: { status: updated.status, rejectionReason: cleanReason },
+  });
+
+  return updated;
+}
+
 export async function postJournalEntry(db: AppDb, ctx: AuthContext, entryId: string) {
   assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "aprovar e publicar lançamentos contabilísticos");
 
@@ -604,6 +687,22 @@ export async function postJournalEntry(db: AppDb, ctx: AuthContext, entryId: str
   if (detail.periodStatus === "CLOSED") {
     throw new ConflictError(
       `O período "${detail.periodName}" está fechado. Reabra o período mediante autorização antes de publicar.`
+    );
+  }
+
+  // Segregação de funções opcional por escritório: quem criou/submeteu não aprova o mesmo lançamento
+  const [ws] = await db
+    .select({ enforceSegregationOfDuties: workspaces.enforceSegregationOfDuties })
+    .from(workspaces)
+    .where(eq(workspaces.id, ctx.workspace.id))
+    .limit(1);
+
+  if (
+    ws?.enforceSegregationOfDuties &&
+    (detail.createdBy === ctx.user.id || detail.submittedBy === ctx.user.id)
+  ) {
+    throw new ForbiddenError(
+      "Segregação de funções activa neste escritório: o utilizador que criou ou submeteu o lançamento não pode aprová-lo/publicá-lo. Solicite aprovação a outro contabilista ou administrador."
     );
   }
 
@@ -798,6 +897,12 @@ export async function deleteDraftEntry(db: AppDb, ctx: AuthContext, entryId: str
   if (existing.status === "POSTED" || existing.status === "REVERSED") {
     throw new ConflictError(
       "Lançamentos publicados nunca podem ser eliminados. Para corrigir, execute um estorno rastreável."
+    );
+  }
+
+  if (existing.status === "SUBMITTED") {
+    throw new ConflictError(
+      "Lançamentos submetidos para revisão não podem ser eliminados directamente. Devolva primeiro para rascunho com motivo auditado."
     );
   }
 

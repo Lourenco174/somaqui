@@ -15,6 +15,7 @@ import {
 import { assertCompanyAccess, getAccessibleCompanyIds, type AuthContext } from "@/lib/auth";
 import { NotFoundError } from "@/lib/errors";
 import { comparePgcCodes } from "@/lib/pgc-catalog";
+import { pickDefaultPeriod } from "@/lib/periods";
 
 // Lançamentos oficiais no razão/diário/balancete:
 // Tanto POSTED quanto REVERSED permanecem nos livros (o lançamento de estorno POSTED anula o efeito líquido de forma auditável).
@@ -537,7 +538,7 @@ export async function getDashboardOverview(db: AppDb, ctx: AuthContext) {
     .filter((c) => c.status === "ACTIVE")
     .map((c) => {
       const cPeriods = wsPeriods.filter((p) => p.companyId === c.id);
-      const latestOpen = cPeriods.find((p) => p.status === "OPEN") ?? cPeriods[0] ?? null;
+      const latestOpen = pickDefaultPeriod(cPeriods);
       const cPendingDocs = docsToProcess.filter((d) => d.companyId === c.id).length;
       const cDups = docsDuplicates.filter((d) => d.companyId === c.id).length;
       const cPendingTasks = pendingTasks.filter((t) => t.companyId === c.id).length;

@@ -101,6 +101,14 @@ export async function importAndReconcileBankStatement(
 
   if (!period) throw new NotFoundError("Período contabilístico não encontrado.");
   if (!bankAcc) throw new NotFoundError("Conta bancária PGC não encontrada.");
+  if (!bankAcc.isActive) {
+    throw new ValidationError(`A conta bancária ${bankAcc.code} (${bankAcc.name}) está inactiva.`);
+  }
+  if (bankAcc.postingPolicy === "AGGREGATION") {
+    throw new ValidationError(
+      `A conta ${bankAcc.code} (${bankAcc.name}) é uma conta integradora (agregação). Seleccione uma subconta bancária movimentável (ex.: 43.1.1).`
+    );
+  }
 
   const { rows } = await parseTabularFile(input.buffer, input.fileName);
 

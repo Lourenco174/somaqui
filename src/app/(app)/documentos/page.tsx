@@ -3,12 +3,13 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, Check, FileText, Info, Plus, Search, X } from "lucide-react";
+import { AlertTriangle, Check, Download, FileText, Info, Plus, Search, X } from "lucide-react";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 import { formatKz, parseMoneyToMinor } from "@/lib/money";
+import { pickDefaultPeriod } from "@/lib/periods";
 
 interface DocItem {
   id: string;
@@ -38,6 +39,8 @@ interface PeriodOption {
   id: string;
   companyId: string;
   name: string;
+  startDate: string;
+  endDate: string;
   status: string;
 }
 
@@ -91,7 +94,7 @@ function DocumentosInner() {
       if (!fCompanyId && comps.length > 0) {
         const defaultComp = companyFilter || comps[0].id;
         setFCompanyId(defaultComp);
-        const openPeriod = pers.find((p) => p.companyId === defaultComp && p.status === "OPEN");
+        const openPeriod = pickDefaultPeriod(pers, defaultComp);
         if (openPeriod) setFPeriodId(openPeriod.id);
       }
     } catch (err) {
@@ -172,6 +175,16 @@ function DocumentosInner() {
     await load();
   }
 
+  function downloadCsvTemplate(fileName: string, csv: string) {
+    const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -183,14 +196,46 @@ function DocumentosInner() {
             Registo por empresa e período com detecção prudente de possíveis duplicados para revisão humana.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowForm((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-medium text-white cursor-pointer self-start"
-        >
-          {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4 text-[#16B89A]" />}
-          <span>{showForm ? "Fechar" : "Registar documento"}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsvTemplate(
+                "template-movimentos-historicos.csv",
+                "lote;data;conta;descricao;debito;credito\nMOV-001;2026-12-02;75.2.12;Consumo energia ENDE;85000,00;0,00\nMOV-001;2026-12-02;43.1.1;Pagamento via Banco AOA;0,00;85000,00"
+              )
+            }
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] bg-white hover:bg-[#FAF8F2] px-3 py-2 text-xs font-semibold text-[#17243A] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5 text-[#0E8A73]" /> Template Movimentos
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              downloadCsvTemplate(
+                "template-extracto-bancario.csv",
+                "data;descricao;referencia;valor;saldo\n2026-12-02;Transferência recebida Cliente;TRF-001;450000,00;2950000,00\n2026-12-05;Pagamento energia ENDE;PAG-002;-85000,00;2865000,00"
+              )
+            }
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] bg-white hover:bg-[#FAF8F2] px-3 py-2 text-xs font-semibold text-[#17243A] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5 text-[#0E8A73]" /> Template Extracto
+          </button>
+          <Link
+            href="/migracao"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] bg-white hover:bg-[#FAF8F2] px-3 py-2 text-xs font-semibold text-[#17243A]"
+          >
+            Importar em lote →
+          </Link>
+          <button
+            type="button"
+            onClick={() => setShowForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-medium text-white cursor-pointer"
+          >
+            {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4 text-[#16B89A]" />}
+            <span>{showForm ? "Fechar" : "Registar documento"}</span>
+          </button>
+        </div>
       </div>
 
       {notice ? (
@@ -218,7 +263,7 @@ function DocumentosInner() {
                 onChange={(e) => {
                   const cid = e.target.value;
                   setFCompanyId(cid);
-                  const p = periods.find((x) => x.companyId === cid && x.status === "OPEN");
+                  const p = pickDefaultPeriod(periods, cid);
                   setFPeriodId(p?.id ?? "");
                 }}
                 className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"

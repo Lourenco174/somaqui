@@ -428,7 +428,7 @@ describe("Fase 2 — Produção Segura: Bootstrap Proprietário, Limpeza Demo, A
       savedPeriodId = per.id;
       const [jr] = await listJournals(db1, ctx1, comp.id);
       const accs = await listAccounts(db1, ctx1, comp.id);
-      const bank = accs.find((a) => a.code === "43.1")!;
+      const bank = accs.find((a) => a.code === "43.1.1")!;
       const rev = accs.find((a) => a.code === "62.1.1")!;
 
       const entry = await createJournalEntry(db1, ctx1, {

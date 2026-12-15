@@ -12,7 +12,7 @@ export async function GET(request: Request) {
       throw new ValidationError("Seleccione uma empresa para gerar o ficheiro SAF-T (AO).");
     }
 
-    const mode = (searchParams.get("mode") ?? "validate").toLowerCase();
+    const mode = (searchParams.get("mode") ?? "validate").toLowerCase() === "download" ? "download" : "validate";
     const basisParam = (searchParams.get("basis") ?? "C").toUpperCase();
     const taxAccountingBasis: "C" | "I" = basisParam === "I" ? "I" : "C";
     const fiscalYearRaw = searchParams.get("fiscalYear");
@@ -25,6 +25,7 @@ export async function GET(request: Request) {
       startDate: searchParams.get("startDate") ?? undefined,
       endDate: searchParams.get("endDate") ?? undefined,
       taxAccountingBasis,
+      mode,
     });
 
     if (mode === "download") {
@@ -34,6 +35,7 @@ export async function GET(request: Request) {
             error: `Exportação SAF-T (AO) bloqueada por ${res.errors.length} erro(s) estrutural(ais).`,
             errors: res.errors,
             warnings: res.warnings,
+            truncations: res.truncations,
             summary: res.summary,
           },
           { status: 422 }
@@ -56,6 +58,8 @@ export async function GET(request: Request) {
       fileName: res.fileName,
       errors: res.errors,
       warnings: res.warnings,
+      truncations: res.truncations,
+      taxExemptionCodes: res.taxExemptionCodes,
       summary: res.summary,
       complianceNote: res.complianceNote,
     });

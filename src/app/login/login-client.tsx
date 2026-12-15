@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
+import { PasswordInput } from "@/components/password-input";
 import { SomaquiWordmark } from "@/components/somaqui-logo";
 import type { StorageMode } from "@/db";
 
@@ -39,7 +40,7 @@ const DEMO_PROFILES = [
   },
 ];
 
-type AuthTab = "login" | "bootstrap" | "invite" | "register";
+type AuthTab = "login" | "bootstrap" | "invite" | "register" | "forgot" | "reset";
 
 interface LoginClientProps {
   demoMode: boolean;
@@ -52,6 +53,7 @@ interface LoginClientProps {
   bootstrapTokenConfigured: boolean;
   publicSignupEnabled: boolean;
   inviteToken: string | null;
+  resetToken?: string | null;
 }
 
 export function LoginClient({
@@ -65,6 +67,7 @@ export function LoginClient({
   bootstrapTokenConfigured,
   publicSignupEnabled,
   inviteToken,
+  resetToken = null,
 }: LoginClientProps) {
   const showBootstrapTab =
     !configError &&
@@ -76,7 +79,9 @@ export function LoginClient({
     publicSignupEnabled &&
     storage?.driver !== "pglite-vercel-demo";
 
-  const initialMode: AuthTab = inviteToken
+  const initialMode: AuthTab = resetToken
+    ? "reset"
+    : inviteToken
     ? "invite"
     : showBootstrapTab
     ? "bootstrap"
@@ -89,7 +94,9 @@ export function LoginClient({
   const [adminName, setAdminName] = useState("");
   const [bootstrapToken, setBootstrapToken] = useState("");
   const [inviteCode, setInviteCode] = useState(inviteToken ?? "");
+  const [resetCode, setResetCode] = useState(resetToken ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -102,8 +109,48 @@ export function LoginClient({
     e.preventDefault();
     if (configError) return;
     setError(null);
+    setInfoMsg(null);
     setLoading(true);
     try {
+      if (mode === "forgot") {
+        const res = await fetch("/api/auth/forgot-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data.error ?? "Não foi possível processar o pedido de recuperação.");
+          return;
+        }
+        setInfoMsg(
+          data.message ??
+            "Se o e-mail existir, enviámos instruções de recuperação válidas por 1 hora."
+        );
+        return;
+      }
+
+      if (mode === "reset") {
+        const res = await fetch("/api/auth/reset-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: resetCode, newPassword: password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setError(data.error ?? "Não foi possível redefinir a palavra-passe.");
+          return;
+        }
+        setInfoMsg(
+          data.message ??
+            "Palavra-passe redefinida com sucesso. Inicie sessão com a nova palavra-passe."
+        );
+        if (data.email) setEmail(data.email);
+        setPassword("");
+        setMode("login");
+        return;
+      }
+
       let endpoint = "/api/auth/login";
       let payload: Record<string, unknown> = { email, password };
 
@@ -234,41 +281,34 @@ export function LoginClient({
             <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-[#17243A]">
-                  Ambiente operacional protegido
+                  Acesso seguro do escritório
                 </span>
                 {storage?.isPersistent ? (
                   <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-medium text-emerald-900">
-                    PostgreSQL persistente
+                    Nuvem protegida · Backups diários
                   </span>
                 ) : null}
               </div>
               <p className="text-xs text-[#5A6578] leading-relaxed">
                 {ownerBootstrapRequired
-                  ? "Base de dados limpa pronta para inicialização do proprietário. Utilize o separador «Activar proprietário» com o token único configurado no servidor ou gerado via CLI (npm run owner:invite). Nenhuma empresa fictícia é pré-carregada."
-                  : "Acesso restrito a utilizadores autorizados. Contas de demonstração e registo público aberto estão desactivados. Novos membros entram através de convite único enviado pelo administrador do escritório."}
+                  ? "Ambiente pronto para activação inicial do proprietário com token único. Nenhuma empresa fictícia é pré-carregada."
+                  : "Acesso exclusivo para colaboradores autorizados do escritório. Novos utilizadores activam a sua conta por convite seguro enviado pelo administrador."}
               </p>
-              {ownerBootstrapRequired && !bootstrapTokenConfigured ? (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                  Configure <code className="font-mono">OWNER_BOOTSTRAP_TOKEN</code> (&ge; 32
-                  caracteres) nas variáveis de ambiente de produção ou execute{" "}
-                  <code className="font-mono">npm run owner:invite</code> para emitir um token único.
-                </div>
-              ) : null}
             </div>
           )}
 
           <div className="flex flex-wrap gap-4 text-xs text-[#5A6578]">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
-              Isolamento rigoroso por escritório
+              Isolamento rigoroso por escritório e empresa
             </span>
             <span className="inline-flex items-center gap-1.5">
               <CheckCircle2 className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
-              Partidas dobradas com precisão em cêntimos
+              Conformidade PGCA (Dec. 82/01 + IVA) e SAF-T (AO)
             </span>
             <span className="inline-flex items-center gap-1.5">
               <Lock className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
-              Auditoria append-only e rate limiting
+              Histórico imutável de auditoria e controlo por perfil
             </span>
           </div>
         </section>
@@ -292,7 +332,21 @@ export function LoginClient({
               </div>
             ) : null}
 
-            {tabs.length > 1 ? (
+            {mode === "forgot" ? (
+              <div className="mb-5">
+                <h2 className="text-lg font-semibold text-[#17243A]">Recuperar palavra-passe</h2>
+                <p className="text-xs text-[#5A6578] mt-0.5">
+                  Indique o seu e-mail profissional para receber um link único com validade de 1 hora.
+                </p>
+              </div>
+            ) : mode === "reset" ? (
+              <div className="mb-5">
+                <h2 className="text-lg font-semibold text-[#17243A]">Definir nova palavra-passe</h2>
+                <p className="text-xs text-[#5A6578] mt-0.5">
+                  Escolha uma palavra-passe forte com pelo menos 12 caracteres.
+                </p>
+              </div>
+            ) : tabs.length > 1 ? (
               <div
                 className="grid gap-1 rounded-lg bg-[#FAF8F2] p-1 border border-[#E5E1D7] mb-6"
                 style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
@@ -441,7 +495,23 @@ export function LoginClient({
                 </>
               ) : null}
 
-              {mode !== "invite" ? (
+              {mode === "reset" ? (
+                <div>
+                  <label htmlFor="resetCode" className="block text-sm font-medium text-[#17243A] mb-1">
+                    Token de recuperação
+                  </label>
+                  <input
+                    id="resetCode"
+                    type="text"
+                    required
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] bg-[#FAF8F2] px-3.5 py-2 text-xs font-mono text-[#17243A]"
+                  />
+                </div>
+              ) : null}
+
+              {mode !== "invite" && mode !== "reset" ? (
                 <div>
                   <label htmlFor="email" className="block text-sm font-medium text-[#17243A] mb-1">
                     E-mail profissional
@@ -460,35 +530,54 @@ export function LoginClient({
                 </div>
               ) : null}
 
-              <div>
-                <label
-                  htmlFor="password"
-                  className="block text-sm font-medium text-[#17243A] mb-1"
+              {mode !== "forgot" ? (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label
+                      htmlFor="password"
+                      className="block text-sm font-medium text-[#17243A]"
+                    >
+                      {mode === "reset" ? "Nova palavra-passe" : "Palavra-passe"}
+                    </label>
+                    {mode === "login" ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode("forgot");
+                          setError(null);
+                          setInfoMsg(null);
+                        }}
+                        className="text-xs font-medium text-[#0E8A73] hover:underline cursor-pointer"
+                      >
+                        Esqueci a palavra-passe
+                      </button>
+                    ) : null}
+                  </div>
+                  <PasswordInput
+                    id="password"
+                    required
+                    minLength={mode === "login" ? 6 : 12}
+                    disabled={Boolean(configError)}
+                    autoComplete={mode === "login" ? "current-password" : "new-password"}
+                    value={password}
+                    onChange={setPassword}
+                    showRequirements={mode !== "login"}
+                    placeholder={
+                      mode === "login" ? "••••••••" : "Mínimo 12 caracteres (Aa1!)"
+                    }
+                    className="px-3.5 py-2.5"
+                  />
+                </div>
+              ) : null}
+
+              {infoMsg ? (
+                <div
+                  role="status"
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-950"
                 >
-                  Palavra-passe
-                </label>
-                <input
-                  id="password"
-                  type="password"
-                  required
-                  disabled={Boolean(configError)}
-                  autoComplete={mode === "login" ? "current-password" : "new-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={
-                    mode === "bootstrap" || mode === "invite"
-                      ? "Mínimo 12 caracteres (Aa1!)"
-                      : "••••••••"
-                  }
-                  className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3.5 py-2.5 text-sm text-[#17243A]"
-                />
-                {mode === "bootstrap" || mode === "invite" ? (
-                  <p className="text-[11px] text-[#5A6578] mt-1">
-                    Obrigatório: pelo menos 12 caracteres com maiúscula, minúscula, número e
-                    símbolo. Recomenda-se gestor de palavras-passe e MFA no acesso operacional.
-                  </p>
-                ) : null}
-              </div>
+                  {infoMsg}
+                </div>
+              ) : null}
 
               {error ? (
                 <div
@@ -514,6 +603,10 @@ export function LoginClient({
                     ? "A processar..."
                     : mode === "login"
                     ? "Entrar no escritório"
+                    : mode === "forgot"
+                    ? "Enviar instruções de recuperação"
+                    : mode === "reset"
+                    ? "Guardar nova palavra-passe"
                     : mode === "bootstrap"
                     ? "Activar conta proprietária"
                     : mode === "invite"
@@ -522,6 +615,20 @@ export function LoginClient({
                 </span>
                 <ArrowRight className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
               </button>
+
+              {mode === "forgot" || mode === "reset" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("login");
+                    setError(null);
+                    setInfoMsg(null);
+                  }}
+                  className="w-full text-center text-xs font-medium text-[#5A6578] hover:text-[#17243A] cursor-pointer pt-1"
+                >
+                  ← Voltar ao início de sessão
+                </button>
+              ) : null}
             </form>
 
             <p className="mt-5 text-xs text-[#5A6578] leading-relaxed border-t border-[#ECE8DF] pt-4">

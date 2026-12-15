@@ -24,6 +24,8 @@ export const workspaces = pgTable("workspaces", {
   province: text("province").notNull().default("Luanda"),
   phone: text("phone").notNull().default(""),
   contactEmail: text("contact_email").notNull().default(""),
+  producerNif: text("producer_nif").notNull().default(""),
+  enforceSegregationOfDuties: boolean("enforce_segregation_of_duties").notNull().default(false),
   notes: text("notes").notNull().default(""),
   isDemo: boolean("is_demo").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -142,13 +144,15 @@ export const companies = pgTable(
       onDelete: "set null",
     }),
     address: text("address").notNull().default(""),
-    city: text("city").notNull().default("Luanda"),
-    province: text("province").notNull().default("Luanda"),
+    municipality: text("municipality").notNull().default(""),
+    city: text("city").notNull().default(""),
+    province: text("province").notNull().default(""),
     postalCode: text("postal_code").notNull().default(""),
+    commercialRegistry: text("commercial_registry").notNull().default(""),
     phone: text("phone").notNull().default(""),
     contactEmail: text("contact_email").notNull().default(""),
     activityDescription: text("activity_description").notNull().default(""),
-    taxEntity: text("tax_entity").notNull().default("Global"),
+    taxEntity: text("tax_entity").notNull().default("Sede"),
     softwareValidationNumber: text("software_validation_number").notNull().default("0"),
     responsibleUserId: uuid("responsible_user_id").references(() => users.id, {
       onDelete: "set null",
@@ -337,6 +341,7 @@ export const documents = pgTable(
       onDelete: "set null",
     }),
     notes: text("notes").notNull().default(""),
+    counterpartyId: uuid("counterparty_id"),
     attachmentMeta: jsonb("attachment_meta"),
     duplicateOfDocumentId: uuid("duplicate_of_document_id"),
     duplicateReason: text("duplicate_reason"),
@@ -427,6 +432,7 @@ export const journalEntries = pgTable(
     sourceDocumentId: uuid("source_document_id").references(() => documents.id, {
       onDelete: "set null",
     }),
+    counterpartyId: uuid("counterparty_id"),
     status: text("status").notNull().default("DRAFT"), // DRAFT | SUBMITTED | POSTED | REVERSED
     totalDebitMinor: bigint("total_debit_minor", { mode: "number" }).notNull(),
     totalCreditMinor: bigint("total_credit_minor", { mode: "number" }).notNull(),
@@ -436,6 +442,9 @@ export const journalEntries = pgTable(
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     submittedBy: uuid("submitted_by").references(() => users.id, { onDelete: "set null" }),
     submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    rejectedBy: uuid("rejected_by").references(() => users.id, { onDelete: "set null" }),
+    rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+    rejectionReason: text("rejection_reason"),
     postedBy: uuid("posted_by").references(() => users.id, { onDelete: "set null" }),
     postedAt: timestamp("posted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -871,4 +880,56 @@ export const productivityEvents = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index("productivity_events_ws_idx").on(t.workspaceId, t.eventType, t.createdAt)]
+);
+
+export const counterparties = pgTable(
+  "counterparties",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(), // CUSTOMER | SUPPLIER | BOTH
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    nif: text("nif").notNull(),
+    accountId: uuid("account_id").references(() => accounts.id, { onDelete: "set null" }),
+    taxResidency: text("tax_residency").notNull().default("RESIDENT"), // RESIDENT | PERMANENT_ESTABLISHMENT | NON_RESIDENT
+    countryCode: text("country_code").notNull().default("AO"),
+    address: text("address").notNull().default(""),
+    city: text("city").notNull().default(""),
+    province: text("province").notNull().default(""),
+    postalCode: text("postal_code").notNull().default(""),
+    phone: text("phone").notNull().default(""),
+    email: text("email").notNull().default(""),
+    withholdingRegime: text("withholding_regime").notNull().default("STANDARD"), // STANDARD | EXEMPT | NON_RESIDENT_6_5 | SELF_BILLING
+    vatWithholdingRegime: text("vat_withholding_regime").notNull().default("NONE"), // NONE | CAPTIVE_50 | CAPTIVE_100
+    selfBilling: boolean("self_billing").notNull().default(false),
+    isActive: boolean("is_active").notNull().default(true),
+    notes: text("notes").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("counterparties_company_code_uidx").on(t.companyId, t.code),
+    index("counterparties_ws_company_kind_idx").on(t.workspaceId, t.companyId, t.kind),
+  ]
+);
+
+export const passwordResetTokens = pgTable(
+  "password_reset_tokens",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("password_reset_tokens_user_idx").on(t.userId)]
 );

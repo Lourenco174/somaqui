@@ -84,12 +84,12 @@ export const LEGACY_STARTER_TO_PGC_MAP: Record<
   { targetCode: string; rationale: string }
 > = {
   "1100": {
-    targetCode: "45.1",
-    rationale: "Caixa passa para Classe 4 — Meios monetários (45.1 Fundo fixo).",
+    targetCode: "45.1.1",
+    rationale: "Caixa passa para Classe 4 — Meios monetários (45.1.1 Caixa — subconta movimentável).",
   },
   "1200": {
-    targetCode: "43.1",
-    rationale: "Depósitos à ordem em AOA passam para Classe 4 (43.1 Moeda nacional).",
+    targetCode: "43.1.1",
+    rationale: "Depósitos à ordem em AOA passam para Classe 4 (43.1.1 Banco — subconta movimentável).",
   },
   "1300": {
     targetCode: "31.1.2.1",
@@ -130,9 +130,9 @@ export const LEGACY_STARTER_TO_PGC_MAP: Record<
       "CORRECÇÃO CRÍTICA: Vendas de mercadorias pertencem à Classe 6 (61.3.1 Mercadorias — Mercado nacional).",
   },
   "5100": {
-    targetCode: "75.2",
+    targetCode: "75.2.19",
     rationale:
-      "CORRECÇÃO CRÍTICA: Classe 5 no PGC é Capital e Reservas; Fornecimentos e serviços de terceiros pertencem à Classe 7 (75.2).",
+      "CORRECÇÃO CRÍTICA: Classe 5 no PGC é Capital e Reservas; Fornecimentos e serviços de terceiros pertencem à Classe 7 (75.2.19 Outros fornecimentos — subconta movimentável).",
   },
   "5200": {
     targetCode: "75.2.17",

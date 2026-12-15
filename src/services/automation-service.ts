@@ -75,7 +75,11 @@ export async function parseTabularFile(
     sheet.eachRow((row) => {
       const vals: string[] = [];
       row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-        vals[colNumber - 1] = String(cell.text ?? cell.value ?? "").trim();
+        if (cell.value instanceof Date) {
+          vals[colNumber - 1] = cell.value.toISOString().slice(0, 10);
+        } else {
+          vals[colNumber - 1] = String(cell.text ?? cell.value ?? "").trim();
+        }
       });
       matrix.push(vals);
     });
@@ -83,7 +87,16 @@ export async function parseTabularFile(
     const text = buffer.toString("utf-8").replace(/^\uFEFF/, "");
     const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
     if (lines.length === 0) throw new ValidationError("O ficheiro CSV está vazio.");
-    const delim = (lines[0].match(/;/g)?.length ?? 0) >= (lines[0].match(/,/g)?.length ?? 0) ? ";" : ",";
+    const header = lines[0];
+    const semiCount = header.match(/;/g)?.length ?? 0;
+    const commaCount = header.match(/,/g)?.length ?? 0;
+    const tabCount = header.match(/\t/g)?.length ?? 0;
+    const delim =
+      tabCount > semiCount && tabCount > commaCount
+        ? "\t"
+        : semiCount >= commaCount
+        ? ";"
+        : ",";
     matrix = lines.map((l) => splitCsvLine(l, delim));
   }
 

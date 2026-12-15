@@ -4,6 +4,8 @@ import type { AppDb } from "@/db";
 import {
   accountingPeriods,
   accounts,
+  bankStatementImports,
+  bankStatementLines,
   clientReminders,
   closeChecklistTemplates,
   companies,
@@ -24,6 +26,7 @@ import {
 } from "@/lib/auth";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { parseMoneyToMinor } from "@/lib/money";
+import { pickDefaultPeriod } from "@/lib/periods";
 import { recordAudit } from "./audit";
 import { parseTabularFile } from "./automation-service";
 import { closePeriod, createCompany } from "./company-service";
@@ -73,6 +76,14 @@ const DEFAULT_CHECKLIST_ITEMS = [
     sortOrder: 50,
   },
   {
+    code: "BANK_RECON_UNMATCHED",
+    title: "Movimentos bancários de extractos reconciliados",
+    description: "Sem linhas de extractos bancários em estado «Sem correspondência» ou «Divergência».",
+    checkKind: "AUTO_NO_UNMATCHED_BANK_LINES",
+    isBlocking: true,
+    sortOrder: 55,
+  },
+  {
     code: "BANK_RECON_CHECK",
     title: "Conferência de extractos bancários concluída",
     description: "Confirmação manual do responsável após revisão dos extractos.",
@@ -118,72 +129,109 @@ export async function getMonthlyClosePortfolio(db: AppDb, ctx: AuthContext) {
     return { templates, portfolio: [], summary: { total: 0, closed: 0, ready: 0, blocked: 0 } };
   }
 
-  const [compRows, periodRows, docRows, taskRows, entryRows, manualChecks, reminderRows, userRows] =
-    await Promise.all([
-      db
-        .select()
-        .from(companies)
-        .where(
-          and(
-            eq(companies.workspaceId, ctx.workspace.id),
-            eq(companies.status, "ACTIVE"),
-            inArray(companies.id, accessibleIds)
-          )
+  const [
+    compRows,
+    periodRows,
+    docRows,
+    taskRows,
+    entryRows,
+    bankImportRows,
+    bankLineRows,
+    manualChecks,
+    reminderRows,
+    userRows,
+  ] = await Promise.all([
+    db
+      .select()
+      .from(companies)
+      .where(
+        and(
+          eq(companies.workspaceId, ctx.workspace.id),
+          eq(companies.status, "ACTIVE"),
+          inArray(companies.id, accessibleIds)
         )
-        .orderBy(asc(companies.name)),
-      db
-        .select()
-        .from(accountingPeriods)
-        .where(
-          and(
-            eq(accountingPeriods.workspaceId, ctx.workspace.id),
-            inArray(accountingPeriods.companyId, accessibleIds)
-          )
+      )
+      .orderBy(asc(companies.name)),
+    db
+      .select()
+      .from(accountingPeriods)
+      .where(
+        and(
+          eq(accountingPeriods.workspaceId, ctx.workspace.id),
+          inArray(accountingPeriods.companyId, accessibleIds)
         )
-        .orderBy(desc(accountingPeriods.startDate)),
-      db
-        .select()
-        .from(documents)
-        .where(
-          and(
-            eq(documents.workspaceId, ctx.workspace.id),
-            inArray(documents.companyId, accessibleIds)
-          )
-        ),
-      db
-        .select()
-        .from(tasks)
-        .where(
-          and(eq(tasks.workspaceId, ctx.workspace.id), inArray(tasks.companyId, accessibleIds))
-        ),
-      db
-        .select()
-        .from(journalEntries)
-        .where(
-          and(
-            eq(journalEntries.workspaceId, ctx.workspace.id),
-            inArray(journalEntries.companyId, accessibleIds)
-          )
-        ),
-      db
-        .select()
-        .from(periodCloseChecks)
-        .where(eq(periodCloseChecks.workspaceId, ctx.workspace.id)),
-      db
-        .select()
-        .from(clientReminders)
-        .where(eq(clientReminders.workspaceId, ctx.workspace.id))
-        .orderBy(desc(clientReminders.createdAt))
-        .limit(100),
-      db.select({ id: users.id, name: users.name, email: users.email }).from(users),
-    ]);
+      )
+      .orderBy(desc(accountingPeriods.startDate)),
+    db
+      .select()
+      .from(documents)
+      .where(
+        and(
+          eq(documents.workspaceId, ctx.workspace.id),
+          inArray(documents.companyId, accessibleIds)
+        )
+      ),
+    db
+      .select()
+      .from(tasks)
+      .where(
+        and(eq(tasks.workspaceId, ctx.workspace.id), inArray(tasks.companyId, accessibleIds))
+      ),
+    db
+      .select()
+      .from(journalEntries)
+      .where(
+        and(
+          eq(journalEntries.workspaceId, ctx.workspace.id),
+          inArray(journalEntries.companyId, accessibleIds)
+        )
+      ),
+    db
+      .select({
+        id: bankStatementImports.id,
+        companyId: bankStatementImports.companyId,
+        periodId: bankStatementImports.periodId,
+      })
+      .from(bankStatementImports)
+      .where(
+        and(
+          eq(bankStatementImports.workspaceId, ctx.workspace.id),
+          inArray(bankStatementImports.companyId, accessibleIds)
+        )
+      ),
+    db
+      .select({
+        id: bankStatementLines.id,
+        importId: bankStatementLines.importId,
+        matchStatus: bankStatementLines.matchStatus,
+      })
+      .from(bankStatementLines)
+      .where(
+        and(
+          eq(bankStatementLines.workspaceId, ctx.workspace.id),
+          inArray(bankStatementLines.companyId, accessibleIds),
+          inArray(bankStatementLines.matchStatus, ["UNMATCHED", "DISCREPANCY"])
+        )
+      ),
+    db
+      .select()
+      .from(periodCloseChecks)
+      .where(eq(periodCloseChecks.workspaceId, ctx.workspace.id)),
+    db
+      .select()
+      .from(clientReminders)
+      .where(eq(clientReminders.workspaceId, ctx.workspace.id))
+      .orderBy(desc(clientReminders.createdAt))
+      .limit(100),
+    db.select({ id: users.id, name: users.name, email: users.email }).from(users),
+  ]);
 
   const userMap = new Map(userRows.map((u) => [u.id, u]));
 
   const portfolio = [];
   for (const c of compRows) {
     const cPeriods = periodRows.filter((p) => p.companyId === c.id);
-    const activePeriod = cPeriods.find((p) => p.status === "OPEN") ?? cPeriods[0] ?? null;
+    const activePeriod = pickDefaultPeriod(cPeriods);
     if (!activePeriod) continue;
 
     const pDocs = docRows.filter((d) => d.companyId === c.id && d.periodId === activePeriod.id);
@@ -193,6 +241,12 @@ export async function getMonthlyClosePortfolio(db: AppDb, ctx: AuthContext) {
     const pEntries = entryRows.filter(
       (e) => e.companyId === c.id && e.periodId === activePeriod.id
     );
+    const pImportIds = new Set(
+      bankImportRows
+        .filter((b) => b.companyId === c.id && b.periodId === activePeriod.id)
+        .map((b) => b.id)
+    );
+    const unmatchedBankLines = bankLineRows.filter((l) => pImportIds.has(l.importId)).length;
     const pManual = manualChecks.filter((m) => m.periodId === activePeriod.id);
     const manualMap = new Map(pManual.map((m) => [m.templateId, m]));
 
@@ -221,6 +275,11 @@ export async function getMonthlyClosePortfolio(db: AppDb, ctx: AuthContext) {
       } else if (tpl.checkKind === "AUTO_NO_OPEN_TASKS") {
         passed = openTasks === 0;
         detail = passed ? "Todas concluídas" : `${openTasks} tarefa(s) em aberto`;
+      } else if (tpl.checkKind === "AUTO_NO_UNMATCHED_BANK_LINES") {
+        passed = unmatchedBankLines === 0;
+        detail = passed
+          ? "0 pendências bancárias"
+          : `${unmatchedBankLines} movimento(s) bancário(s) por reconciliar`;
       } else if (tpl.checkKind === "AUTO_TRIAL_BALANCE_RECONCILED") {
         passed = tb.totals.isReconciled;
         detail = passed ? "Débitos = Créditos" : "Balancete desequilibrado";
@@ -265,7 +324,7 @@ export async function getMonthlyClosePortfolio(db: AppDb, ctx: AuthContext) {
       blockersCount: blockers.length,
       blockers: blockers.map((b) => `${b.title} (${b.detail})`),
       checks,
-      counts: { pendingDocs, unreviewedDups, unpostedEntries, openTasks },
+      counts: { pendingDocs, unreviewedDups, unpostedEntries, openTasks, unmatchedBankLines },
       reminders: cReminders,
     });
   }
@@ -617,6 +676,20 @@ export async function previewOrApplyLegacyMigration(
     const acc = accByCode.get(code);
     if (!acc) {
       rejections.push({ rowNumber, message: `Conta PGC "${code}" não encontrada na empresa.` });
+      continue;
+    }
+    if (!acc.isActive) {
+      rejections.push({
+        rowNumber,
+        message: `Conta "${code}" (${acc.name}) está inactiva e não pode receber lançamentos.`,
+      });
+      continue;
+    }
+    if (acc.postingPolicy === "AGGREGATION") {
+      rejections.push({
+        rowNumber,
+        message: `Conta "${code}" (${acc.name}) é uma conta de agregação (integradora) e não aceita lançamentos directos. Use uma subconta movimentável (ex.: 43.1.1, 45.1.1, 51).`,
+      });
       continue;
     }
 

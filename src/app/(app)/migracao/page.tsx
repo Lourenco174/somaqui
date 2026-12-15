@@ -2,9 +2,30 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Download, FolderSync, RotateCcw, Upload } from "lucide-react";
+import { FilePicker } from "@/components/file-picker";
 import { apiFetchJson } from "@/lib/client-api";
-import { formatDateTimeAO } from "@/lib/format";
+import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
+import { pickDefaultPeriod } from "@/lib/periods";
+
+const DOC_ROW_STATUS_LABELS: Record<string, { label: string; cls: string }> = {
+  VALID: { label: "Válido", cls: "bg-emerald-50 text-emerald-900 border-emerald-200" },
+  PROBABLE_DUPLICATE: { label: "Possível duplicado", cls: "bg-amber-50 text-amber-900 border-amber-200" },
+  ALREADY_IMPORTED: { label: "Já importado", cls: "bg-sky-50 text-sky-900 border-sky-200" },
+  ERROR: { label: "Erro", cls: "bg-rose-50 text-rose-900 border-rose-200" },
+};
+
+const MIG_KIND_LABELS: Record<string, string> = {
+  OPENING_BALANCES: "Saldos de abertura",
+  HISTORICAL_ENTRIES: "Movimentos históricos",
+  COMPANIES_MIGRATION: "Empresas",
+};
+
+const BATCH_STATUS_LABELS: Record<string, string> = {
+  PROCESSED: "Processado",
+  PARTIAL: "Parcial (com erros isolados)",
+  ROLLED_BACK: "Revertido",
+};
 
 export default function MigracaoELotesPage() {
   const [companies, setCompanies] = useState<any[]>([]);
@@ -43,7 +64,7 @@ export default function MigracaoELotesPage() {
     setMigBatches(mJson.batches ?? []);
     if (cs[0] && !companyId) {
       setCompanyId(cs[0].id);
-      const openP = ps.find((p) => p.companyId === cs[0].id && p.status === "OPEN");
+      const openP = pickDefaultPeriod(ps, cs[0].id);
       if (openP) setPeriodId(openP.id);
     }
   }, [companyId]);
@@ -188,7 +209,12 @@ export default function MigracaoELotesPage() {
         <select
           aria-label="Empresa"
           value={companyId}
-          onChange={(e) => setCompanyId(e.target.value)}
+          onChange={(e) => {
+            const cid = e.target.value;
+            setCompanyId(cid);
+            const openP = pickDefaultPeriod(periods, cid);
+            setPeriodId(openP?.id ?? "");
+          }}
           className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
         >
           {companies.map((c) => (
@@ -249,14 +275,14 @@ export default function MigracaoELotesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <input
-            type="file"
+          <FilePicker
             accept=".csv,.xlsx,.txt"
-            onChange={(e) => {
-              setDocFile(e.target.files?.[0] ?? null);
+            file={docFile}
+            onChange={(f) => {
+              setDocFile(f);
               setDocPreview(null);
             }}
-            className="rounded-lg border border-[#D8D3C8] px-3 py-1.5 text-xs bg-white"
+            ariaLabel="Seleccionar ficheiro de lote de documentos"
           />
           <button
             type="button"
@@ -279,7 +305,7 @@ export default function MigracaoELotesPage() {
         </div>
 
         {docPreview ? (
-          <div className="rounded-lg border border-[#ECE8DF] bg-[#FAF8F2] p-3 text-xs space-y-1">
+          <div className="rounded-lg border border-[#ECE8DF] bg-[#FAF8F2] p-3 text-xs space-y-3">
             <div className="flex flex-wrap gap-4 font-semibold text-[#17243A]">
               <span>Total: {docPreview.summary.totalRows}</span>
               <span className="text-emerald-800">Válidos: {docPreview.summary.validRows}</span>
@@ -291,6 +317,63 @@ export default function MigracaoELotesPage() {
               </span>
               <span className="text-rose-800">Erros: {docPreview.summary.errorRows}</span>
             </div>
+
+            {Array.isArray(docPreview.rows) && docPreview.rows.length > 0 ? (
+              <div className="overflow-x-auto rounded-lg border border-[#E5E1D7] bg-white">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-[#FAF8F2] text-[11px] uppercase text-[#5A6578] border-b border-[#ECE8DF]">
+                    <tr>
+                      <th className="px-3 py-2">Linha</th>
+                      <th className="px-3 py-2">Estado</th>
+                      <th className="px-3 py-2">Documento / Data</th>
+                      <th className="px-3 py-2">Descrição</th>
+                      <th className="px-3 py-2 text-right">Valor</th>
+                      <th className="px-3 py-2">Detalhe / Erro</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ECE8DF]">
+                    {docPreview.rows.map((r: any) => {
+                      const badge = DOC_ROW_STATUS_LABELS[r.status] ?? {
+                        label: r.status,
+                        cls: "bg-slate-100 text-slate-700 border-slate-200",
+                      };
+                      return (
+                        <tr key={r.rowNumber}>
+                          <td className="px-3 py-2 font-mono font-semibold">{r.rowNumber}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            <span
+                              className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${badge.cls}`}
+                            >
+                              {badge.label}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            {r.normalized
+                              ? `${r.normalized.docType} ${r.normalized.docNumber} · ${formatDateAO(r.normalized.docDate)}`
+                              : `${r.raw?.numero ?? r.raw?.doc_number ?? "—"}`}
+                          </td>
+                          <td className="px-3 py-2 max-w-[220px] truncate">
+                            {r.normalized?.description ?? r.raw?.descricao ?? "—"}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                            {r.normalized ? formatKz(r.normalized.amountMinor) : r.raw?.valor ?? "—"}
+                          </td>
+                          <td className="px-3 py-2 text-[11px]">
+                            {r.errorMessage ? (
+                              <span className="text-rose-800 font-medium">{r.errorMessage}</span>
+                            ) : r.duplicateReason ? (
+                              <span className="text-amber-900">{r.duplicateReason}</span>
+                            ) : (
+                              <span className="text-emerald-800">Pronto a importar</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -328,12 +411,36 @@ export default function MigracaoELotesPage() {
               onClick={() =>
                 downloadTemplate(
                   "template-saldos-abertura.csv",
-                  "conta;descricao;debito;credito\n43.1;Saldo inicial Banco AOA;2500000,00;0,00\n51;Capital Social;0,00;2500000,00"
+                  "conta;descricao;debito;credito\n43.1.1;Saldo inicial Banco AOA (subconta movimentável);2500000,00;0,00\n51;Capital Social;0,00;2500000,00"
                 )
               }
               className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] px-2.5 py-1.5 text-xs font-medium cursor-pointer"
             >
               <Download className="h-3.5 w-3.5 text-[#0E8A73]" /> Template Saldos
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadTemplate(
+                  "template-movimentos-historicos.csv",
+                  "lote;data;conta;descricao;debito;credito\nMOV-001;2026-12-02;75.2.12;Consumo energia ENDE;85000,00;0,00\nMOV-001;2026-12-02;43.1.1;Pagamento via Banco AOA;0,00;85000,00"
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] px-2.5 py-1.5 text-xs font-medium cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 text-[#0E8A73]" /> Template Movimentos
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                downloadTemplate(
+                  "template-extracto-bancario.csv",
+                  "data;descricao;referencia;valor;saldo\n2026-12-02;Transferência recebida Cliente;TRF-001;450000,00;2950000,00\n2026-12-05;Pagamento energia ENDE;PAG-002;-85000,00;2865000,00"
+                )
+              }
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] px-2.5 py-1.5 text-xs font-medium cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 text-[#0E8A73]" /> Template Extracto
             </button>
             <button
               type="button"
@@ -363,14 +470,14 @@ export default function MigracaoELotesPage() {
             <option value="HISTORICAL_ENTRIES">Movimentos históricos (CSV/XLSX)</option>
             <option value="COMPANIES_MIGRATION">Lista de empresas-clientes</option>
           </select>
-          <input
-            type="file"
+          <FilePicker
             accept=".csv,.xlsx,.txt"
-            onChange={(e) => {
-              setMigFile(e.target.files?.[0] ?? null);
+            file={migFile}
+            onChange={(f) => {
+              setMigFile(f);
               setMigPreview(null);
             }}
-            className="rounded-lg border border-[#D8D3C8] px-3 py-1.5 text-xs bg-white"
+            ariaLabel="Seleccionar ficheiro de migração"
           />
           <button
             type="button"
@@ -432,8 +539,8 @@ export default function MigracaoELotesPage() {
             {migBatches.slice(0, 6).map((b) => (
               <div key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-1">
                 <span>
-                  <strong>{b.fileName}</strong> ({b.importKind}) · {b.status} ·{" "}
-                  {formatDateTimeAO(b.createdAt)}
+                  <strong>{b.fileName}</strong> ({MIG_KIND_LABELS[b.importKind] ?? b.importKind}) ·{" "}
+                  {BATCH_STATUS_LABELS[b.status] ?? b.status} · {formatDateTimeAO(b.createdAt)}
                 </span>
                 {b.status === "PROCESSED" && b.importKind !== "COMPANIES_MIGRATION" ? (
                   <button

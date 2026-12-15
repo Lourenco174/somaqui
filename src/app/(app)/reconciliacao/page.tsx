@@ -5,13 +5,31 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   CheckCircle2,
+  Download,
   Sparkles,
   Upload,
 } from "lucide-react";
+import { FilePicker } from "@/components/file-picker";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
+import { pickDefaultPeriod } from "@/lib/periods";
+
+const BANK_MATCH_LABELS: Record<string, { label: string; cls: string }> = {
+  MATCHED: { label: "Correspondido", cls: "bg-emerald-50 text-emerald-900 border-emerald-200" },
+  LIKELY: { label: "Provável", cls: "bg-sky-50 text-sky-900 border-sky-200" },
+  DISCREPANCY: { label: "Divergência", cls: "bg-rose-50 text-rose-900 border-rose-200" },
+  UNMATCHED: { label: "Sem correspondência", cls: "bg-amber-50 text-amber-900 border-amber-200" },
+  DRAFT_CREATED: { label: "Rascunho criado", cls: "bg-indigo-50 text-indigo-900 border-indigo-200" },
+  IGNORED: { label: "Ignorado", cls: "bg-slate-100 text-slate-700 border-slate-200" },
+};
+
+const RISK_LABELS: Record<string, string> = {
+  LOW: "Baixo",
+  MEDIUM: "Médio",
+  HIGH: "Alto",
+};
 
 type RecTab = "bank" | "suggestions" | "exceptions";
 
@@ -27,6 +45,7 @@ export default function ReconciliacaoPage() {
   const [periodId, setPeriodId] = useState("");
   const [bankAccountId, setBankAccountId] = useState("");
   const [contraAccountId, setContraAccountId] = useState("");
+  const [rowContraMap, setRowContraMap] = useState<Record<string, string>>({});
   const [journalId, setJournalId] = useState("");
 
   const [statements, setStatements] = useState<any[]>([]);
@@ -60,7 +79,7 @@ export default function ReconciliacaoPage() {
         setPeriods(ps);
         if (cs[0]) {
           setCompanyId(cs[0].id);
-          const openP = ps.find((p) => p.companyId === cs[0].id && p.status === "OPEN");
+          const openP = pickDefaultPeriod(ps, cs[0].id);
           if (openP) setPeriodId(openP.id);
         }
       } catch (err) {
@@ -84,7 +103,9 @@ export default function ReconciliacaoPage() {
         ),
         apiFetchJson(`/api/reconciliation/exceptions?companyId=${companyId}`),
       ]);
-      const accs = aJson.accounts ?? [];
+      const accs = (aJson.accounts ?? []).filter(
+        (a: any) => a.isActive && a.postingPolicy !== "AGGREGATION"
+      );
       setAccounts(accs);
       setJournals(jJson.journals ?? []);
       setEntries((eJson.entries ?? []).filter((e) => e.status === "POSTED"));
@@ -93,12 +114,19 @@ export default function ReconciliacaoPage() {
       setSuggestions(sugJson.suggestions ?? []);
       setExceptions(excJson);
 
-      if (!bankAccountId) {
-        const b = accs.find((a) => a.code === "43.1") ?? accs.find((a) => a.classCode === "4");
+      if (!bankAccountId || !accs.some((a: any) => a.id === bankAccountId)) {
+        const b =
+          accs.find((a: any) => a.code === "43.1.1") ??
+          accs.find((a: any) => a.code.startsWith("43.")) ??
+          accs.find((a: any) => a.classCode === "4");
         if (b) setBankAccountId(b.id);
       }
-      if (!contraAccountId) {
-        const c = accs.find((a) => a.code === "75.2") ?? accs.find((a) => a.classCode === "7");
+      if (!contraAccountId || !accs.some((a: any) => a.id === contraAccountId)) {
+        const c =
+          accs.find((a: any) => a.code === "75.2.19") ??
+          accs.find((a: any) => a.code === "76.7") ??
+          accs.find((a: any) => a.classCode === "7") ??
+          accs[0];
         if (c) setContraAccountId(c.id);
       }
       if (!journalId && jJson.journals?.[0]) setJournalId(jJson.journals[0].id);
@@ -139,15 +167,28 @@ export default function ReconciliacaoPage() {
     }
   }
 
+  function downloadBankTemplate() {
+    const csv =
+      "data;descricao;referencia;valor;saldo\n2026-12-02;Transferência recebida Cliente;TRF-2026-001;450000,00;2950000,00\n2026-12-05;Pagamento energia ENDE;PAG-ENDE-12;-85000,00;2865000,00\n2026-12-06;Comissão bancária transferência;COM-BAI-01;-2500,00;2862500,00";
+    const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "template-extracto-bancario-somaqui.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function resolveBankLine(lineId: string, action: "CONFIRM_MATCH" | "IGNORE" | "CREATE_DRAFT") {
     setMsg(null);
+    const selectedContra = rowContraMap[lineId] || contraAccountId;
     const res = await fetch("/api/reconciliation/bank", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         lineId,
         action,
-        contraAccountId: action === "CREATE_DRAFT" ? contraAccountId : undefined,
+        contraAccountId: action === "CREATE_DRAFT" ? selectedContra : undefined,
         journalId: action === "CREATE_DRAFT" ? journalId : undefined,
       }),
     });
@@ -256,7 +297,7 @@ export default function ReconciliacaoPage() {
             const cid = e.target.value;
             setCompanyId(cid);
             setBankAccountId("");
-            const openP = periods.find((p) => p.companyId === cid && p.status === "OPEN");
+            const openP = pickDefaultPeriod(periods, cid);
             setPeriodId(openP?.id ?? "");
           }}
           className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
@@ -326,42 +367,58 @@ export default function ReconciliacaoPage() {
         <div className="space-y-4">
           <form
             onSubmit={handleBankUpload}
-            className="rounded-xl border border-[#E5E1D7] bg-white p-4 grid grid-cols-1 md:grid-cols-4 gap-3 items-end"
+            className="rounded-xl border border-[#E5E1D7] bg-white p-4 space-y-3"
           >
-            <div>
-              <label className="block text-xs font-semibold mb-1">Conta bancária PGC (Classe 4)</label>
-              <select
-                value={bankAccountId}
-                onChange={(e) => setBankAccountId(e.target.value)}
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-xs bg-white"
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#17243A]">
+                Importar extracto bancário (.csv ou .xlsx)
+              </span>
+              <button
+                type="button"
+                onClick={downloadBankTemplate}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#E5E1D7] px-2.5 py-1 text-xs font-medium text-[#17243A] hover:bg-[#FAF8F2] cursor-pointer"
               >
-                {bankAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.code} — {a.name}
-                  </option>
-                ))}
-              </select>
+                <Download className="h-3.5 w-3.5 text-[#0E8A73]" /> Template Extracto CSV
+              </button>
             </div>
-            <div className="md:col-span-2">
-              <label className="block text-xs font-semibold mb-1">
-                Extracto bancário (.csv ou .xlsx: data, descricao, referencia, valor)
-              </label>
-              <input
-                type="file"
-                required
-                accept=".csv,.xlsx,.txt"
-                onChange={(e) => setBankFile(e.target.files?.[0] ?? null)}
-                className="w-full rounded-lg border border-[#D8D3C8] px-2.5 py-1.5 text-xs bg-white"
-              />
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Subconta bancária movimentável (Classe 4)
+                </label>
+                <select
+                  value={bankAccountId}
+                  onChange={(e) => setBankAccountId(e.target.value)}
+                  className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-xs bg-white"
+                >
+                  {bankAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.code} — {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold mb-1">
+                  Ficheiro do extracto (colunas: data, descricao, referencia, valor)
+                </label>
+                <FilePicker
+                  accept=".csv,.xlsx,.txt"
+                  required
+                  file={bankFile}
+                  onChange={setBankFile}
+                  ariaLabel="Seleccionar extracto bancário"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={busy || !bankFile}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#17243A] disabled:opacity-45 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5 text-[#16B89A]" />
+                {busy ? "A reconciliar..." : "Importar e reconciliar"}
+              </button>
             </div>
-            <button
-              type="submit"
-              disabled={busy || !bankFile}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#17243A] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-            >
-              <Upload className="h-3.5 w-3.5 text-[#16B89A]" />
-              {busy ? "A reconciliar..." : "Importar e reconciliar"}
-            </button>
           </form>
 
           {latestStatement ? (
@@ -375,13 +432,13 @@ export default function ReconciliacaoPage() {
                   <span className="text-amber-800">{latestStatement.unmatchedCount} sem correspondência</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-[#5A6578]">Contrapartida p/ rascunho:</span>
+                  <span className="text-[#5A6578]">Contrapartida padrão p/ rascunho:</span>
                   <select
                     value={contraAccountId}
                     onChange={(e) => setContraAccountId(e.target.value)}
-                    className="rounded border border-[#D8D3C8] px-2 py-1 text-xs bg-white max-w-[200px]"
+                    className="rounded border border-[#D8D3C8] px-2 py-1 text-xs bg-white max-w-[220px]"
                   >
-                    {accounts.slice(0, 200).map((a) => (
+                    {accounts.slice(0, 250).map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.code} — {a.name}
                       </option>
@@ -397,52 +454,94 @@ export default function ReconciliacaoPage() {
                       <th className="px-3 py-2.5">Descrição / Explicação</th>
                       <th className="px-3 py-2.5 text-right">Montante</th>
                       <th className="px-3 py-2.5">Estado</th>
+                      <th className="px-3 py-2.5">Contrapartida (linha)</th>
                       <th className="px-4 py-2.5 text-right">Acção controlada</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ECE8DF]">
-                    {(latestStatement.lines ?? []).map((l: any) => (
-                      <tr key={l.id}>
-                        <td className="px-4 py-2.5 whitespace-nowrap">{formatDateAO(l.txDate)}</td>
-                        <td className="px-3 py-2.5">
-                          <div className="font-medium text-[#17243A]">{l.description}</div>
-                          <div className="text-[11px] text-[#5A6578] mt-0.5">{l.matchExplanation}</div>
-                        </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums font-semibold">
-                          {formatKz(l.amountMinor, { signed: true })}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-[11px]">{l.matchStatus}</td>
-                        <td className="px-4 py-2.5 text-right space-x-2 whitespace-nowrap">
-                          {l.matchStatus === "LIKELY" || l.matchStatus === "DISCREPANCY" ? (
-                            <button
-                              type="button"
-                              onClick={() => resolveBankLine(l.id, "CONFIRM_MATCH")}
-                              className="text-[#0E8A73] font-semibold hover:underline cursor-pointer"
+                    {(latestStatement.lines ?? []).map((l: any) => {
+                      const badge = BANK_MATCH_LABELS[l.matchStatus] ?? {
+                        label: l.matchStatus,
+                        cls: "bg-slate-100 text-slate-700 border-slate-200",
+                      };
+                      const needsContra =
+                        l.matchStatus === "UNMATCHED" || l.matchStatus === "DISCREPANCY";
+                      return (
+                        <tr key={l.id}>
+                          <td className="px-4 py-2.5 whitespace-nowrap">{formatDateAO(l.txDate)}</td>
+                          <td className="px-3 py-2.5">
+                            <div className="font-medium text-[#17243A]">{l.description}</div>
+                            <div className="text-[11px] text-[#5A6578] mt-0.5">
+                              {l.matchExplanation}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-right tabular-nums font-semibold">
+                            {formatKz(l.amountMinor, { signed: true })}
+                          </td>
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${badge.cls}`}
                             >
-                              Confirmar
-                            </button>
-                          ) : null}
-                          {l.matchStatus === "UNMATCHED" || l.matchStatus === "DISCREPANCY" ? (
-                            <button
-                              type="button"
-                              onClick={() => resolveBankLine(l.id, "CREATE_DRAFT")}
-                              className="text-[#17243A] font-semibold hover:underline cursor-pointer"
-                            >
-                              Criar rascunho
-                            </button>
-                          ) : null}
-                          {l.matchStatus !== "MATCHED" && l.matchStatus !== "IGNORED" ? (
-                            <button
-                              type="button"
-                              onClick={() => resolveBankLine(l.id, "IGNORE")}
-                              className="text-[#5A6578] hover:underline cursor-pointer"
-                            >
-                              Ignorar
-                            </button>
-                          ) : null}
-                        </td>
-                      </tr>
-                    ))}
+                              {badge.label}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {needsContra ? (
+                              <select
+                                aria-label={`Contrapartida para linha ${l.lineNumber}`}
+                                value={rowContraMap[l.id] ?? contraAccountId}
+                                onChange={(e) =>
+                                  setRowContraMap((prev) => ({
+                                    ...prev,
+                                    [l.id]: e.target.value,
+                                  }))
+                                }
+                                className="rounded border border-[#D8D3C8] px-2 py-1 text-[11px] bg-white max-w-[190px]"
+                              >
+                                {accounts.slice(0, 250).map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.code} — {a.name}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="text-[#8A94A6]">—</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 text-right space-x-2 whitespace-nowrap">
+                            {l.matchStatus === "LIKELY" || l.matchStatus === "DISCREPANCY" ? (
+                              <button
+                                type="button"
+                                onClick={() => resolveBankLine(l.id, "CONFIRM_MATCH")}
+                                className="text-[#0E8A73] font-semibold hover:underline cursor-pointer"
+                              >
+                                Confirmar
+                              </button>
+                            ) : null}
+                            {needsContra ? (
+                              <button
+                                type="button"
+                                onClick={() => resolveBankLine(l.id, "CREATE_DRAFT")}
+                                className="text-[#17243A] font-semibold hover:underline cursor-pointer"
+                              >
+                                Criar rascunho
+                              </button>
+                            ) : null}
+                            {l.matchStatus !== "MATCHED" &&
+                            l.matchStatus !== "IGNORED" &&
+                            l.matchStatus !== "DRAFT_CREATED" ? (
+                              <button
+                                type="button"
+                                onClick={() => resolveBankLine(l.id, "IGNORE")}
+                                className="text-[#5A6578] hover:underline cursor-pointer"
+                              >
+                                Ignorar
+                              </button>
+                            ) : null}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -563,7 +662,7 @@ export default function ReconciliacaoPage() {
                           </div>
                         </div>
                         <span className="shrink-0 font-mono rounded bg-white border border-[#E5E1D7] px-2 py-0.5">
-                          Conf. {s.confidenceScore}% · Risco {s.riskLevel}
+                          Conf. {s.confidenceScore}% · Risco {RISK_LABELS[s.riskLevel] ?? s.riskLevel}
                         </span>
                       </div>
                     </label>

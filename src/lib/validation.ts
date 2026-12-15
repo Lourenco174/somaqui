@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidSoftwareValidationNumber, validateAngolanNif } from "./angola-tax";
 
 export const ROLE_VALUES = ["ADMIN", "ACCOUNTANT", "TECHNICIAN"] as const;
 export type Role = (typeof ROLE_VALUES)[number];
@@ -54,6 +55,48 @@ export type EntryStatus = (typeof ENTRY_STATUS_VALUES)[number];
 
 const isoDateRegex = /^\d{4}-\d{2}-\d{2}$/;
 
+export const COUNTERPARTY_KIND_VALUES = ["CUSTOMER", "SUPPLIER", "BOTH"] as const;
+export type CounterpartyKind = (typeof COUNTERPARTY_KIND_VALUES)[number];
+
+export const TAX_RESIDENCY_VALUES = [
+  "RESIDENT",
+  "PERMANENT_ESTABLISHMENT",
+  "NON_RESIDENT",
+] as const;
+export type TaxResidency = (typeof TAX_RESIDENCY_VALUES)[number];
+
+export const WITHHOLDING_REGIME_VALUES = [
+  "STANDARD",
+  "EXEMPT",
+  "NON_RESIDENT_6_5",
+  "SELF_BILLING",
+] as const;
+
+export const VAT_WITHHOLDING_VALUES = ["NONE", "CAPTIVE_50", "CAPTIVE_100"] as const;
+
+export const strongPasswordSchema = z
+  .string()
+  .min(12, "A palavra-passe deve ter pelo menos 12 caracteres.")
+  .max(128, "A palavra-passe excede o limite máximo de 128 caracteres.")
+  .refine((v) => /[a-z]/.test(v), "Inclua pelo menos uma letra minúscula.")
+  .refine((v) => /[A-Z]/.test(v), "Inclua pelo menos uma letra maiúscula.")
+  .refine((v) => /\d/.test(v), "Inclua pelo menos um dígito numérico.")
+  .refine((v) => /[^A-Za-z0-9]/.test(v), "Inclua pelo menos um símbolo especial (ex.: !@#$%).");
+
+export const angolanNifSchema = z
+  .string()
+  .trim()
+  .superRefine((val, ctx) => {
+    const res = validateAngolanNif(val);
+    if (!res.valid) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: res.error ?? "NIF angolano inválido.",
+      });
+    }
+  })
+  .transform((val) => validateAngolanNif(val).normalized);
+
 export const loginSchema = z.object({
   email: z.string().trim().email("Indique um e-mail válido."),
   password: z.string().min(6, "A palavra-passe deve ter pelo menos 6 caracteres."),
@@ -63,13 +106,13 @@ export const registerWorkspaceSchema = z.object({
   workspaceName: z.string().trim().min(2, "Indique o nome do escritório.").max(120),
   adminName: z.string().trim().min(2, "Indique o seu nome completo.").max(120),
   email: z.string().trim().email("Indique um e-mail válido."),
-  password: z.string().min(8, "A palavra-passe deve ter pelo menos 8 caracteres.").max(128),
+  password: strongPasswordSchema,
 });
 
 export const createUserSchema = z.object({
   name: z.string().trim().min(2, "Nome obrigatório.").max(120),
   email: z.string().trim().email("E-mail inválido."),
-  password: z.string().min(8, "Palavra-passe com mínimo de 8 caracteres.").max(128),
+  password: strongPasswordSchema,
   role: z.enum(ROLE_VALUES),
   allCompanies: z.boolean().default(true),
   companyIds: z.array(z.string().uuid()).optional(),
@@ -82,14 +125,34 @@ export const updateMemberSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
-export const strongPasswordSchema = z
-  .string()
-  .min(12, "A palavra-passe deve ter pelo menos 12 caracteres.")
-  .max(128, "A palavra-passe excede o limite máximo de 128 caracteres.")
-  .refine((v) => /[a-z]/.test(v), "Inclua pelo menos uma letra minúscula.")
-  .refine((v) => /[A-Z]/.test(v), "Inclua pelo menos uma letra maiúscula.")
-  .refine((v) => /\d/.test(v), "Inclua pelo menos um dígito numérico.")
-  .refine((v) => /[^A-Za-z0-9]/.test(v), "Inclua pelo menos um símbolo especial (ex.: !@#$%).");
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().email("Indique um e-mail válido."),
+});
+
+export const resetPasswordSchema = z.object({
+  token: z.string().trim().min(16, "Token de recuperação inválido."),
+  newPassword: strongPasswordSchema,
+});
+
+export const workspaceSettingsSchema = z.object({
+  name: z.string().trim().min(2).max(160).optional(),
+  nif: z.string().trim().max(40).optional(),
+  producerNif: z
+    .string()
+    .trim()
+    .max(40)
+    .refine(
+      (v) => v === "" || validateAngolanNif(v).valid,
+      "NIF do produtor inválido (use 10 dígitos começando por 5 ou deixe em branco)."
+    )
+    .optional(),
+  address: z.string().trim().max(240).optional(),
+  city: z.string().trim().max(80).optional(),
+  province: z.string().trim().max(80).optional(),
+  phone: z.string().trim().max(40).optional(),
+  contactEmail: z.string().trim().max(120).optional(),
+  enforceSegregationOfDuties: z.boolean().optional(),
+});
 
 export const ownerBootstrapSchema = z.object({
   bootstrapToken: z.string().trim().min(16, "Token de inicialização inválido."),
@@ -122,22 +185,29 @@ export const changePasswordSchema = z.object({
 export const companySchema = z.object({
   name: z.string().trim().min(2, "Indique a denominação da empresa.").max(160),
   commercialName: z.string().trim().max(160).optional().default(""),
-  nif: z
-    .string()
-    .trim()
-    .min(5, "Indique o NIF (texto livre, sem validação online).")
-    .max(40),
+  nif: angolanNifSchema,
   defaultCurrency: z.string().trim().min(3).max(6).default("AOA"),
   sectorRegime: z.enum(SECTOR_REGIME_VALUES).optional().default("COMMERCIAL_PGC"),
   address: z.string().trim().max(240).optional().default(""),
-  city: z.string().trim().max(80).optional().default("Luanda"),
-  province: z.string().trim().max(80).optional().default("Luanda"),
-  postalCode: z.string().trim().max(30).optional().default(""),
+  municipality: z.string().trim().max(80).optional().default(""),
+  city: z.string().trim().max(80).optional().default(""),
+  province: z.string().trim().max(80).optional().default(""),
+  postalCode: z.string().trim().max(20).optional().default(""),
+  commercialRegistry: z.string().trim().max(80).optional().default(""),
   phone: z.string().trim().max(40).optional().default(""),
   contactEmail: z.string().trim().max(120).optional().default(""),
   activityDescription: z.string().trim().max(300).optional().default(""),
-  taxEntity: z.string().trim().max(60).optional().default("Global"),
-  softwareValidationNumber: z.string().trim().max(40).optional().default("0"),
+  taxEntity: z.string().trim().max(20).optional().default("Sede"),
+  softwareValidationNumber: z
+    .string()
+    .trim()
+    .max(40)
+    .optional()
+    .default("0")
+    .refine(
+      (v) => isValidSoftwareValidationNumber(v),
+      'SoftwareValidationNumber inválido. Use "0" ou formato oficial AGT "NNN/AGT/AAAA".'
+    ),
   responsibleUserId: z.string().uuid().optional().nullable(),
   closeDeadlineDay: z.number().int().min(1).max(28).optional().default(10),
   notes: z.string().trim().max(2000).optional().default(""),
@@ -148,21 +218,113 @@ export const companySchema = z.object({
 export const updateCompanySchema = z.object({
   name: z.string().trim().min(2).max(160).optional(),
   commercialName: z.string().trim().max(160).optional(),
-  nif: z.string().trim().min(5).max(40).optional(),
+  nif: angolanNifSchema.optional(),
   defaultCurrency: z.string().trim().min(3).max(6).optional(),
   address: z.string().trim().max(240).optional(),
+  municipality: z.string().trim().max(80).optional(),
   city: z.string().trim().max(80).optional(),
   province: z.string().trim().max(80).optional(),
-  postalCode: z.string().trim().max(30).optional(),
+  postalCode: z.string().trim().max(20).optional(),
+  commercialRegistry: z.string().trim().max(80).optional(),
   phone: z.string().trim().max(40).optional(),
   contactEmail: z.string().trim().max(120).optional(),
   activityDescription: z.string().trim().max(300).optional(),
-  taxEntity: z.string().trim().max(60).optional(),
-  softwareValidationNumber: z.string().trim().max(40).optional(),
+  taxEntity: z.string().trim().max(20).optional(),
+  softwareValidationNumber: z
+    .string()
+    .trim()
+    .max(40)
+    .refine(
+      (v) => isValidSoftwareValidationNumber(v),
+      'SoftwareValidationNumber inválido. Use "0" ou formato oficial AGT "NNN/AGT/AAAA".'
+    )
+    .optional(),
   responsibleUserId: z.string().uuid().optional().nullable(),
   closeDeadlineDay: z.number().int().min(1).max(28).optional(),
   status: z.enum(COMPANY_STATUS_VALUES).optional(),
   notes: z.string().trim().max(2000).optional(),
+});
+
+export const counterpartySchema = z
+  .object({
+    companyId: z.string().uuid("Empresa inválida."),
+    kind: z.enum(COUNTERPARTY_KIND_VALUES),
+    code: z
+      .string()
+      .trim()
+      .min(1, "Indique o código do terceiro (ex.: CLI-001 ou FOR-001).")
+      .max(30)
+      .regex(/^[A-Za-z0-9._\-]+$/, "Código deve conter apenas letras, números, ponto, hífen ou underscore."),
+    name: z.string().trim().min(2, "Indique o nome / denominação do terceiro.").max(160),
+    nif: z.string().trim().min(5, "Indique o NIF do terceiro.").max(30),
+    accountId: z.string().uuid().optional().nullable(),
+    taxResidency: z.enum(TAX_RESIDENCY_VALUES).optional().default("RESIDENT"),
+    countryCode: z
+      .string()
+      .trim()
+      .length(2, "Use código ISO de 2 letras (ex.: AO, PT, ZA).")
+      .transform((v) => v.toUpperCase())
+      .optional()
+      .default("AO"),
+    address: z.string().trim().max(210).optional().default(""),
+    city: z.string().trim().max(50).optional().default(""),
+    province: z.string().trim().max(50).optional().default(""),
+    postalCode: z.string().trim().max(20).optional().default(""),
+    phone: z.string().trim().max(30).optional().default(""),
+    email: z.string().trim().max(120).optional().default(""),
+    withholdingRegime: z.enum(WITHHOLDING_REGIME_VALUES).optional().default("STANDARD"),
+    vatWithholdingRegime: z.enum(VAT_WITHHOLDING_VALUES).optional().default("NONE"),
+    selfBilling: z.boolean().optional().default(false),
+    notes: z.string().trim().max(1000).optional().default(""),
+  })
+  .superRefine((data, ctx) => {
+    const allowForeign = data.taxResidency === "NON_RESIDENT" || data.countryCode !== "AO";
+    const check = validateAngolanNif(data.nif, { allowForeign, countryCode: data.countryCode });
+    if (!check.valid) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["nif"],
+        message: check.error ?? "NIF do terceiro inválido.",
+      });
+    }
+  });
+
+export const updateCounterpartySchema = z.object({
+  kind: z.enum(COUNTERPARTY_KIND_VALUES).optional(),
+  name: z.string().trim().min(2).max(160).optional(),
+  nif: z.string().trim().min(5).max(30).optional(),
+  accountId: z.string().uuid().optional().nullable(),
+  taxResidency: z.enum(TAX_RESIDENCY_VALUES).optional(),
+  countryCode: z
+    .string()
+    .trim()
+    .length(2)
+    .transform((v) => v.toUpperCase())
+    .optional(),
+  address: z.string().trim().max(210).optional(),
+  city: z.string().trim().max(50).optional(),
+  province: z.string().trim().max(50).optional(),
+  postalCode: z.string().trim().max(20).optional(),
+  phone: z.string().trim().max(30).optional(),
+  email: z.string().trim().max(120).optional(),
+  withholdingRegime: z.enum(WITHHOLDING_REGIME_VALUES).optional(),
+  vatWithholdingRegime: z.enum(VAT_WITHHOLDING_VALUES).optional(),
+  selfBilling: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+  notes: z.string().trim().max(1000).optional(),
+});
+
+export const closePeriodSchema = z.object({
+  overrideBlockers: z.boolean().optional().default(false),
+  overrideReason: z.string().trim().max(500).optional(),
+});
+
+export const rejectEntrySchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Indique o motivo da devolução/rejeição (mínimo 5 caracteres).")
+    .max(500),
 });
 
 export const adminCreateClientSchema = z.object({
@@ -343,6 +505,7 @@ export const createEntrySchema = z.object({
   entryDate: z.string().regex(isoDateRegex, "Data do lançamento inválida."),
   description: z.string().trim().min(2, "Indique a descrição do lançamento.").max(300),
   sourceDocumentId: z.string().uuid().optional().nullable(),
+  counterpartyId: z.string().uuid().optional().nullable(),
   lines: z
     .array(entryLineInputSchema)
     .min(2, "Um lançamento em partidas dobradas requer pelo menos 2 linhas."),
@@ -353,6 +516,7 @@ export const updateEntrySchema = z.object({
   entryDate: z.string().regex(isoDateRegex).optional(),
   description: z.string().trim().min(2).max(300).optional(),
   sourceDocumentId: z.string().uuid().optional().nullable(),
+  counterpartyId: z.string().uuid().optional().nullable(),
   lines: z
     .array(entryLineInputSchema)
     .min(2, "Um lançamento requer pelo menos 2 linhas.")

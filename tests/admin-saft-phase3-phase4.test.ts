@@ -193,13 +193,13 @@ describe("Portal Super-Admin, Licenças (7d/Mensal/Anual), SAF-T (AO), Fase 3 e 
     const accs = await listAccounts(db, clientAdminCtx, clientCompanyId);
     clientPeriodId = per.id;
     clientJournalId = jr.id;
-    bankAccountId = accs.find((a) => a.code === "43.1")!.id;
+    bankAccountId = accs.find((a) => a.code === "43.1.1")!.id;
     clientsAccountId = accs.find((a) => a.code === "31.1.2.1")!.id;
     revAccountId = accs.find((a) => a.code === "62.1.1")!.id;
-    expAccountId = accs.find((a) => a.code === "75.2")!.id;
+    expAccountId = accs.find((a) => a.code === "75.2.19")!.id;
   });
 
-  it("2. Exporta ficheiro SAF-T (AO) v1.01_01 XML válido, equilibrado e com CreditLine antes de DebitLine", async () => {
+  it("2. Exporta ficheiro SAF-T (AO) v1.01_01 XML válido, equilibrado e com DebitLine antes de CreditLine", async () => {
     const [period] = await listPeriods(db, clientAdminCtx, clientCompanyId);
 
     const e1 = await createJournalEntry(db, clientAdminCtx, {
@@ -235,6 +235,7 @@ describe("Portal Super-Admin, Licenças (7d/Mensal/Anual), SAF-T (AO), Fase 3 e 
     const saft = await buildAndValidateSaftAo(db, clientAdminCtx, {
       companyId: clientCompanyId,
       periodId: clientPeriodId,
+      mode: "download",
     });
 
     expect(saft.ok).toBe(true);
@@ -249,9 +250,9 @@ describe("Portal Super-Admin, Licenças (7d/Mensal/Anual), SAF-T (AO), Fase 3 e 
     expect(saft.xml).toContain("<TotalDebit>1040000.00</TotalDebit>");
     expect(saft.xml).toContain("<TotalCredit>1040000.00</TotalCredit>");
 
-    // XSD SAFT-AO exige <CreditLine> antes de <DebitLine> dentro de <Lines>
+    // XSD oficial SAFTAO1.01_01.xsd exige <DebitLine> antes de <CreditLine> dentro de <Lines>
     const linesBlock = saft.xml.split("<Lines>")[1].split("</Lines>")[0];
-    expect(linesBlock.indexOf("<CreditLine>")).toBeLessThan(linesBlock.indexOf("<DebitLine>"));
+    expect(linesBlock.indexOf("<DebitLine>")).toBeLessThan(linesBlock.indexOf("<CreditLine>"));
     expect(saft.warnings.some((w) => w.includes("SoftwareValidationNumber"))).toBe(true);
   });
 
@@ -440,7 +441,7 @@ describe("Portal Super-Admin, Licenças (7d/Mensal/Anual), SAF-T (AO), Fase 3 e 
     expect(sent.status).toBe("CONFIRMED_SENT");
 
     // 3E: Migração de saldos de abertura desequilibrados é recusada; equilibrada aplica e reverte!
-    const badOpening = "conta;descricao;debito;credito\n43.1;Banco;100000,00;0\n51;Capital;0;90000,00";
+    const badOpening = "conta;descricao;debito;credito\n43.1.1;Banco;100000,00;0\n51;Capital;0;90000,00";
     await expect(
       previewOrApplyLegacyMigration(db, clientAdminCtx, {
         importKind: "OPENING_BALANCES",
@@ -454,7 +455,7 @@ describe("Portal Super-Admin, Licenças (7d/Mensal/Anual), SAF-T (AO), Fase 3 e 
     ).rejects.toThrow(ValidationError);
 
     const goodOpening =
-      "conta;descricao;debito;credito\n43.1;Banco abertura;500000,00;0\n51;Capital abertura;0;500000,00";
+      "conta;descricao;debito;credito\n43.1.1;Banco abertura;500000,00;0\n51;Capital abertura;0;500000,00";
     const okMig = await previewOrApplyLegacyMigration(db, clientAdminCtx, {
       importKind: "OPENING_BALANCES",
       companyId: clientCompanyId,

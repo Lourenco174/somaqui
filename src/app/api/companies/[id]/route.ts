@@ -11,6 +11,7 @@ import {
   listPeriods,
   updateCompany,
 } from "@/services/company-service";
+import { listCounterparties } from "@/services/counterparty-service";
 import { listDocuments, listTasks } from "@/services/document-task-service";
 import { listJournalEntries } from "@/services/ledger-service";
 import { listImportBatches } from "@/services/pgc-service";
@@ -38,6 +39,7 @@ export async function GET(
       companyTasks,
       entries,
       audit,
+      counterparties,
     ] = await Promise.all([
       db
         .select()
@@ -54,6 +56,7 @@ export async function GET(
       listTasks(db, ctx, { companyId: id }),
       listJournalEntries(db, ctx, { companyId: id }),
       listAuditLogs(db, ctx.workspace.id, { companyId: id, limit: 40 }),
+      listCounterparties(db, ctx, id),
     ]);
 
     return NextResponse.json({
@@ -68,6 +71,7 @@ export async function GET(
       tasks: companyTasks,
       entries,
       audit,
+      counterparties,
     });
   } catch (err) {
     return handleApiError(err);

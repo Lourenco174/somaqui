@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Building2, Plus, Search, X } from "lucide-react";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
+import { ANGOLA_PROVINCES_21 } from "@/lib/angola-tax";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 
@@ -31,6 +32,12 @@ function EmpresasInner() {
 
   const [name, setName] = useState("");
   const [nif, setNif] = useState("");
+  const [address, setAddress] = useState("");
+  const [municipality, setMunicipality] = useState("");
+  const [province, setProvince] = useState("");
+  const [commercialRegistry, setCommercialRegistry] = useState("");
+  const [phone, setPhone] = useState("");
+  const [contactEmail, setContactEmail] = useState("");
   const [sectorRegime, setSectorRegime] = useState<"COMMERCIAL_PGC" | "OTHER_CUSTOM">(
     "COMMERCIAL_PGC"
   );
@@ -74,6 +81,13 @@ function EmpresasInner() {
         body: JSON.stringify({
           name,
           nif,
+          address,
+          municipality,
+          city: municipality,
+          province,
+          commercialRegistry,
+          phone,
+          contactEmail,
           defaultCurrency: "AOA",
           sectorRegime,
           notes,
@@ -87,6 +101,12 @@ function EmpresasInner() {
       }
       setName("");
       setNif("");
+      setAddress("");
+      setMunicipality("");
+      setProvince("");
+      setCommercialRegistry("");
+      setPhone("");
+      setContactEmail("");
       setNotes("");
       setShowCreate(false);
       await loadData();
@@ -142,17 +162,102 @@ function EmpresasInner() {
             </div>
             <div>
               <label htmlFor="c-nif" className="block text-xs font-semibold text-[#17243A] mb-1">
-                NIF (registo manual)
+                NIF Angolano
               </label>
               <input
                 id="c-nif"
                 required
                 value={nif}
                 onChange={(e) => setNif(e.target.value)}
-                placeholder="Ex.: 5401000033"
+                placeholder="Ex.: 5401000033 ou 004512345LA042"
                 className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono"
               />
-              <p className="text-[11px] text-[#5A6578] mt-1">Número de Identificação Fiscal da empresa-cliente.</p>
+              <p className="text-[11px] text-[#5A6578] mt-1">
+                10 dígitos começando por 5 (colectivas) ou 14 caracteres BI (singulares).
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="md:col-span-2">
+              <label htmlFor="c-address" className="block text-xs font-semibold text-[#17243A] mb-1">
+                Endereço fiscal (SAF-T AO)
+              </label>
+              <input
+                id="c-address"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Ex.: Rua Amílcar Cabral, n.º 45, Maianga"
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="c-registry" className="block text-xs font-semibold text-[#17243A] mb-1">
+                Conservatória / Registo Comercial
+              </label>
+              <input
+                id="c-registry"
+                value={commercialRegistry}
+                onChange={(e) => setCommercialRegistry(e.target.value)}
+                placeholder="Ex.: Luanda 12345"
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="c-muni" className="block text-xs font-semibold text-[#17243A] mb-1">
+                Município / Cidade
+              </label>
+              <input
+                id="c-muni"
+                value={municipality}
+                onChange={(e) => setMunicipality(e.target.value)}
+                placeholder="Ex.: Belas / Luanda"
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="c-prov" className="block text-xs font-semibold text-[#17243A] mb-1">
+                Província
+              </label>
+              <select
+                id="c-prov"
+                value={province}
+                onChange={(e) => setProvince(e.target.value)}
+                className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm"
+              >
+                <option value="">Seleccione a província...</option>
+                {ANGOLA_PROVINCES_21.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="c-phone" className="block text-xs font-semibold text-[#17243A] mb-1">
+                  Telefone
+                </label>
+                <input
+                  id="c-phone"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+244 9..."
+                  className="w-full rounded-lg border border-[#D8D3C8] px-2.5 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="c-email" className="block text-xs font-semibold text-[#17243A] mb-1">
+                  E-mail
+                </label>
+                <input
+                  id="c-email"
+                  type="email"
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  placeholder="geral@..."
+                  className="w-full rounded-lg border border-[#D8D3C8] px-2.5 py-2 text-sm"
+                />
+              </div>
             </div>
           </div>
           <div>

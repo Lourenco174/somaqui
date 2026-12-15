@@ -36,6 +36,7 @@ interface EntryDetail {
   reversalOfEntryId: string | null;
   reversedByEntryId: string | null;
   reversalReason: string | null;
+  rejectionReason?: string | null;
   postedAt: string | null;
   createdAt: string;
   sourceDocument: {
@@ -73,6 +74,8 @@ export default function EntryDetailPage() {
   const [showReverse, setShowReverse] = useState(false);
   const [reverseReason, setReverseReason] = useState("");
   const [reverseDate, setReverseDate] = useState("");
+  const [showReject, setShowReject] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -204,6 +207,17 @@ export default function EntryDetailPage() {
             </>
           ) : null}
 
+          {entry.status === "SUBMITTED" && canApproveOrReverse ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setShowReject((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 px-3.5 py-2 text-xs font-semibold text-amber-950 cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> Rejeitar / Devolver p/ rascunho
+            </button>
+          ) : null}
+
           {(entry.status === "DRAFT" || entry.status === "SUBMITTED") && canApproveOrReverse ? (
             <button
               type="button"
@@ -276,6 +290,61 @@ export default function EntryDetailPage() {
             </Link>
           ) : null}
         </div>
+      ) : null}
+
+      {entry.rejectionReason ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-950">
+          <strong>Devolvido para rascunho em revisão anterior:</strong> {entry.rejectionReason}
+        </div>
+      ) : null}
+
+      {showReject ? (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const res = await doPostAction(
+              `/api/entries/${entry.id}/reject`,
+              "Lançamento devolvido para rascunho com motivo registado em auditoria.",
+              { reason: rejectReason }
+            );
+            if (res) {
+              setShowReject(false);
+              setRejectReason("");
+            }
+          }}
+          className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3"
+        >
+          <div className="text-sm font-semibold text-amber-950">
+            Devolver lançamento #{entry.entryNumber} para rascunho
+          </div>
+          <input
+            required
+            minLength={5}
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+            placeholder="Indique o motivo da devolução para correcção pelo técnico (mín. 5 caracteres)..."
+            className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm"
+          />
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={busy}
+              className="rounded-lg bg-[#17243A] px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer"
+            >
+              Confirmar devolução
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowReject(false);
+                setRejectReason("");
+              }}
+              className="rounded-lg border border-amber-300 bg-white px-3.5 py-1.5 text-xs font-medium cursor-pointer"
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
       ) : null}
 
       {entry.reversalReason ? (

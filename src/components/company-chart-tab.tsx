@@ -5,12 +5,15 @@ import {
   ArrowUpRight,
   Download,
   Lock,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
   Upload,
 } from "lucide-react";
+import { FilePicker } from "@/components/file-picker";
 import { StatusBadge } from "@/components/status-badge";
+import { isPgcPlaceholderAccount } from "@/lib/angola-tax";
 import { formatDateTimeAO } from "@/lib/format";
 
 export interface ChartAccountItem {
@@ -137,6 +140,10 @@ export function CompanyChartTab({
   const [migrationPreview, setMigrationPreview] = useState<any>(null);
   const [confirmRenameInUse, setConfirmRenameInUse] = useState(false);
   const [migrationBusy, setMigrationBusy] = useState(false);
+
+  // Rename placeholder / non-official account state
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renamingName, setRenamingName] = useState("");
 
   const hasLegacyCodes = useMemo(
     () => accounts.some((a) => LEGACY_CODES.has(a.code)),
@@ -460,14 +467,14 @@ export function CompanyChartTab({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
             <div>
               <label className="block text-xs font-semibold mb-1">Ficheiro (.csv ou .xlsx)</label>
-              <input
-                type="file"
+              <FilePicker
                 accept=".csv,.xlsx,.txt"
-                onChange={(e) => {
-                  setImportFile(e.target.files?.[0] ?? null);
+                file={importFile}
+                onChange={(f) => {
+                  setImportFile(f);
                   setImportPreview(null);
                 }}
-                className="w-full rounded-lg border border-[#D8D3C8] px-2.5 py-1.5 text-xs bg-white"
+                ariaLabel="Seleccionar ficheiro de plano de contas"
               />
             </div>
             <div>
@@ -738,10 +745,55 @@ export function CompanyChartTab({
                   </td>
                   <td className="px-4 py-2">
                     <div style={{ paddingLeft: `${indentPx}px` }}>
-                      <span className="text-[#17243A]">{a.name}</span>
-                      <span className="ml-2 text-[11px] text-[#6D7A8E]">
-                        {ACCOUNT_TYPE_LABELS[a.type] ?? a.type}
-                      </span>
+                      {renamingId === a.id ? (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const ok = await runAction(
+                              () =>
+                                fetch(`/api/accounts/${a.id}`, {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ name: renamingName }),
+                                }),
+                              `Designação da conta ${a.code} actualizada.`
+                            );
+                            if (ok) {
+                              setRenamingId(null);
+                              setRenamingName("");
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5"
+                        >
+                          <input
+                            required
+                            minLength={2}
+                            value={renamingName}
+                            onChange={(e) => setRenamingName(e.target.value)}
+                            className="rounded border border-[#16B89A] px-2 py-0.5 text-xs text-[#17243A] w-56"
+                          />
+                          <button
+                            type="submit"
+                            className="rounded bg-[#0E8A73] px-2 py-0.5 text-[11px] font-semibold text-white cursor-pointer"
+                          >
+                            Guardar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRenamingId(null)}
+                            className="text-[11px] text-[#5A6578] cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </form>
+                      ) : (
+                        <>
+                          <span className="text-[#17243A]">{a.name}</span>
+                          <span className="ml-2 text-[11px] text-[#6D7A8E]">
+                            {ACCOUNT_TYPE_LABELS[a.type] ?? a.type}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </td>
                   <td className="px-3 py-2 text-[11px] whitespace-nowrap">
@@ -767,6 +819,18 @@ export function CompanyChartTab({
                   </td>
                   {canManage ? (
                     <td className="px-4 py-2 text-right space-x-2 whitespace-nowrap text-xs">
+                      {!a.isOfficial || isPgcPlaceholderAccount(a.code, a.name) ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenamingId(a.id);
+                            setRenamingName(a.name);
+                          }}
+                          className="inline-flex items-center gap-1 text-[#0E8A73] hover:underline cursor-pointer"
+                        >
+                          <Pencil className="h-3 w-3" /> Renomear
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() =>

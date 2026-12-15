@@ -120,7 +120,7 @@ describe("Fase 1 — PGC Angolano Completo, Versionado, Migração Segura e Impo
     expect(regAccounts.length).toBe(0);
   });
 
-  it("3. Protege contas oficiais contra alteração silenciosa, permite extensões e bloqueia agregação apenas após validação", async () => {
+  it("3. Protege contas oficiais contra alteração silenciosa, permite renomear placeholders, permite extensões e bloqueia agregação imediatamente", async () => {
     const company = await createCompany(db, adminCtx, {
       name: "Indústria Benguela, Lda.",
       nif: "5402000003",
@@ -129,15 +129,23 @@ describe("Fase 1 — PGC Angolano Completo, Versionado, Migração Segura e Impo
     });
     const accs = await listAccounts(db, adminCtx, company.id);
     const groupAcc = accs.find((a) => a.code === "43")!; // Depósitos à ordem (agregação)
-    const leafBank = accs.find((a) => a.code === "43.1")!;
+    const aggBank = accs.find((a) => a.code === "43.1")!; // Moeda nacional (agregação)
+    const placeholderBank = accs.find((a) => a.code === "43.1.1")!; // Banco ___ (placeholder oficial)
     const leafRev = accs.find((a) => a.code === "62.1.1")!;
     expect(groupAcc.postingPolicy).toBe("AGGREGATION");
-    expect(groupAcc.postingPolicyValidated).toBe(false);
+    expect(groupAcc.postingPolicyValidated).toBe(true);
 
-    // Não permite renomear silenciosamente uma conta oficial
+    // Não permite renomear silenciosamente uma conta oficial que não seja placeholder
     await expect(
-      updateAccount(db, adminCtx, leafBank.id, { name: "Conta Renomeada Indevidamente" })
+      updateAccount(db, adminCtx, aggBank.id, { name: "Conta Renomeada Indevidamente" })
     ).rejects.toThrow(ConflictError);
+
+    // Permite renomear conta placeholder oficial (Banco ___) preservando o código 43.1.1
+    const renamed = await updateAccount(db, adminCtx, placeholderBank.id, {
+      name: "Banco BFA — Conta Principal AOA",
+    });
+    expect(renamed.code).toBe("43.1.1");
+    expect(renamed.name).toBe("Banco BFA — Conta Principal AOA");
 
     // Permite criar extensão/subconta auxiliar sem alterar a conta oficial
     const ext = await createAccount(db, adminCtx, {
@@ -169,34 +177,14 @@ describe("Fase 1 — PGC Angolano Completo, Versionado, Migração Segura e Impo
     const period = periods[0];
     const journal = journals[0];
 
-    // Antes de validar a política de agregação, não bloqueia silenciosamente
-    const preValidationEntry = await createJournalEntry(db, adminCtx, {
-      companyId: company.id,
-      periodId: period.id,
-      journalId: journal.id,
-      entryDate: period.startDate,
-      description: "Teste antes de validar política de agregação",
-      lines: [
-        { accountId: groupAcc.id, description: "Débito 43", debitMinor: 10_000_00, creditMinor: 0 },
-        { accountId: leafRev.id, description: "Crédito 62.1.1", debitMinor: 0, creditMinor: 10_000_00 },
-      ],
-    });
-    expect(preValidationEntry.id).toBeTruthy();
-
-    // Contabilista valida a política de agregação na conta 43 -> agora lançamento directo é bloqueado!
-    await updateAccount(db, adminCtx, groupAcc.id, {
-      postingPolicy: "AGGREGATION",
-      postingPolicyValidated: true,
-      validationStatus: "VALIDATED",
-    });
-
+    // Contas de agregação (43, 43.1) bloqueiam lançamento directo imediatamente no servidor (422)
     await expect(
       createJournalEntry(db, adminCtx, {
         companyId: company.id,
         periodId: period.id,
         journalId: journal.id,
         entryDate: period.startDate,
-        description: "Tentativa em conta de agregação validada",
+        description: "Tentativa em conta de agregação 43",
         lines: [
           { accountId: groupAcc.id, description: "Débito 43 bloqueado", debitMinor: 5_000_00, creditMinor: 0 },
           { accountId: leafRev.id, description: "Crédito 62.1.1", debitMinor: 0, creditMinor: 5_000_00 },
@@ -204,13 +192,13 @@ describe("Fase 1 — PGC Angolano Completo, Versionado, Migração Segura e Impo
       })
     ).rejects.toThrow(ValidationError);
 
-    // Lançamento na subconta movimentável 43.1.1 continua a funcionar perfeitamente
+    // Lançamento na subconta movimentável 43.1.101 funciona perfeitamente
     const validEntry = await createJournalEntry(db, adminCtx, {
       companyId: company.id,
       periodId: period.id,
       journalId: journal.id,
       entryDate: period.startDate,
-      description: "Recebimento na subconta 43.1.1",
+      description: "Recebimento na subconta 43.1.101",
       lines: [
         { accountId: ext.id, description: "Banco BAI", debitMinor: 25_000_00, creditMinor: 0 },
         { accountId: leafRev.id, description: "Serviços", debitMinor: 0, creditMinor: 25_000_00 },

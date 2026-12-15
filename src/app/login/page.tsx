@@ -20,11 +20,12 @@ function sanitizeNextPath(raw: string | undefined): string {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ reason?: string; next?: string; invite?: string }>;
+  searchParams: Promise<{ reason?: string; next?: string; invite?: string; resetToken?: string }>;
 }) {
   const params = await searchParams;
   const nextPath = sanitizeNextPath(params.next);
   const inviteToken = params.invite?.trim() || null;
+  const resetToken = params.resetToken?.trim() || null;
   let reason = params.reason === "expired" ? "expired" : null;
   let storage: StorageMode | null = null;
   let configError: string | null = null;
@@ -41,7 +42,7 @@ export default async function LoginPage({
     ]);
     storage = mode;
 
-    if (resolution.status === "authenticated" && !inviteToken) {
+    if (resolution.status === "authenticated" && !inviteToken && !resetToken) {
       redirect(nextPath);
     }
     if (resolution.status === "expired" || resolution.status === "invalid") {
@@ -72,6 +73,7 @@ export default async function LoginPage({
       bootstrapTokenConfigured={bootstrapTokenConfigured}
       publicSignupEnabled={isPublicSignupEnabled()}
       inviteToken={inviteToken}
+      resetToken={resetToken}
     />
   );
 }

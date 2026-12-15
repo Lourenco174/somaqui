@@ -134,6 +134,17 @@ export function handleApiError(err: unknown): NextResponse {
     );
   }
 
+  if (pgCode === "23P01") {
+    return NextResponse.json(
+      {
+        error:
+          "Conflito de intervalo: já existe um período contabilístico com datas sobrepostas para esta empresa.",
+        code: "OVERLAP_CONFLICT",
+      },
+      { status: 409 }
+    );
+  }
+
   if (pgCode === "23503") {
     return NextResponse.json(
       {

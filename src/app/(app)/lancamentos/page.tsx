@@ -18,6 +18,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 import { formatKz, minorToInputString, parseMoneyToMinor } from "@/lib/money";
+import { pickDefaultPeriod } from "@/lib/periods";
 
 interface EntrySummary {
   id: string;
@@ -56,6 +57,15 @@ interface AccountOption {
   code: string;
   name: string;
   isActive: boolean;
+  postingPolicy: string;
+}
+
+interface CounterpartyOption {
+  id: string;
+  code: string;
+  name: string;
+  kind: string;
+  nif: string;
 }
 
 interface JournalOption {
@@ -112,8 +122,10 @@ function LancamentosInner() {
   const [fDate, setFDate] = useState("2026-11-15");
   const [fDesc, setFDesc] = useState("");
   const [fDocId, setFDocId] = useState(fromDocId);
+  const [fCounterpartyId, setFCounterpartyId] = useState("");
 
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
+  const [counterparties, setCounterparties] = useState<CounterpartyOption[]>([]);
   const [journals, setJournals] = useState<JournalOption[]>([]);
   const [templates, setTemplates] = useState<TemplateOption[]>([]);
   const [companyDocs, setCompanyDocs] = useState<DocOption[]>([]);
@@ -147,7 +159,7 @@ function LancamentosInner() {
       if (!fCompanyId && comps.length > 0) {
         const cid = companyFilter || comps[0].id;
         setFCompanyId(cid);
-        const openP = pers.find((p) => p.companyId === cid && p.status === "OPEN");
+        const openP = pickDefaultPeriod(pers, cid);
         if (openP && !fPeriodId) {
           setFPeriodId(openP.id);
           setFDate(openP.startDate);
@@ -169,23 +181,29 @@ function LancamentosInner() {
     if (!fCompanyId) return;
     let active = true;
     (async () => {
-      const [aRes, jRes, tRes, dRes] = await Promise.all([
+      const [aRes, jRes, tRes, dRes, cpRes] = await Promise.all([
         fetch(`/api/accounts?companyId=${fCompanyId}`),
         fetch(`/api/journals?companyId=${fCompanyId}`),
         fetch(`/api/templates?companyId=${fCompanyId}`),
         fetch(`/api/documents?companyId=${fCompanyId}`),
+        fetch(`/api/counterparties?companyId=${fCompanyId}`),
       ]);
-      const [aJson, jJson, tJson, dJson] = await Promise.all([
+      const [aJson, jJson, tJson, dJson, cpJson] = await Promise.all([
         aRes.json(),
         jRes.json(),
         tRes.json(),
         dRes.json(),
+        cpRes.json().catch(() => ({ counterparties: [] })),
       ]);
       if (!active) return;
-      const accs: AccountOption[] = (aJson.accounts ?? []).filter((a: AccountOption) => a.isActive);
+      // Exclui contas inactivas e contas integradoras (AGGREGATION) do selector de lançamento
+      const accs: AccountOption[] = (aJson.accounts ?? []).filter(
+        (a: AccountOption) => a.isActive && a.postingPolicy !== "AGGREGATION"
+      );
       const js: JournalOption[] = jJson.journals ?? [];
       const docs: DocOption[] = dJson.documents ?? [];
       setAccounts(accs);
+      setCounterparties(cpJson.counterparties ?? []);
       setJournals(js);
       setTemplates(tJson.templates ?? []);
       setCompanyDocs(docs);
@@ -200,13 +218,13 @@ function LancamentosInner() {
           const amountStr = minorToInputString(matched.amountMinor);
           setLines([
             {
-              accountId: accs.find((a) => a.code === "5100")?.id ?? accs[0]?.id ?? "",
+              accountId: accs.find((a) => a.code === "75.2.19")?.id ?? accs[0]?.id ?? "",
               description: matched.description,
               debitText: amountStr,
               creditText: "",
             },
             {
-              accountId: accs.find((a) => a.code === "2100")?.id ?? accs[1]?.id ?? "",
+              accountId: accs.find((a) => a.code === "32.1.2.1")?.id ?? accs[1]?.id ?? "",
               description: `${matched.docType} ${matched.docNumber}`,
               debitText: "",
               creditText: amountStr,
@@ -295,6 +313,7 @@ function LancamentosInner() {
           entryDate: fDate,
           description: fDesc,
           sourceDocumentId: fDocId || null,
+          counterpartyId: fCounterpartyId || null,
           lines: parsedLines,
         }),
       });
@@ -386,7 +405,8 @@ function LancamentosInner() {
                 onChange={(e) => {
                   const cid = e.target.value;
                   setFCompanyId(cid);
-                  const openP = periods.find((p) => p.companyId === cid && p.status === "OPEN");
+                  setFCounterpartyId("");
+                  const openP = pickDefaultPeriod(periods, cid);
                   setFPeriodId(openP?.id ?? "");
                   if (openP) setFDate(openP.startDate);
                 }}
@@ -463,7 +483,7 @@ function LancamentosInner() {
             </div>
           ) : null}
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <div className="md:col-span-2">
               <label className="block text-xs font-semibold mb-1">Descrição do lançamento</label>
               <input
@@ -485,6 +505,21 @@ function LancamentosInner() {
                 {companyDocs.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.docType} {d.docNumber} ({formatKz(d.amountMinor)})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Cliente / Fornecedor (SAF-T)</label>
+              <select
+                value={fCounterpartyId}
+                onChange={(e) => setFCounterpartyId(e.target.value)}
+                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+              >
+                <option value="">Sem terceiro associado</option>
+                {counterparties.map((cp) => (
+                  <option key={cp.id} value={cp.id}>
+                    {cp.code} — {cp.name} ({cp.nif})
                   </option>
                 ))}
               </select>
@@ -644,7 +679,9 @@ function LancamentosInner() {
                   <>
                     <AlertTriangle className="h-4 w-4 text-amber-700" />
                     {liveCalc.parseErr ??
-                      "Ajuste débitos e créditos até a diferença ser 0,00 Kz"}
+                      (liveCalc.debit === 0 && liveCalc.credit === 0
+                        ? "Introduza valores positivos e equilibrados (> 0,00 Kz)"
+                        : "Ajuste débitos e créditos até a diferença ser 0,00 Kz")}
                   </>
                 )}
               </span>
