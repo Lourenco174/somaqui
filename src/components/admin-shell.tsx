@@ -74,14 +74,14 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F9FA] text-[#202124]">
       <header className="sticky top-0 z-30 h-14 border-b border-[#E8EAED] bg-white/95 backdrop-blur-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-full flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-full flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <Link
               href="/admin"
-              className="inline-flex items-center gap-2.5 focus-visible:outline-2 rounded-full"
+              className="inline-flex items-center gap-2 focus-visible:outline-2 rounded-full"
             >
-              <SomaquiWordmark className="h-6 w-auto" />
-              <span className="rounded-full bg-[#E8F0FE] text-[#1967D2] px-2.5 py-0.5 text-xs font-medium">
+              <SomaquiWordmark className="h-5 sm:h-6 w-auto" />
+              <span className="rounded-full bg-[#E8F0FE] text-[#1967D2] px-2.5 py-0.5 text-[11px] font-medium">
                 Admin
               </span>
             </Link>
@@ -91,7 +91,7 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <div className="hidden sm:flex flex-col items-end leading-tight mr-1">
               <span className="text-xs font-medium text-[#202124]">{displayUser.name}</span>
               <span className="text-[11px] text-[#5F6368]">{displayUser.email}</span>
@@ -104,27 +104,29 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
                 setSaveOk(null);
                 setAccountOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-3 py-1.5 text-xs font-medium text-[#3C4043] cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-3 py-1.5 min-h-[36px] text-xs font-medium text-[#3C4043] cursor-pointer transition-colors"
             >
               <Settings className="h-3.5 w-3.5 text-[#5F6368]" aria-hidden="true" />
-              <span>Minha conta</span>
+              <span className="hidden sm:inline">Minha conta</span>
+              <span className="sm:hidden">Conta</span>
             </button>
 
             <button
               type="button"
               disabled={loggingOut}
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-full hover:bg-[#F1F3F4] px-3 py-1.5 text-xs text-[#5F6368] hover:text-[#202124] cursor-pointer disabled:opacity-50 transition-colors"
+              aria-label="Terminar sessão"
+              className="inline-flex items-center gap-1.5 rounded-full hover:bg-[#F1F3F4] px-2.5 sm:px-3 py-1.5 min-h-[36px] text-xs text-[#5F6368] hover:text-[#202124] cursor-pointer disabled:opacity-50 transition-colors"
             >
-              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{loggingOut ? "A sair..." : "Sair"}</span>
+              <LogOut className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{loggingOut ? "A sair..." : "Sair"}</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="google-workspace-canvas flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
-        <div className="rounded-3xl bg-white border border-[#E8EAED] p-5 sm:p-8">{children}</div>
+      <main className="google-workspace-canvas flex-1 max-w-7xl w-full mx-auto px-2 sm:px-6 py-4 sm:py-6 safe-pb">
+        <div className="rounded-2xl sm:rounded-3xl bg-white border border-[#E8EAED] p-4 sm:p-8">{children}</div>
       </main>
 
       {/* Modal leve estilo Google para alterar e-mail e palavra-passe do Admin */}

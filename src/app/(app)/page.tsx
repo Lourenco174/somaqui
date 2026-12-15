@@ -59,27 +59,27 @@ export default async function OverviewPage() {
           <p className="text-sm text-[#5F6368] mt-0.5">{ctx.workspace.name}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           <Link
             href="/documentos"
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-4 py-2 text-xs font-medium text-white transition-colors"
+            className="col-span-2 sm:col-span-1 min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-4 py-2 text-xs font-medium text-white transition-colors"
           >
             <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
             Enviar factura
           </Link>
           <Link
             href="/lancamentos"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-4 py-2 text-xs font-medium text-[#3C4043] transition-colors"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-4 py-2 text-xs font-medium text-[#3C4043] transition-colors"
           >
             <Plus className="h-3.5 w-3.5 text-[#1A73E8]" aria-hidden="true" />
             Novo lançamento
           </Link>
           <Link
             href="/relatorios"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-4 py-2 text-xs font-medium text-[#3C4043] transition-colors"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-4 py-2 text-xs font-medium text-[#3C4043] transition-colors"
           >
             <BarChart3 className="h-3.5 w-3.5 text-[#5F6368]" aria-hidden="true" />
-            Relatórios &amp; SAF-T
+            Relatórios
           </Link>
         </div>
       </div>
@@ -134,69 +134,120 @@ export default async function OverviewPage() {
               </Link>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead>
-                  <tr className="border-b border-[#E8EAED] bg-[#F8F9FA] text-xs font-medium text-[#5F6368]">
-                    <th className="px-5 py-3 font-medium">Empresa</th>
-                    <th className="px-4 py-3 font-medium">Período</th>
-                    <th className="px-4 py-3 text-center font-medium">Docs</th>
-                    <th className="px-4 py-3 text-center font-medium">Rascunhos</th>
-                    <th className="px-4 py-3 font-medium">Estado</th>
-                    <th className="px-5 py-3 text-right font-medium">Acção rápida</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F1F3F4]">
-                  {data.companiesCloseStatus.map((c) => {
-                    const needsDocs = c.pendingDocs > 0;
-                    const quickHref = needsDocs
-                      ? `/documentos?companyId=${c.companyId}&status=TO_PROCESS`
-                      : c.awaitingReview > 0
-                      ? `/lancamentos?companyId=${c.companyId}`
-                      : `/empresas/${c.companyId}`;
-                    const quickLabel = needsDocs
-                      ? "Tratar docs"
-                      : c.awaitingReview > 0
-                      ? "Rever lançamentos"
-                      : "Abrir";
+            <>
+              {/* Cartões limpos para telemóvel */}
+              <div className="md:hidden divide-y divide-[#F1F3F4]">
+                {data.companiesCloseStatus.map((c) => {
+                  const needsDocs = c.pendingDocs > 0;
+                  const quickHref = needsDocs
+                    ? `/documentos?companyId=${c.companyId}&status=TO_PROCESS`
+                    : c.awaitingReview > 0
+                    ? `/lancamentos?companyId=${c.companyId}`
+                    : `/empresas/${c.companyId}`;
+                  const quickLabel = needsDocs
+                    ? "Tratar docs"
+                    : c.awaitingReview > 0
+                    ? "Rever lançamentos"
+                    : "Abrir empresa";
 
-                    return (
-                      <tr key={c.companyId} className="hover:bg-[#F8F9FA] transition-colors">
-                        <td className="px-5 py-3.5">
+                  return (
+                    <div key={c.companyId} className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
                           <Link
                             href={`/empresas/${c.companyId}`}
-                            className="font-medium text-[#202124] hover:text-[#1A73E8]"
+                            className="font-medium text-sm text-[#202124] hover:text-[#1A73E8] block truncate"
                           >
                             {c.companyName}
                           </Link>
-                          <div className="text-xs text-[#5F6368] font-mono">NIF {c.nif}</div>
-                        </td>
-                        <td className="px-4 py-3.5 text-xs text-[#3C4043]">
-                          {c.currentPeriodName || "—"}
-                        </td>
-                        <td className="px-4 py-3.5 text-center text-xs tabular-nums text-[#3C4043]">
-                          {c.pendingDocs}
-                        </td>
-                        <td className="px-4 py-3.5 text-center text-xs tabular-nums text-[#3C4043]">
-                          {c.awaitingReview}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <StatusBadge status={c.closeState} />
-                        </td>
-                        <td className="px-5 py-3.5 text-right">
-                          <Link
-                            href={quickHref}
-                            className="inline-flex items-center gap-1 rounded-full border border-[#DADCE0] bg-white hover:bg-[#E8F0FE] hover:border-[#1A73E8]/40 hover:text-[#1967D2] px-3 py-1 text-xs font-medium text-[#3C4043] transition-colors"
-                          >
-                            {quickLabel}
-                          </Link>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          <p className="text-xs text-[#5F6368] font-mono">
+                            NIF {c.nif} · {c.currentPeriodName || "Sem período"}
+                          </p>
+                        </div>
+                        <StatusBadge status={c.closeState} />
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <div className="flex items-center gap-3 text-xs text-[#5F6368] tabular-nums">
+                          <span>Docs: {c.pendingDocs}</span>
+                          <span>Rever: {c.awaitingReview}</span>
+                        </div>
+                        <Link
+                          href={quickHref}
+                          className="min-h-[36px] inline-flex items-center rounded-full border border-[#DADCE0] bg-white hover:bg-[#E8F0FE] px-3.5 py-1.5 text-xs font-medium text-[#1967D2]"
+                        >
+                          {quickLabel}
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Tabela desktop */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead>
+                    <tr className="border-b border-[#E8EAED] bg-[#F8F9FA] text-xs font-medium text-[#5F6368]">
+                      <th className="px-5 py-3 font-medium">Empresa</th>
+                      <th className="px-4 py-3 font-medium">Período</th>
+                      <th className="px-4 py-3 text-center font-medium">Docs</th>
+                      <th className="px-4 py-3 text-center font-medium">Rascunhos</th>
+                      <th className="px-4 py-3 font-medium">Estado</th>
+                      <th className="px-5 py-3 text-right font-medium">Acção rápida</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F1F3F4]">
+                    {data.companiesCloseStatus.map((c) => {
+                      const needsDocs = c.pendingDocs > 0;
+                      const quickHref = needsDocs
+                        ? `/documentos?companyId=${c.companyId}&status=TO_PROCESS`
+                        : c.awaitingReview > 0
+                        ? `/lancamentos?companyId=${c.companyId}`
+                        : `/empresas/${c.companyId}`;
+                      const quickLabel = needsDocs
+                        ? "Tratar docs"
+                        : c.awaitingReview > 0
+                        ? "Rever lançamentos"
+                        : "Abrir";
+
+                      return (
+                        <tr key={c.companyId} className="hover:bg-[#F8F9FA] transition-colors">
+                          <td className="px-5 py-3.5">
+                            <Link
+                              href={`/empresas/${c.companyId}`}
+                              className="font-medium text-[#202124] hover:text-[#1A73E8]"
+                            >
+                              {c.companyName}
+                            </Link>
+                            <div className="text-xs text-[#5F6368] font-mono">NIF {c.nif}</div>
+                          </td>
+                          <td className="px-4 py-3.5 text-xs text-[#3C4043]">
+                            {c.currentPeriodName || "—"}
+                          </td>
+                          <td className="px-4 py-3.5 text-center text-xs tabular-nums text-[#3C4043]">
+                            {c.pendingDocs}
+                          </td>
+                          <td className="px-4 py-3.5 text-center text-xs tabular-nums text-[#3C4043]">
+                            {c.awaitingReview}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <StatusBadge status={c.closeState} />
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            <Link
+                              href={quickHref}
+                              className="inline-flex items-center gap-1 rounded-full border border-[#DADCE0] bg-white hover:bg-[#E8F0FE] hover:border-[#1A73E8]/40 hover:text-[#1967D2] px-3 py-1 text-xs font-medium text-[#3C4043] transition-colors"
+                            >
+                              {quickLabel}
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       </section>

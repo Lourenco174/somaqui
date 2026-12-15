@@ -574,7 +574,98 @@ function LancamentosInner() {
               </button>
             </div>
 
-            <div className="overflow-x-auto border border-[#E5E1D7] rounded-lg">
+            {/* Cartões mobile para linhas de lançamento (sem scroll horizontal!) */}
+            <div className="md:hidden space-y-3">
+              {lines.map((line, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl border border-[#E8EAED] bg-[#F8F9FA]/70 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-[#5F6368]">Linha {idx + 1}</span>
+                    {lines.length > 2 ? (
+                      <button
+                        type="button"
+                        aria-label={`Remover linha ${idx + 1}`}
+                        onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-[#5F6368] hover:text-rose-700 cursor-pointer p-1"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    ) : null}
+                  </div>
+                  <AccountCombobox
+                    accounts={accounts}
+                    value={line.accountId}
+                    companyId={fCompanyId}
+                    ariaLabel={`Conta da linha ${idx + 1}`}
+                    onChange={(val) => {
+                      setLines((prev) =>
+                        prev.map((l, i) => (i === idx ? { ...l, accountId: val } : l))
+                      );
+                    }}
+                  />
+                  <input
+                    required
+                    aria-label={`Descrição da linha ${idx + 1}`}
+                    value={line.description}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setLines((prev) =>
+                        prev.map((l, i) => (i === idx ? { ...l, description: val } : l))
+                      );
+                    }}
+                    placeholder="Descrição do movimento"
+                    className="w-full min-h-[42px] rounded-xl border border-[#DADCE0] bg-white px-3 py-2 text-sm"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-[#5F6368] mb-1">Débito (Kz)</label>
+                      <input
+                        inputMode="decimal"
+                        aria-label={`Débito linha ${idx + 1}`}
+                        value={line.debitText}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setLines((prev) =>
+                            prev.map((l, i) =>
+                              i === idx
+                                ? { ...l, debitText: val, creditText: val ? "" : l.creditText }
+                                : l
+                            )
+                          );
+                        }}
+                        placeholder="0,00"
+                        className="w-full min-h-[42px] rounded-xl border border-[#DADCE0] bg-white px-3 py-2 text-sm text-right tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-[#5F6368] mb-1">Crédito (Kz)</label>
+                      <input
+                        inputMode="decimal"
+                        aria-label={`Crédito linha ${idx + 1}`}
+                        value={line.creditText}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setLines((prev) =>
+                            prev.map((l, i) =>
+                              i === idx
+                                ? { ...l, creditText: val, debitText: val ? "" : l.debitText }
+                                : l
+                            )
+                          );
+                        }}
+                        placeholder="0,00"
+                        className="w-full min-h-[42px] rounded-xl border border-[#DADCE0] bg-white px-3 py-2 text-sm text-right tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Tabela desktop para linhas de lançamento */}
+            <div className="hidden md:block overflow-x-auto border border-[#E5E1D7] rounded-lg">
               <table className="w-full text-sm">
                 <thead className="bg-[#FAF8F2] text-xs text-[#5A6578] border-b border-[#E5E1D7]">
                   <tr>
@@ -774,56 +865,90 @@ function LancamentosInner() {
             <p className="text-sm font-medium text-[#17243A]">Nenhum lançamento encontrado.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-[#FAF8F2] text-xs uppercase text-[#5A6578] border-b border-[#ECE8DF]">
-                <tr>
-                  <th className="px-5 py-3">N.º</th>
-                  <th className="px-4 py-3">Data / Período</th>
-                  <th className="px-4 py-3">Empresa & Descrição</th>
-                  <th className="px-4 py-3">Diário</th>
-                  <th className="px-4 py-3 text-right">Total (AOA)</th>
-                  <th className="px-4 py-3">Estado</th>
-                  <th className="px-5 py-3 text-right">Detalhe</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECE8DF]">
-                {entries.map((e) => (
-                  <tr key={e.id} className="hover:bg-[#FAF8F2]/60">
-                    <td className="px-5 py-3 font-mono font-semibold text-xs">#{e.entryNumber}</td>
-                    <td className="px-4 py-3 text-xs text-[#4A576B] whitespace-nowrap">
-                      <div className="font-medium text-[#17243A]">{formatDateAO(e.entryDate)}</div>
-                      <div>{e.periodName}</div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/lancamentos/${e.id}`}
-                        className="font-semibold text-[#17243A] hover:text-[#0E8A73]"
-                      >
+          <>
+            {/* Cartões mobile para lançamentos */}
+            <div className="md:hidden divide-y divide-[#F1F3F4]">
+              {entries.map((e) => (
+                <Link
+                  key={e.id}
+                  href={`/lancamentos/${e.id}`}
+                  className="block p-4 hover:bg-[#F8F9FA] transition-colors space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-mono text-xs text-[#5F6368]">
+                        #{e.entryNumber} · {e.journalCode}
+                      </span>
+                      <p className="font-medium text-sm text-[#202124] line-clamp-2 mt-0.5">
                         {e.description}
-                      </Link>
-                      <div className="text-xs text-[#5A6578]">{e.companyName}</div>
-                    </td>
-                    <td className="px-4 py-3 text-xs font-mono text-[#4A576B]">{e.journalCode}</td>
-                    <td className="px-4 py-3 text-right font-semibold tabular-nums whitespace-nowrap">
+                      </p>
+                    </div>
+                    <StatusBadge status={e.status} />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-[#5F6368] truncate">
+                      {e.companyName} · {formatDateAO(e.entryDate)}
+                    </span>
+                    <span className="font-medium tabular-nums text-[#202124] shrink-0">
                       {formatKz(e.totalDebitMinor)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={e.status} />
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      <Link
-                        href={`/lancamentos/${e.id}`}
-                        className="text-xs font-semibold text-[#17243A] hover:text-[#0E8A73]"
-                      >
-                        Abrir →
-                      </Link>
-                    </td>
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+
+            {/* Tabela desktop */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-[#FAF8F2] text-xs uppercase text-[#5A6578] border-b border-[#ECE8DF]">
+                  <tr>
+                    <th className="px-5 py-3">N.º</th>
+                    <th className="px-4 py-3">Data / Período</th>
+                    <th className="px-4 py-3">Empresa & Descrição</th>
+                    <th className="px-4 py-3">Diário</th>
+                    <th className="px-4 py-3 text-right">Total (AOA)</th>
+                    <th className="px-4 py-3">Estado</th>
+                    <th className="px-5 py-3 text-right">Detalhe</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#ECE8DF]">
+                  {entries.map((e) => (
+                    <tr key={e.id} className="hover:bg-[#FAF8F2]/60">
+                      <td className="px-5 py-3 font-mono font-semibold text-xs">#{e.entryNumber}</td>
+                      <td className="px-4 py-3 text-xs text-[#4A576B] whitespace-nowrap">
+                        <div className="font-medium text-[#17243A]">{formatDateAO(e.entryDate)}</div>
+                        <div>{e.periodName}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Link
+                          href={`/lancamentos/${e.id}`}
+                          className="font-semibold text-[#17243A] hover:text-[#0E8A73]"
+                        >
+                          {e.description}
+                        </Link>
+                        <div className="text-xs text-[#5A6578]">{e.companyName}</div>
+                      </td>
+                      <td className="px-4 py-3 text-xs font-mono text-[#4A576B]">{e.journalCode}</td>
+                      <td className="px-4 py-3 text-right font-semibold tabular-nums whitespace-nowrap">
+                        {formatKz(e.totalDebitMinor)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={e.status} />
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        <Link
+                          href={`/lancamentos/${e.id}`}
+                          className="text-xs font-semibold text-[#17243A] hover:text-[#0E8A73]"
+                        >
+                          Abrir →
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

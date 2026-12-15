@@ -158,6 +158,19 @@ body {
   box-shadow: 0 1px 3px rgba(60, 64, 67, 0.1), 0 4px 10px rgba(60, 64, 67, 0.04);
 }
 
+/* Ergonomia mobile (evita zoom automático no iOS/Android ao tocar em inputs e facilita o toque) */
+@media (max-width: 640px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+.safe-pb {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 @media print {
   body {
     background: #ffffff !important;

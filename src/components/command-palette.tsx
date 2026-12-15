@@ -29,7 +29,7 @@ const STATIC_COMMANDS: QuickItem[] = [
   { id: "nav-eq", group: "Gestão", label: "Equipa, Permissões & Segregação", hint: "/equipa", href: "/equipa" },
 ];
 
-export function CommandPalette() {
+export function CommandPalette({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -88,6 +88,18 @@ export function CommandPalette() {
   }, [allItems, query]);
 
   if (!open) {
+    if (compact) {
+      return (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Pesquisar no Somaqui"
+          className="h-9 w-9 inline-flex items-center justify-center rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[#5F6368] transition-colors cursor-pointer shrink-0"
+        >
+          <Search className="h-4 w-4" aria-hidden="true" />
+        </button>
+      );
+    }
     return (
       <button
         type="button"

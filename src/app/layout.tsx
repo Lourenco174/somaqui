@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Roboto, Roboto_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -16,10 +16,22 @@ const robotoMono = Roboto_Mono({
   display: "swap",
 });
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#F8F9FA",
+};
+
 export const metadata: Metadata = {
   title: "Somaqui — Contabilidade Simples para Escritórios em Angola",
   description:
     "Contabilidade multiempresa simples e leve para escritórios em Angola. PGCA oficial, documentos OCR, SAF-T (AO) e fecho mensal rápido.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Somaqui",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

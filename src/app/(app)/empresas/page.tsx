@@ -384,53 +384,81 @@ function EmpresasInner() {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-[#FAF8F2] text-xs uppercase tracking-wider text-[#5A6578] border-b border-[#ECE8DF]">
-                <tr>
-                  <th className="px-5 py-3 font-semibold">Empresa</th>
-                  <th className="px-4 py-3 font-semibold">NIF</th>
-                  <th className="px-4 py-3 font-semibold">Moeda</th>
-                  <th className="px-4 py-3 font-semibold">Estado</th>
-                  <th className="px-4 py-3 font-semibold">Criada em</th>
-                  <th className="px-5 py-3 font-semibold text-right">Detalhe</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECE8DF]">
-                {companies.map((c) => (
-                  <tr key={c.id} className="hover:bg-[#FAF8F2]/60">
-                    <td className="px-5 py-3.5">
-                      <Link
-                        href={`/empresas/${c.id}`}
-                        className="font-semibold text-[#17243A] hover:text-[#0E8A73]"
-                      >
-                        {c.name}
-                      </Link>
-                      {c.notes ? (
-                        <p className="text-xs text-[#5A6578] line-clamp-1 mt-0.5">{c.notes}</p>
-                      ) : null}
-                    </td>
-                    <td className="px-4 py-3.5 font-mono text-xs text-[#4A576B]">{c.nif}</td>
-                    <td className="px-4 py-3.5 text-xs font-medium">{c.defaultCurrency}</td>
-                    <td className="px-4 py-3.5">
-                      <StatusBadge status={c.status} />
-                    </td>
-                    <td className="px-4 py-3.5 text-xs text-[#5A6578]">
-                      {formatDateAO(c.createdAt)}
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <Link
-                        href={`/empresas/${c.id}`}
-                        className="text-xs font-semibold text-[#17243A] hover:text-[#0E8A73]"
-                      >
-                        Gerir →
-                      </Link>
-                    </td>
+          <>
+            {/* Cartões mobile para empresas */}
+            <div className="md:hidden divide-y divide-[#F1F3F4]">
+              {companies.map((c) => (
+                <Link
+                  key={c.id}
+                  href={`/empresas/${c.id}`}
+                  className="block p-4 hover:bg-[#F8F9FA] transition-colors space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-medium text-sm text-[#202124] truncate">{c.name}</p>
+                      <p className="text-xs font-mono text-[#5F6368]">
+                        NIF {c.nif} · {c.defaultCurrency}
+                      </p>
+                    </div>
+                    <StatusBadge status={c.status} />
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-[#5F6368]">
+                    <span>Criada em {formatDateAO(c.createdAt)}</span>
+                    <span className="font-medium text-[#1A73E8]">Gerir →</span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+
+            {/* Tabela desktop */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-[#FAF8F2] text-xs uppercase tracking-wider text-[#5A6578] border-b border-[#ECE8DF]">
+                  <tr>
+                    <th className="px-5 py-3 font-semibold">Empresa</th>
+                    <th className="px-4 py-3 font-semibold">NIF</th>
+                    <th className="px-4 py-3 font-semibold">Moeda</th>
+                    <th className="px-4 py-3 font-semibold">Estado</th>
+                    <th className="px-4 py-3 font-semibold">Criada em</th>
+                    <th className="px-5 py-3 font-semibold text-right">Detalhe</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#ECE8DF]">
+                  {companies.map((c) => (
+                    <tr key={c.id} className="hover:bg-[#FAF8F2]/60">
+                      <td className="px-5 py-3.5">
+                        <Link
+                          href={`/empresas/${c.id}`}
+                          className="font-semibold text-[#17243A] hover:text-[#0E8A73]"
+                        >
+                          {c.name}
+                        </Link>
+                        {c.notes ? (
+                          <p className="text-xs text-[#5A6578] line-clamp-1 mt-0.5">{c.notes}</p>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3.5 font-mono text-xs text-[#4A576B]">{c.nif}</td>
+                      <td className="px-4 py-3.5 text-xs font-medium">{c.defaultCurrency}</td>
+                      <td className="px-4 py-3.5">
+                        <StatusBadge status={c.status} />
+                      </td>
+                      <td className="px-4 py-3.5 text-xs text-[#5A6578]">
+                        {formatDateAO(c.createdAt)}
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <Link
+                          href={`/empresas/${c.id}`}
+                          className="text-xs font-semibold text-[#17243A] hover:text-[#0E8A73]"
+                        >
+                          Gerir →
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

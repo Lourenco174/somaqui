@@ -184,13 +184,13 @@ export function DocumentVaultPanel({ companyId }: Props) {
             </button>
           ) : null}
 
-          <label className="inline-flex items-center gap-2 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] px-4 py-2 text-xs font-medium text-white shadow-xs transition-colors cursor-pointer">
+          <label className="min-h-[42px] inline-flex items-center gap-2 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-4 py-2 text-xs font-medium text-white shadow-xs transition-colors cursor-pointer">
             <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{uploading ? "A processar OCR..." : "Carregar ficheiros"}</span>
+            <span>{uploading ? "A processar OCR..." : "Foto / Carregar PDF"}</span>
             <input
               type="file"
               multiple
-              accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,.xml,.csv"
+              accept="image/*,.pdf,.txt,.xml,.csv"
               onChange={(e) => handleFilesUpload(e.target.files)}
               className="sr-only"
             />
@@ -232,7 +232,7 @@ export function DocumentVaultPanel({ companyId }: Props) {
         <input
           type="file"
           multiple
-          accept=".pdf,.jpg,.jpeg,.png,.webp,.txt,.xml,.csv"
+          accept="image/*,.pdf,.txt,.xml,.csv"
           onChange={(e) => handleFilesUpload(e.target.files)}
           className="sr-only"
         />

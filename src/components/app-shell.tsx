@@ -21,6 +21,7 @@ import {
   Landmark,
   LogOut,
   Menu,
+  MoreHorizontal,
   Plus,
   RotateCcw,
   Sparkles,
@@ -45,11 +46,19 @@ interface NavSessionProps {
 
 // 5 itens essenciais do dia-a-dia (simples como o Google Drive)
 const PRIMARY_NAV = [
+  { href: "/", label: "Início", shortLabel: "Início", Icon: Home },
+  { href: "/empresas", label: "Empresas", shortLabel: "Empresas", Icon: Building2 },
+  { href: "/documentos", label: "Documentos", shortLabel: "Docs", Icon: FileText },
+  { href: "/lancamentos", label: "Lançamentos", shortLabel: "Lançar", Icon: BookOpen },
+  { href: "/relatorios", label: "Relatórios", shortLabel: "Relatórios", Icon: BarChart3 },
+];
+
+// Barra inferior mobile estilo Google Mobile (4 principais + Mais)
+const MOBILE_BOTTOM_NAV = [
   { href: "/", label: "Início", Icon: Home },
   { href: "/empresas", label: "Empresas", Icon: Building2 },
-  { href: "/documentos", label: "Documentos", Icon: FileText },
-  { href: "/lancamentos", label: "Lançamentos", Icon: BookOpen },
-  { href: "/relatorios", label: "Relatórios", Icon: BarChart3 },
+  { href: "/documentos", label: "Docs", Icon: FileText },
+  { href: "/lancamentos", label: "Lançar", Icon: BookOpen },
 ];
 
 // Ferramentas avançadas recolhíveis em "Mais" para manter o ecrã leve
@@ -135,7 +144,10 @@ export function AppShell({
 
   const initials = getInitials(user.name);
 
-  function renderLink(item: (typeof PRIMARY_NAV)[number], closeMobile = false) {
+  function renderLink(
+    item: { href: string; label: string; Icon: React.ComponentType<{ className?: string }> },
+    closeMobile = false
+  ) {
     const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
     const Icon = item.Icon;
     return (
@@ -145,7 +157,7 @@ export function AppShell({
         title={sidebarCollapsed && !closeMobile ? item.label : undefined}
         onClick={closeMobile ? () => setMobileOpen(false) : undefined}
         className={`flex items-center gap-3 rounded-full text-[13.5px] transition-colors ${
-          sidebarCollapsed && !closeMobile ? "justify-center px-0 py-2.5" : "px-4 py-2"
+          sidebarCollapsed && !closeMobile ? "justify-center px-0 py-2.5" : "px-4 py-2.5 lg:py-2"
         } ${
           active
             ? "bg-[#E8F0FE] text-[#1967D2] font-medium"
@@ -163,7 +175,7 @@ export function AppShell({
 
   return (
     <div className="min-h-screen flex bg-[#F8F9FA] text-[#202124] overflow-x-clip">
-      {/* Barra lateral leve estilo Google Drive (5 itens principais + Mais recolhível) */}
+      {/* Barra lateral desktop estilo Google Drive */}
       <aside
         aria-label="Menu lateral"
         className={`hidden lg:flex flex-col shrink-0 bg-[#F8F9FA] sticky top-0 h-screen transition-[width] duration-200 ${
@@ -256,7 +268,6 @@ export function AppShell({
           </div>
         </nav>
 
-        {/* Selector de escritório apenas se pertencer a vários */}
         {!sidebarCollapsed && workspaces.length > 1 ? (
           <div className="px-3 py-3 border-t border-[#E8EAED]">
             <select
@@ -279,8 +290,8 @@ export function AppShell({
       {/* Coluna principal */}
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-30 h-14 bg-[#F8F9FA]/95 backdrop-blur-xs">
-          <div className="h-full px-3 sm:px-5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 flex-1 min-w-0">
+          <div className="h-full px-3 sm:px-5 flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 flex-1 min-w-0">
               <button
                 type="button"
                 aria-label="Abrir menu"
@@ -300,6 +311,10 @@ export function AppShell({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <div className="sm:hidden">
+                <CommandPalette compact />
+              </div>
+
               <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-white border border-[#E8EAED] px-3 py-1 text-xs font-normal text-[#5F6368] max-w-[180px] truncate">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#137333] shrink-0" aria-hidden="true" />
                 <span className="truncate">{workspace.name}</span>
@@ -317,7 +332,7 @@ export function AppShell({
                 disabled={loggingOut}
                 onClick={handleLogout}
                 title="Terminar sessão"
-                className="inline-flex items-center gap-1.5 rounded-full hover:bg-[#F1F3F4] px-2.5 py-1.5 text-xs font-normal text-[#5F6368] hover:text-[#202124] cursor-pointer disabled:opacity-50 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-full hover:bg-[#F1F3F4] px-2 sm:px-2.5 py-1.5 text-xs font-normal text-[#5F6368] hover:text-[#202124] cursor-pointer disabled:opacity-50 transition-colors"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
                 <span className="hidden xl:inline">{loggingOut ? "A sair..." : "Sair"}</span>
@@ -326,7 +341,6 @@ export function AppShell({
           </div>
         </header>
 
-        {/* Banner discreto apenas em modo demo ou licença bloqueada */}
         {workspace.isDemo || storage.demoMode ? (
           <div className="no-print mx-3 sm:mx-5 mb-2 rounded-2xl bg-[#FEF7E0] px-4 py-2 text-xs text-[#7A4F01] flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2">
@@ -351,22 +365,76 @@ export function AppShell({
           </div>
         ) : null}
 
-        {/* Folha branca principal — espaçosa e limpa estilo Google */}
-        <div className="flex-1 px-2 sm:px-4 pb-4">
-          <main className="google-workspace-canvas min-h-[calc(100vh-4.5rem)] rounded-3xl bg-white border border-[#E8EAED] px-5 sm:px-8 py-6">
+        {/* Folha branca principal — com respiro inferior no telemóvel para a barra de navegação */}
+        <div className="flex-1 px-2 sm:px-4 pb-24 lg:pb-4">
+          <main className="google-workspace-canvas min-h-[calc(100vh-4.5rem)] rounded-2xl sm:rounded-3xl bg-white border border-[#E8EAED] px-4 sm:px-8 py-5 sm:py-6">
             <div className="max-w-[1200px] mx-auto">{children}</div>
           </main>
         </div>
       </div>
 
-      {/* Menu mobile */}
+      {/* Barra de navegação inferior mobile estilo Google Drive / Gmail */}
+      <nav
+        aria-label="Navegação rápida mobile"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-xs border-t border-[#E8EAED] safe-pb"
+      >
+        <div className="grid grid-cols-5 h-16 px-1">
+          {MOBILE_BOTTOM_NAV.map((item) => {
+            const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+            const Icon = item.Icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="flex flex-col items-center justify-center gap-1 text-[11px] font-medium"
+              >
+                <span
+                  className={`inline-flex items-center justify-center rounded-full px-4 py-1 transition-colors ${
+                    active ? "bg-[#E8F0FE] text-[#1967D2]" : "text-[#5F6368]"
+                  }`}
+                >
+                  <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                </span>
+                <span className={active ? "text-[#1967D2]" : "text-[#5F6368]"}>{item.label}</span>
+              </Link>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-[#5F6368] cursor-pointer"
+          >
+            <span
+              className={`inline-flex items-center justify-center rounded-full px-4 py-1 transition-colors ${
+                isMoreRoute || pathname.startsWith("/relatorios")
+                  ? "bg-[#E8F0FE] text-[#1967D2]"
+                  : "text-[#5F6368]"
+              }`}
+            >
+              <MoreHorizontal className="h-[18px] w-[18px]" aria-hidden="true" />
+            </span>
+            <span
+              className={
+                isMoreRoute || pathname.startsWith("/relatorios")
+                  ? "text-[#1967D2]"
+                  : "text-[#5F6368]"
+              }
+            >
+              Mais
+            </span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Menu lateral mobile completo */}
       {mobileOpen ? (
         <div
           className="lg:hidden fixed inset-0 z-50 bg-[#202124]/35 flex"
           onClick={() => setMobileOpen(false)}
         >
           <div
-            className="w-[270px] max-w-[85vw] bg-white h-full flex flex-col shadow-xl"
+            className="w-[290px] max-w-[85vw] bg-white h-full flex flex-col shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="h-14 px-4 flex items-center justify-between border-b border-[#E8EAED]">
@@ -375,24 +443,33 @@ export function AppShell({
                 type="button"
                 aria-label="Fechar menu"
                 onClick={() => setMobileOpen(false)}
-                className="rounded-full p-1.5 text-[#5F6368] hover:bg-[#F1F3F4] cursor-pointer"
+                className="rounded-full p-2 text-[#5F6368] hover:bg-[#F1F3F4] cursor-pointer"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="p-3">
-              <Link
-                href="/lancamentos"
-                onClick={() => setMobileOpen(false)}
-                className="md3-fab w-full inline-flex items-center justify-center gap-2 rounded-2xl py-2.5 text-sm font-medium text-[#202124]"
-              >
-                <Plus className="h-4 w-4 text-[#1A73E8]" aria-hidden="true" />
-                Novo lançamento
-              </Link>
+            <div className="px-4 py-3 bg-[#F8F9FA] border-b border-[#E8EAED]">
+              <p className="text-xs font-medium text-[#202124] truncate">{user.name}</p>
+              <p className="text-[11px] text-[#5F6368] truncate">{workspace.name}</p>
+              {workspaces.length > 1 ? (
+                <select
+                  aria-label="Mudar de escritório"
+                  disabled={switching}
+                  value={workspace.id}
+                  onChange={(e) => handleSwitchWorkspace(e.target.value)}
+                  className="mt-2 w-full rounded-full border border-[#DADCE0] bg-white px-3 py-2 text-xs text-[#202124]"
+                >
+                  {workspaces.map((ws) => (
+                    <option key={ws.id} value={ws.id}>
+                      {ws.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
             </div>
 
-            <nav className="flex-1 overflow-y-auto px-3 pb-4 space-y-0.5">
+            <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-0.5">
               {PRIMARY_NAV.map((item) => renderLink(item, true))}
               <div className="pt-3 mt-3 border-t border-[#E8EAED] space-y-0.5">
                 <p className="px-4 py-1 text-[11px] font-medium text-[#5F6368]">Mais ferramentas</p>
@@ -400,14 +477,14 @@ export function AppShell({
               </div>
             </nav>
 
-            <div className="p-3 border-t border-[#E8EAED]">
+            <div className="p-3 border-t border-[#E8EAED] safe-pb">
               <button
                 type="button"
                 disabled={loggingOut}
                 onClick={handleLogout}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-full border border-[#DADCE0] py-2 text-xs text-[#3C4043] hover:bg-[#F1F3F4] cursor-pointer"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-full border border-[#DADCE0] py-2 text-xs font-medium text-[#3C4043] hover:bg-[#F1F3F4] cursor-pointer"
               >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <LogOut className="h-4 w-4" aria-hidden="true" />
                 Terminar sessão
               </button>
             </div>
