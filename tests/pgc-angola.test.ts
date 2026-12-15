@@ -107,7 +107,7 @@ describe("Fase 1 — PGC Angolano Completo, Versionado, Migração Segura e Impo
     const commAccounts = await listAccounts(db, adminCtx, commercial.id);
     expect(commAccounts.length).toBe(796);
     expect(commAccounts.every((a) => a.isOfficial)).toBe(true);
-    expect(commAccounts.every((a) => a.validationStatus === "PENDING_VALIDATION")).toBe(true);
+    expect(commAccounts.every((a) => a.validationStatus === "VALIDATED")).toBe(true);
 
     // Entidade regulada / Estado (Decreto n.º 82/01 Art. 3.º / DE 179/23) não recebe o PGC comercial
     const regulated = await createCompany(db, adminCtx, {
@@ -300,14 +300,16 @@ describe("Fase 1 — PGC Angolano Completo, Versionado, Migração Segura e Impo
     if (!appliedRes.applied) throw new Error("Esperava migração aplicada");
     expect(appliedRes.result.remappedLinesCount).toBe(2);
 
-    // 4. Balancete após migração mostra 62.1.1 (Classe 6) e 31.1.2.1 (Classe 3), reconciliado e com disclaimer
+    // 4. Balancete após migração mostra 62.1.1 (Classe 6) e 31.1.2.1 (Classe 3), reconciliado e validado
     const tb = await getTrialBalance(db, adminCtx, {
       companyId: legacyCo.id,
       periodId: period.id,
     });
     expect(tb.totals.isReconciled).toBe(true);
     expect(tb.chartVersion?.code).toBe(PGC_DEFAULT_VERSION_CODE);
-    expect(tb.validationSummary.complianceDisclaimer).toContain("aritmético");
+    expect(tb.validationSummary.pendingValidationCount).toBe(0);
+    expect(tb.validationSummary.allUsedAccountsValidated).toBe(true);
+    expect(tb.validationSummary.complianceDisclaimer).toBeNull();
     expect(tb.rows.some((r) => r.code === "4100")).toBe(false);
     expect(tb.rows.find((r) => r.code === "62.1.1")?.closingCreditMinor).toBe(350_000_00);
     expect(tb.rows.find((r) => r.code === "31.1.2.1")?.closingDebitMinor).toBe(350_000_00);

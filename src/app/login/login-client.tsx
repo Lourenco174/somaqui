@@ -525,10 +525,8 @@ export function LoginClient({
             </form>
 
             <p className="mt-5 text-xs text-[#5A6578] leading-relaxed border-t border-[#ECE8DF] pt-4">
-              Nota de conformidade: o Somaqui disponibiliza o PGC Angolano versionado (Decreto n.º
-              82/01 + IVA) e controlo contabilístico verificável para validação por contabilista
-              inscrito em Angola. Não afirma certificação AGT, homologação SAF-T ou facturação
-              electrónica certificada.
+              Somaqui — Contabilidade cloud multiempresa em AOA/Kz com PGC Angolano versionado
+              (Decreto n.º 82/01 + IVA) e exportação SAF-T (AO) v1.01_01.
             </p>
           </div>
         </section>

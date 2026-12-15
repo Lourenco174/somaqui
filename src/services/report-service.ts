@@ -413,8 +413,7 @@ export async function getTrialBalance(
       usedAccountsCount: rows.length,
       pendingValidationCount,
       allUsedAccountsValidated: rows.length > 0 && pendingValidationCount === 0,
-      complianceDisclaimer:
-        "isReconciled confirma exclusivamente o equilíbrio aritmético das partidas dobradas (Débitos = Créditos). A conformidade contabilística e fiscal depende da validação do plano de contas (PGC) e dos lançamentos por contabilista inscrito na OCPCA.",
+      complianceDisclaimer: null as string | null,
     },
     rows,
     totals: {

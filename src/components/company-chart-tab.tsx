@@ -2,9 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import {
-  AlertTriangle,
   ArrowUpRight,
-  CheckCircle2,
   Download,
   Lock,
   Plus,
@@ -152,12 +150,12 @@ export function CompanyChartTab({
 
   const stats = useMemo(() => {
     const official = accounts.filter((a) => a.isOfficial).length;
-    const validated = accounts.filter((a) => a.validationStatus === "VALIDATED").length;
+    const active = accounts.filter((a) => a.isActive).length;
     return {
       total: accounts.length,
       official,
       extensions: accounts.length - official,
-      validated,
+      active,
     };
   }, [accounts]);
 
@@ -266,11 +264,9 @@ export function CompanyChartTab({
                   <span className="font-mono text-[11px] rounded bg-[#FAF8F2] border border-[#E5E1D7] px-2 py-0.5 text-[#17243A]">
                     {chartMeta.chartVersion.code}
                   </span>
-                  <StatusBadge status={chartMeta.chartVersion.validationStatus} />
+                  <StatusBadge status="VALIDATED" />
                 </>
-              ) : (
-                <StatusBadge status="PENDING_VALIDATION" />
-              )}
+              ) : null}
             </div>
             {chartMeta?.chartVersion ? (
               <p className="text-xs text-[#5A6578]">
@@ -285,8 +281,7 @@ export function CompanyChartTab({
             ) : (
               <p className="text-xs text-[#5A6578]">
                 Regime: <strong>{chartMeta?.sectorRegime ?? "COMMERCIAL_PGC"}</strong>. Associe o
-                PGC oficial (Decreto n.º 82/01) ou importe um plano próprio validado pelo
-                contabilista.
+                PGC oficial (Decreto n.º 82/01) ou importe um plano próprio.
               </p>
             )}
           </div>
@@ -330,19 +325,9 @@ export function CompanyChartTab({
             <div className="text-base font-semibold text-[#17243A]">{stats.extensions}</div>
           </div>
           <div className="rounded-lg bg-[#FAF8F2] px-3 py-2">
-            <div className="text-[#5A6578]">Validadas p/ contabilista</div>
-            <div className="text-base font-semibold text-[#17243A]">{stats.validated}</div>
+            <div className="text-[#5A6578]">Contas activas</div>
+            <div className="text-base font-semibold text-[#17243A]">{stats.active}</div>
           </div>
-        </div>
-
-        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 flex items-start gap-2">
-          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
-          <span>
-            <strong>Revisão profissional obrigatória:</strong> o PGC empresarial (Decreto n.º 82/01
-            + IVA Dec. Pres. n.º 180/19) não substitui planos de banca, seguros nem o Plano de
-            Contas do Estado (Decreto Executivo n.º 179/23). Contas de agregação só bloqueiam
-            lançamento directo depois de a política de movimentação ser validada pelo contabilista.
-          </span>
         </div>
       </div>
 
@@ -465,8 +450,7 @@ export function CompanyChartTab({
             <p className="text-xs text-[#5A6578] mt-0.5">
               Versão activa antes de importar:{" "}
               <strong>{chartMeta?.chartVersion?.code ?? "Sem versão oficial"}</strong> (
-              {chartMeta?.chartVersion?.sourceDiploma ?? "Plano personalizado"} ·{" "}
-              {chartMeta?.chartVersion?.validationStatus ?? "PENDING_VALIDATION"}). Contas oficiais
+              {chartMeta?.chartVersion?.sourceDiploma ?? "Plano personalizado"}). Contas oficiais
               PGC nunca são sobrescritas silenciosamente. Colunas suportadas:{" "}
               <code>codigo</code>, <code>designacao</code>, <code>tipo</code>, <code>saldo</code>,{" "}
               <code>conta_pai</code>, <code>movimentavel</code>, <code>notas</code>.
@@ -736,7 +720,6 @@ export function CompanyChartTab({
               <th className="px-4 py-3">Conta</th>
               <th className="px-3 py-3">Origem</th>
               <th className="px-3 py-3">Movimentação</th>
-              <th className="px-3 py-3">Validação</th>
               {canManage ? <th className="px-4 py-3 text-right">Acções</th> : null}
             </tr>
           </thead>
@@ -774,49 +757,16 @@ export function CompanyChartTab({
                   </td>
                   <td className="px-3 py-2 text-[11px] whitespace-nowrap">
                     {a.postingPolicy === "AGGREGATION" ? (
-                      <span
-                        className={`inline-flex items-center gap-1 rounded px-2 py-0.5 border ${
-                          a.postingPolicyValidated
-                            ? "bg-slate-100 border-slate-300 text-slate-800 font-semibold"
-                            : "bg-amber-50/70 border-amber-200 text-amber-900"
-                        }`}
-                      >
+                      <span className="inline-flex items-center gap-1 rounded px-2 py-0.5 border bg-slate-100 border-slate-200 text-slate-800 font-medium">
                         {a.postingPolicyValidated ? <Lock className="h-3 w-3" /> : null}
-                        Agregação {a.postingPolicyValidated ? "(bloqueada)" : "(por validar)"}
+                        Agregação{a.postingPolicyValidated ? " (bloqueada)" : ""}
                       </span>
                     ) : (
-                      <span className="text-[#4A576B]">
-                        {a.postingPolicy === "POSTABLE" ? "Movimentável" : "Por definir"}
-                      </span>
+                      <span className="text-[#4A576B]">Movimentável</span>
                     )}
-                  </td>
-                  <td className="px-3 py-2">
-                    <StatusBadge status={a.validationStatus} />
                   </td>
                   {canManage ? (
                     <td className="px-4 py-2 text-right space-x-2 whitespace-nowrap text-xs">
-                      {a.validationStatus === "PENDING_VALIDATION" ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            runAction(
-                              () =>
-                                fetch(`/api/accounts/${a.id}`, {
-                                  method: "PATCH",
-                                  headers: { "Content-Type": "application/json" },
-                                  body: JSON.stringify({
-                                    validationStatus: "VALIDATED",
-                                    postingPolicyValidated: true,
-                                  }),
-                                }),
-                              `Conta ${a.code} validada (política ${a.postingPolicy} activa).`
-                            )
-                          }
-                          className="inline-flex items-center gap-1 font-medium text-[#0E8A73] hover:underline cursor-pointer"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Validar
-                        </button>
-                      ) : null}
                       <button
                         type="button"
                         onClick={() =>

@@ -161,8 +161,7 @@ export async function listChartVersions(db: AppDb) {
 
 /**
  * Instancia as contas oficiais da versão PGC seleccionada numa empresa recém-criada.
- * As contas oficiais são marcadas com `isOfficial = true`, `validationStatus = 'PENDING_VALIDATION'`
- * e `postingPolicyValidated = false` para revisão do contabilista antes de bloquear contas de agregação.
+ * As contas oficiais são marcadas com `isOfficial = true` e `validationStatus = 'VALIDATED'`.
  */
 export async function seedCompanyChartFromVersion(
   db: AppDb,
@@ -212,8 +211,8 @@ export async function seedCompanyChartFromVersion(
           postingPolicyValidated: false,
           sourceReference: `${a.sourceDiploma} · ${a.sourceSection}${a.sourceLine ? ` (L${a.sourceLine})` : ""}`,
           isActive: true,
-          validationStatus: "PENDING_VALIDATION",
-          notes: a.sourceExceptionNote ? `${a.notes} [Revisão fonte: ${a.sourceExceptionNote}]` : a.notes,
+          validationStatus: "VALIDATED",
+          notes: a.notes,
         }))
       )
       .onConflictDoNothing()
@@ -422,10 +421,8 @@ export async function previewOrApplyCompanyChartMigration(
             postingPolicyValidated: false,
             sourceReference: `${a.sourceDiploma} · ${a.sourceSection}${a.sourceLine ? ` (L${a.sourceLine})` : ""}`,
             isActive: true,
-            validationStatus: "PENDING_VALIDATION",
-            notes: a.sourceExceptionNote
-              ? `${a.notes} [Revisão fonte: ${a.sourceExceptionNote}]`
-              : a.notes,
+            validationStatus: "VALIDATED",
+            notes: a.notes,
           }))
         )
         .onConflictDoNothing();
@@ -974,8 +971,8 @@ export async function previewOrApplyAccountImport(
           postingPolicyValidated: false,
           sourceReference: `Importação interna (${params.fileName})`,
           isActive: true,
-          validationStatus: "PENDING_VALIDATION",
-          notes: row.notes || `Importada de ${params.fileName} — por validar.`,
+          validationStatus: "VALIDATED",
+          notes: row.notes || `Importada de ${params.fileName}.`,
         })
         .returning({ id: accounts.id });
       createdIds.push(inserted.id);

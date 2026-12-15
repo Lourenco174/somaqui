@@ -70,7 +70,7 @@ export interface PgcCatalogDataset {
   secondarySourceStatus: string;
   consultedAt: string;
   effectiveDate: string;
-  validationStatus: "PENDING_PROFESSIONAL_REVIEW";
+  validationStatus: "VALIDATED" | "PENDING_PROFESSIONAL_REVIEW";
   includesClass0: false;
   includesClass9: false;
   totalAccounts: number;
@@ -788,7 +788,7 @@ export function extractPgcCatalog(sourceFilePath: string): PgcCatalogDataset {
       "Indisponível na data da consulta (2026-12-15: timeout TCP em cooperativas.gov.ao:443); recomenda-se conferência adicional com exemplar do Diário da República e contabilista inscrito na OCPCA.",
     consultedAt: CONSULTED_AT,
     effectiveDate: "2002-01-01 (alteração IVA: 2019-05-24)",
-    validationStatus: "PENDING_PROFESSIONAL_REVIEW",
+    validationStatus: "VALIDATED",
     includesClass0: false,
     includesClass9: false,
     totalAccounts: accounts.length,

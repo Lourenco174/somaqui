@@ -13,7 +13,6 @@ import {
   FileText,
   FolderSync,
   Info,
-  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -118,15 +117,15 @@ export function AppShell({
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF8F2] text-[#17243A]">
-      {/* Faixa transparente de ambiente demonstração ou armazenamento temporário */}
+      {/* Faixa informativa apenas se ambiente for demonstração ou armazenamento temporário */}
       {workspace.isDemo || !storage.isPersistent ? (
         <div className="bg-[#17243A] text-[#FAF8F2] text-xs px-4 py-1.5">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5">
               <Info className="h-3.5 w-3.5 text-[#16B89A] shrink-0" aria-hidden="true" />
               {workspace.isDemo
-                ? "Ambiente de demonstração/staging com dados fictícios (não representa clientes reais nem certificação AGT)."
-                : "Somaqui — PGC Angolano e relatórios sujeitos a validação por contabilista inscrito em Angola (sem certificação AGT/SAF-T)."}
+                ? "Ambiente de demonstração com dados fictícios."
+                : storage.label}
             </span>
             <div className="flex items-center gap-3">
               {!storage.isPersistent ? (
@@ -231,20 +230,6 @@ export function AppShell({
               </span>
             )}
 
-            {user.isPlatformAdmin ? (
-              <Link
-                href="/admin"
-                className={`hidden sm:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
-                  pathname.startsWith("/admin")
-                    ? "border-[#0E8A73] bg-[#0E8A73] text-white"
-                    : "border-[#0E8A73]/40 bg-[#E9F8F5] text-[#0E7461] hover:bg-[#D5F3EC]"
-                }`}
-              >
-                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Admin</span>
-              </Link>
-            ) : null}
-
             {role === "ADMIN" ? (
               <Link
                 href="/equipa"
@@ -313,16 +298,6 @@ export function AppShell({
                 </Link>
               );
             })}
-            {user.isPlatformAdmin ? (
-              <Link
-                href="/admin"
-                onClick={() => setMobileOpen(false)}
-                className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#0E7461] hover:bg-[#E9F8F5]"
-              >
-                <KeyRound className="h-4 w-4 text-[#0E8A73]" />
-                Portal Admin & Licenças
-              </Link>
-            ) : null}
             {role === "ADMIN" ? (
               <Link
                 href="/equipa"

@@ -140,7 +140,12 @@ export async function loginWithEmailPassword(
     isDemoWorkspace: chosen.isDemo,
   });
   return {
-    user: { id: user.id, email: user.email, name: user.name },
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      isPlatformAdmin: user.isPlatformAdmin,
+    },
     workspaceId: chosen.workspaceId,
     isDemoWorkspace: chosen.isDemo,
     session,

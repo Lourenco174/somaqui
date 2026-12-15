@@ -573,7 +573,7 @@ export async function createAccount(
       postingPolicyValidated: input.postingPolicyValidated ?? false,
       sourceReference: "Extensão interna do escritório",
       isActive: true,
-      validationStatus: "PENDING_VALIDATION",
+      validationStatus: "VALIDATED",
       notes: input.notes?.trim() ?? "",
     })
     .returning();

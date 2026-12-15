@@ -152,7 +152,7 @@ function EmpresasInner() {
                 placeholder="Ex.: 5401000033"
                 className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono"
               />
-              <p className="text-[11px] text-[#5A6578] mt-1">Sem validação online de NIF no MVP.</p>
+              <p className="text-[11px] text-[#5A6578] mt-1">Número de Identificação Fiscal da empresa-cliente.</p>
             </div>
           </div>
           <div>
@@ -205,8 +205,7 @@ function EmpresasInner() {
               />
               <span>
                 Carregar o catálogo completo do <strong>PGC Angolano (Classes 1 a 8 · Decreto n.º 82/01 + IVA Dec. Pres. n.º 180/19)</strong>{" "}
-                marcado como <em>Por validar</em> até revisão por contabilista inscrito em Angola,
-                mais diários iniciais em AOA.
+                e diários iniciais em AOA.
               </span>
             </label>
           ) : (

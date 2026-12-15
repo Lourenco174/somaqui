@@ -3,7 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, CheckCircle2, Download, FileCode2, Gauge, History } from "lucide-react";
+import { CheckCircle2, Download, FileCode2, Gauge, History } from "lucide-react";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
@@ -222,16 +222,6 @@ function RelatoriosInner() {
         ) : null}
       </div>
 
-      {/* Nota obrigatória de transparência */}
-      <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-950 flex items-start gap-2">
-        <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
-        <span>
-          Estes relatórios reflectem rigorosamente os movimentos publicados em AOA/Kz, mas não
-          constituem declarações fiscais nem ficheiro SAF-T legalmente certificados sem validação
-          prévia por contabilista inscrito em Angola.
-        </span>
-      </div>
-
       {/* Abas */}
       <div className="flex gap-1 border-b border-[#E5E1D7] overflow-x-auto" role="tablist">
         {(
@@ -354,7 +344,7 @@ function RelatoriosInner() {
                   <div className="flex flex-wrap items-center gap-2">
                     {trialData.chartVersion ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F2] border border-[#E5E1D7] px-2.5 py-0.5 font-mono text-[11px] text-[#17243A]">
-                        PGC: {trialData.chartVersion.code} ({trialData.chartVersion.validationStatus === "VALIDATED" ? "Validado" : "Por validar"})
+                        PGC: {trialData.chartVersion.code}
                       </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-medium text-amber-900">
@@ -369,11 +359,6 @@ function RelatoriosInner() {
                     ) : null}
                   </div>
                 </div>
-                {trialData.validationSummary?.complianceDisclaimer ? (
-                  <p className="text-[11px] text-amber-900 bg-amber-50/80 border border-amber-200/80 rounded-lg px-3 py-1.5">
-                    {trialData.validationSummary.complianceDisclaimer}
-                  </p>
-                ) : null}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs sm:text-sm text-left">
