@@ -64,14 +64,17 @@ export default async function LoginPage({
   return (
     <LoginClient
       demoMode={Boolean(storage?.demoMode)}
-      storage={storage}
+      isPersistent={Boolean(storage?.isPersistent)}
+      ephemeralLabel={storage && !storage.isPersistent ? storage.label : null}
+      canPublicRegister={Boolean(
+        !configError && isPublicSignupEnabled() && storage?.driver !== "pglite-vercel-demo"
+      )}
       reason={reason}
       nextPath={nextPath}
       configError={configError}
       hasStaleCookie={hasStaleCookie}
       ownerBootstrapRequired={ownerBootstrapRequired}
       bootstrapTokenConfigured={bootstrapTokenConfigured}
-      publicSignupEnabled={isPublicSignupEnabled()}
       inviteToken={inviteToken}
       resetToken={resetToken}
     />

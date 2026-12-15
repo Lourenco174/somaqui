@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import { PasswordInput } from "@/components/password-input";
 import { SomaquiWordmark } from "@/components/somaqui-logo";
-import type { StorageMode } from "@/db";
 
 const DEMO_PROFILES = [
   {
@@ -44,28 +43,30 @@ type AuthTab = "login" | "bootstrap" | "invite" | "register" | "forgot" | "reset
 
 interface LoginClientProps {
   demoMode: boolean;
-  storage: StorageMode | null;
+  isPersistent: boolean;
+  ephemeralLabel: string | null;
+  canPublicRegister: boolean;
   reason: string | null;
   nextPath: string;
   configError: string | null;
   hasStaleCookie: boolean;
   ownerBootstrapRequired: boolean;
   bootstrapTokenConfigured: boolean;
-  publicSignupEnabled: boolean;
   inviteToken: string | null;
   resetToken?: string | null;
 }
 
 export function LoginClient({
   demoMode,
-  storage,
+  isPersistent,
+  ephemeralLabel,
+  canPublicRegister,
   reason,
   nextPath,
   configError,
   hasStaleCookie,
   ownerBootstrapRequired,
   bootstrapTokenConfigured,
-  publicSignupEnabled,
   inviteToken,
   resetToken = null,
 }: LoginClientProps) {
@@ -73,11 +74,8 @@ export function LoginClient({
     !configError &&
     !demoMode &&
     ownerBootstrapRequired &&
-    Boolean(storage?.isPersistent);
-  const showRegisterTab =
-    !configError &&
-    publicSignupEnabled &&
-    storage?.driver !== "pglite-vercel-demo";
+    isPersistent;
+  const showRegisterTab = canPublicRegister;
 
   const initialMode: AuthTab = resetToken
     ? "reset"
@@ -249,11 +247,11 @@ export function LoginClient({
                 Este ambiente contém apenas dados fictícios de teste e nunca está ligado a clientes
                 reais. Seleccione um perfil abaixo para validar o controlo de permissões no servidor.
               </p>
-              {storage && !storage.isPersistent ? (
+              {!isPersistent && ephemeralLabel ? (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950 flex items-start gap-2">
                   <Database className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
-                    <strong>Armazenamento temporário:</strong> {storage.label}
+                    <strong>Armazenamento temporário:</strong> {ephemeralLabel}
                   </span>
                 </div>
               ) : null}
@@ -283,7 +281,7 @@ export function LoginClient({
                 <span className="text-xs font-semibold uppercase tracking-wider text-[#17243A]">
                   Acesso seguro do escritório
                 </span>
-                {storage?.isPersistent ? (
+                {isPersistent ? (
                   <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-medium text-emerald-900">
                     Nuvem protegida · Backups diários
                   </span>
