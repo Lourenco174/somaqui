@@ -4,6 +4,7 @@ import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Download, FileCode2, Gauge, History } from "lucide-react";
+import { FinancialStatementsPanel } from "@/components/financial-statements-panel";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
@@ -11,7 +12,7 @@ import { formatKz } from "@/lib/money";
 import { pickDefaultPeriod } from "@/lib/periods";
 import { StatusBadge } from "@/components/status-badge";
 
-type ReportTab = "trial-balance" | "ledger" | "journal" | "saft" | "telemetry" | "audit";
+type ReportTab = "trial-balance" | "financial-statements" | "ledger" | "journal" | "saft" | "telemetry" | "audit";
 
 interface CompanyOpt {
   id: string;
@@ -185,7 +186,14 @@ function RelatoriosInner() {
   const companyPeriods = periods.filter((p) => p.companyId === companyId);
 
   function buildCsvHref(): string | null {
-    if (!companyId || tab === "audit" || tab === "saft" || tab === "telemetry") return null;
+    if (
+      !companyId ||
+      tab === "audit" ||
+      tab === "saft" ||
+      tab === "telemetry" ||
+      tab === "financial-statements"
+    )
+      return null;
     const qs = new URLSearchParams({ companyId, format: "csv" });
     if (periodId) qs.set("periodId", periodId);
     if (journalId) qs.set("journalId", journalId);
@@ -231,6 +239,7 @@ function RelatoriosInner() {
         {(
           [
             ["trial-balance", "Balancete por período"],
+            ["financial-statements", "Demonstrações Financeiras (PGCA)"],
             ["ledger", "Razão por conta"],
             ["journal", "Diário"],
             ["saft", "SAF-T (AO) XML"],
@@ -755,6 +764,18 @@ function RelatoriosInner() {
             </div>
           )}
         </div>
+      ) : null}
+
+      {/* CONTEÚDO: DEMONSTRAÇÕES FINANCEIRAS PGCA */}
+      {tab === "financial-statements" && companyId ? (
+        <FinancialStatementsPanel
+          companyId={companyId}
+          periodId={periodId}
+          onDrillDownAccount={(accId) => {
+            setLedgerAccountId(accId);
+            setTab("ledger");
+          }}
+        />
       ) : null}
 
       {/* CONTEÚDO: AUDITORIA */}

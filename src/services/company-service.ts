@@ -92,6 +92,19 @@ export async function createCompany(
     activityDescription?: string;
     taxEntity?: string;
     softwareValidationNumber?: string;
+    caePrincipal?: string;
+    regimeIva?: string;
+    regimeImpostoIndustrial?: string;
+    aipexZone?: string;
+    grandeContribuinte?: boolean;
+    fornecedorEstado?: boolean;
+    entidadeCativadoraIva?: boolean;
+    ivaCativoRateBps?: number;
+    fiscalYearStartMonth?: number;
+    accountantName?: string;
+    ocpcaNumber?: string;
+    nifStatus?: string;
+    provisionFiscalSubaccounts?: boolean;
     responsibleUserId?: string | null;
     closeDeadlineDay?: number;
     notes?: string;
@@ -150,6 +163,18 @@ export async function createCompany(
       activityDescription: input.activityDescription?.trim() ?? "",
       taxEntity: input.taxEntity?.trim() || "Sede",
       softwareValidationNumber: swNum,
+      caePrincipal: input.caePrincipal?.trim() ?? "",
+      regimeIva: input.regimeIva ?? "GERAL",
+      regimeImpostoIndustrial: input.regimeImpostoIndustrial ?? "GERAL",
+      aipexZone: input.aipexZone ?? "NONE",
+      grandeContribuinte: input.grandeContribuinte ?? false,
+      fornecedorEstado: input.fornecedorEstado ?? false,
+      entidadeCativadoraIva: input.entidadeCativadoraIva ?? false,
+      ivaCativoRateBps: input.ivaCativoRateBps ?? 0,
+      fiscalYearStartMonth: input.fiscalYearStartMonth ?? 1,
+      accountantName: input.accountantName?.trim() ?? "",
+      ocpcaNumber: input.ocpcaNumber?.trim() ?? "",
+      nifStatus: input.nifStatus ?? "UNVERIFIED",
       responsibleUserId: input.responsibleUserId ?? null,
       closeDeadlineDay: input.closeDeadlineDay ?? 10,
       notes: input.notes?.trim() ?? "",
@@ -178,6 +203,9 @@ export async function createCompany(
       companyId: company.id,
       versionCode: input.chartVersionCode,
     });
+    if (input.provisionFiscalSubaccounts) {
+      await ensureOperationalFiscalSubaccounts(db, ctx.workspace.id, company.id);
+    }
   }
 
   // Criar período actual aberto por conveniência
@@ -254,6 +282,18 @@ export async function updateCompany(
     activityDescription?: string;
     taxEntity?: string;
     softwareValidationNumber?: string;
+    caePrincipal?: string;
+    regimeIva?: string;
+    regimeImpostoIndustrial?: string;
+    aipexZone?: string;
+    grandeContribuinte?: boolean;
+    fornecedorEstado?: boolean;
+    entidadeCativadoraIva?: boolean;
+    ivaCativoRateBps?: number;
+    fiscalYearStartMonth?: number;
+    accountantName?: string;
+    ocpcaNumber?: string;
+    nifStatus?: string;
     responsibleUserId?: string | null;
     closeDeadlineDay?: number;
     status?: CompanyStatus;
@@ -312,6 +352,28 @@ export async function updateCompany(
       ...(input.taxEntity !== undefined ? { taxEntity: input.taxEntity.trim() } : {}),
       ...(input.softwareValidationNumber !== undefined
         ? { softwareValidationNumber: input.softwareValidationNumber.trim() }
+        : {}),
+      ...(input.caePrincipal !== undefined ? { caePrincipal: input.caePrincipal.trim() } : {}),
+      ...(input.regimeIva !== undefined ? { regimeIva: input.regimeIva } : {}),
+      ...(input.regimeImpostoIndustrial !== undefined
+        ? { regimeImpostoIndustrial: input.regimeImpostoIndustrial }
+        : {}),
+      ...(input.aipexZone !== undefined ? { aipexZone: input.aipexZone } : {}),
+      ...(input.grandeContribuinte !== undefined
+        ? { grandeContribuinte: input.grandeContribuinte }
+        : {}),
+      ...(input.fornecedorEstado !== undefined ? { fornecedorEstado: input.fornecedorEstado } : {}),
+      ...(input.entidadeCativadoraIva !== undefined
+        ? { entidadeCativadoraIva: input.entidadeCativadoraIva }
+        : {}),
+      ...(input.ivaCativoRateBps !== undefined ? { ivaCativoRateBps: input.ivaCativoRateBps } : {}),
+      ...(input.fiscalYearStartMonth !== undefined
+        ? { fiscalYearStartMonth: input.fiscalYearStartMonth }
+        : {}),
+      ...(input.accountantName !== undefined ? { accountantName: input.accountantName.trim() } : {}),
+      ...(input.ocpcaNumber !== undefined ? { ocpcaNumber: input.ocpcaNumber.trim() } : {}),
+      ...(input.nifStatus !== undefined
+        ? { nifStatus: input.nifStatus, nifVerifiedAt: new Date() }
         : {}),
       ...(input.responsibleUserId !== undefined
         ? { responsibleUserId: input.responsibleUserId }
@@ -1254,4 +1316,69 @@ export async function createEntryTemplate(
   });
 
   return tpl;
+}
+
+const OPERATIONAL_FISCAL_SUBACCOUNTS = [
+  { code: "34.1.1", name: "Imposto Industrial — Liquidação do Exercício", parentCode: "34.1", type: "MIXED", normalBalance: "MIXED" },
+  { code: "34.1.2", name: "Imposto Industrial — Pagamento Provisório (2%)", parentCode: "34.1", type: "ASSET", normalBalance: "DEBIT" },
+  { code: "34.1.3", name: "Imposto Industrial — Retenção na Fonte Suportada (6,5%)", parentCode: "34.1", type: "ASSET", normalBalance: "DEBIT" },
+  { code: "34.1.4", name: "Imposto Industrial — Retenção na Fonte a Entregar (6,5%)", parentCode: "34.1", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "34.3.1", name: "IRT — Grupo A (Trabalhadores por Conta de Outrem)", parentCode: "34.3", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "34.3.2", name: "IRT — Grupo B/C (Prestação de Serviços / Independentes)", parentCode: "34.3", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "34.5.3.1.1", name: "IVA Liquidado — Operações Gerais (14%)", parentCode: "34.5.3.1", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "34.5.3.1.2", name: "IVA Liquidado — Taxa Reduzida (7%)", parentCode: "34.5.3.1", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "34.5.3.1.3", name: "IVA Liquidado — Bens Alimentares/Indústria (5%)", parentCode: "34.5.3.1", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "34.5.3.1.4", name: "IVA Liquidado — Regime Especial de Cabinda (1%)", parentCode: "34.5.3.1", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "34.5.6.2", name: "IVA a Pagar — IVA Cativo a Entregar ao Estado", parentCode: "34.5.6", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "34.5.7.2", name: "IVA a Recuperar — IVA Cativo Retido por Clientes", parentCode: "34.5.7", type: "ASSET", normalBalance: "DEBIT" },
+  { code: "34.9.1", name: "Segurança Social — INSS a Pagar (3% + 8%)", parentCode: "34.9", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "34.9.2", name: "Imposto Predial (Rendas 15%) e IAC / Imposto de Selo a Pagar", parentCode: "34.9", type: "LIABILITY", normalBalance: "CREDIT" },
+  { code: "75.3.1.2", name: "IVA Não Dedutível (Custo Fiscal)", parentCode: "75.3.1", type: "EXPENSE", normalBalance: "DEBIT" },
+] as const;
+
+/**
+ * Provisiona de forma idempotente as subcontas fiscais operacionais de Angola (2026)
+ * como extensões configuráveis (`isOfficial: false`, `postingPolicy: "POSTABLE"`),
+ * sem nunca alterar o catálogo oficial PGCA.
+ */
+export async function ensureOperationalFiscalSubaccounts(
+  db: AppDb,
+  workspaceId: string,
+  companyId: string
+): Promise<{ createdCodes: string[] }> {
+  const existing = await db
+    .select({ code: accounts.code })
+    .from(accounts)
+    .where(and(eq(accounts.workspaceId, workspaceId), eq(accounts.companyId, companyId)));
+  const existingSet = new Set(existing.map((a) => a.code));
+
+  const createdCodes: string[] = [];
+  for (const sub of OPERATIONAL_FISCAL_SUBACCOUNTS) {
+    if (existingSet.has(sub.code)) continue;
+    const classCode = sub.code.split(".")[0] ?? "3";
+    const level = sub.code.split(".").length + 1;
+    await db
+      .insert(accounts)
+      .values({
+        workspaceId,
+        companyId,
+        code: sub.code,
+        name: sub.name,
+        classCode,
+        level,
+        type: sub.type,
+        normalBalance: sub.normalBalance,
+        parentCode: sub.parentCode,
+        isOfficial: false,
+        postingPolicy: "POSTABLE",
+        postingPolicyValidated: true,
+        sourceReference: "Extensão operacional fiscal Angola 2026 (Somaqui)",
+        isActive: true,
+        validationStatus: "VALIDATED",
+        notes: "Subconta operacional criada automaticamente para apuramentos fiscais de Angola.",
+      })
+      .onConflictDoNothing();
+    createdCodes.push(sub.code);
+  }
+  return { createdCodes };
 }

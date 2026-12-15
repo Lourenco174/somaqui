@@ -1,0 +1,1457 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  Building,
+  Calculator,
+  Download,
+  FileCheck2,
+  Landmark,
+  Package,
+  Plus,
+  Receipt,
+  RefreshCw,
+  Users,
+} from "lucide-react";
+import { formatKz } from "@/lib/money";
+import { pickDefaultPeriod } from "@/lib/periods";
+
+type TabId = "iva" | "retencoes" | "folha" | "industrial" | "activos" | "efatura" | "tabelas";
+
+interface Company {
+  id: string;
+  name: string;
+  nif: string;
+  province: string;
+  regimeIva: string;
+  regimeImpostoIndustrial: string;
+  caePrincipal: string;
+}
+
+interface Period {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  status: string;
+}
+
+export default function FiscalidadePage() {
+  const [tab, setTab] = useState<TabId>("iva");
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [companyId, setCompanyId] = useState("");
+  const [periods, setPeriods] = useState<Period[]>([]);
+  const [periodId, setPeriodId] = useState("");
+  const [fiscalYear, setFiscalYear] = useState(new Date().getFullYear());
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Tab states
+  const [vatData, setVatData] = useState<any>(null);
+  const [proRataPct, setProRataPct] = useState(100);
+  const [agtCsv, setAgtCsv] = useState("");
+
+  const [withholdingsData, setWithholdingsData] = useState<any>(null);
+  const [whForm, setWhForm] = useState({
+    taxType: "II_6_5",
+    regime: "RESIDENT",
+    counterpartyName: "",
+    counterpartyNif: "",
+    documentNumber: "",
+    documentDate: new Date().toISOString().slice(0, 10),
+    grossKz: "",
+    vatRateBps: "1400",
+    vatCaptiveRateBps: "0",
+    cdtCountryCode: "",
+  });
+
+  const [payrollData, setPayrollData] = useState<any>(null);
+  const [empForm, setEmpForm] = useState({
+    code: "",
+    fullName: "",
+    nif: "",
+    inssNumber: "",
+    roleTitle: "",
+    baseSalaryKz: "",
+    foodKz: "",
+    transportKz: "",
+    familyKz: "",
+    irtExemptReason: "NONE",
+  });
+
+  const [iiData, setIiData] = useState<any>(null);
+  const [iiAdj, setIiAdj] = useState({
+    finesKz: "0",
+    representationKz: "0",
+    improperDocKz: "0",
+    undocumentedKz: "0",
+    provisionalPaidKz: "0",
+    withholdingsCreditKz: "0",
+  });
+  const [lossForm, setLossForm] = useState({ originYear: String(new Date().getFullYear() - 1), lossKz: "" });
+
+  const [assetsData, setAssetsData] = useState<any>(null);
+  const [assetForm, setAssetForm] = useState({
+    assetCode: "",
+    description: "",
+    categoryCode: "G-06",
+    acquisitionDate: new Date().toISOString().slice(0, 10),
+    costKz: "",
+    accountingRatePct: "",
+  });
+
+  const [efaturaData, setEfaturaData] = useState<any>(null);
+  const [seriesForm, setSeriesForm] = useState({ seriesCode: "FT2026", docType: "FT", agtSeriesRef: "" });
+  const [invForm, setInvForm] = useState({
+    productCode: "",
+    description: "",
+    category: "M",
+    unitOfMeasure: "UN",
+    quantity: "1",
+    unitCostKz: "",
+  });
+
+  const [rulesList, setRulesList] = useState<any[]>([]);
+  const [fxRates, setFxRates] = useState<any[]>([]);
+  const [fxForm, setFxForm] = useState({
+    rateDate: new Date().toISOString().slice(0, 10),
+    currencyCode: "USD",
+    rateToAoa: "",
+    source: "BNA",
+  });
+
+  useEffect(() => {
+    fetch("/api/companies", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        const list = d.companies ?? [];
+        setCompanies(list);
+        if (list.length > 0) setCompanyId(list[0].id);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!companyId) return;
+    fetch(`/api/periods?companyId=${companyId}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        const list: Period[] = d.periods ?? [];
+        setPeriods(list);
+        const def = pickDefaultPeriod(list);
+        setPeriodId(def?.id ?? "");
+      })
+      .catch(() => {});
+  }, [companyId]);
+
+  async function loadCurrentTab() {
+    if (!companyId && tab !== "tabelas") return;
+    setError(null);
+    try {
+      if (tab === "iva" && periodId) {
+        const r = await fetch(`/api/fiscal/vat?companyId=${companyId}&periodId=${periodId}&proRataPct=${proRataPct}`, { cache: "no-store" });
+        const d = await r.json();
+        if (r.ok) setVatData(d);
+      } else if (tab === "retencoes") {
+        const r = await fetch(`/api/fiscal/withholdings?companyId=${companyId}${periodId ? `&periodId=${periodId}` : ""}`, { cache: "no-store" });
+        const d = await r.json();
+        if (r.ok) setWithholdingsData(d);
+      } else if (tab === "folha") {
+        const r = await fetch(`/api/fiscal/payroll?companyId=${companyId}${periodId ? `&periodId=${periodId}` : ""}`, { cache: "no-store" });
+        const d = await r.json();
+        if (r.ok) setPayrollData(d);
+      } else if (tab === "industrial") {
+        const r = await fetch(`/api/fiscal/industrial-tax?companyId=${companyId}&fiscalYear=${fiscalYear}`, { cache: "no-store" });
+        const d = await r.json();
+        if (r.ok) setIiData(d);
+      } else if (tab === "activos") {
+        const r = await fetch(`/api/fiscal/fixed-assets?companyId=${companyId}`, { cache: "no-store" });
+        const d = await r.json();
+        if (r.ok) setAssetsData(d);
+      } else if (tab === "efatura") {
+        const r = await fetch(`/api/fiscal/einvoice-inventory?companyId=${companyId}&fiscalYear=${fiscalYear}`, { cache: "no-store" });
+        const d = await r.json();
+        if (r.ok) setEfaturaData(d);
+      } else if (tab === "tabelas") {
+        const [rr, rx] = await Promise.all([
+          fetch("/api/fiscal/rules", { cache: "no-store" }).then((r) => r.json()),
+          fetch("/api/exchange-rates", { cache: "no-store" }).then((r) => r.json()),
+        ]);
+        setRulesList(rr.rules ?? []);
+        setFxRates(rx.rates ?? []);
+      }
+    } catch {
+      setError("Não foi possível carregar os dados fiscais.");
+    }
+  }
+
+  useEffect(() => {
+    loadCurrentTab();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, companyId, periodId, fiscalYear]);
+
+  const toMinor = (kz: string) => Math.round((Number(kz.replace(",", ".")) || 0) * 100);
+  const selectedCompany = companies.find((c) => c.id === companyId);
+
+  async function handleGenerateVatDraft() {
+    if (!companyId || !periodId) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/fiscal/vat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "generate_settlement_draft",
+          companyId,
+          periodId,
+          proRataTaxablePct: proRataPct,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao gerar apuramento IVA.");
+      setMessage(`Rascunho de apuramento DP IVA criado (${data.entry?.entryNumber}). Reveja e aprove em Lançamentos.`);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleReconcileAgt() {
+    if (!companyId || !periodId || !agtCsv.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const lines = agtCsv
+        .trim()
+        .split(/\r?\n/)
+        .map((l) => l.split(/[;,]/).map((s) => s.trim()))
+        .filter((cols) => cols.length >= 5 && !cols[0].toLowerCase().includes("nif"));
+      const agtLines = lines.map((c) => ({
+        nif: c[0],
+        supplierOrCustomerName: c[1],
+        docNumber: c[2],
+        docDate: c[3],
+        baseMinor: toMinor(c[4]),
+        vatMinor: toMinor(c[5] ?? "0"),
+        totalMinor: toMinor(c[6] ?? c[4]),
+      }));
+      const res = await fetch("/api/fiscal/vat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reconcile_agt_prefill",
+          companyId,
+          periodId,
+          sourceFilename: "dp-iva-agt-prefill.csv",
+          agtLines,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao reconciliar DP AGT.");
+      setMessage(
+        `Reconciliação DP AGT concluída: ${data.importRecord.matchedLines} conciliada(s), ${data.importRecord.divergentLines} divergência(s).`
+      );
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddWithholding(e: React.FormEvent) {
+    e.preventDefault();
+    if (!companyId || !periodId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/fiscal/withholdings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId,
+          periodId,
+          taxType: whForm.taxType,
+          regime: whForm.regime,
+          counterpartyName: whForm.counterpartyName,
+          counterpartyNif: whForm.counterpartyNif,
+          documentNumber: whForm.documentNumber,
+          documentDate: whForm.documentDate,
+          grossMinor: toMinor(whForm.grossKz),
+          vatRateBps: Number(whForm.vatRateBps),
+          vatCaptiveRateBps: Number(whForm.vatCaptiveRateBps),
+          cdtCountryCode: whForm.cdtCountryCode,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao registar retenção.");
+      setMessage(
+        `Retenção registada (${formatKz(data.item.withholdingMinor)}).${data.alerts?.length ? " " + data.alerts.join(" ") : ""}`
+      );
+      setWhForm((f) => ({ ...f, counterpartyName: "", counterpartyNif: "", documentNumber: "", grossKz: "" }));
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddEmployee(e: React.FormEvent) {
+    e.preventDefault();
+    if (!companyId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/fiscal/payroll", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_employee",
+          companyId,
+          code: empForm.code,
+          fullName: empForm.fullName,
+          nif: empForm.nif,
+          inssNumber: empForm.inssNumber,
+          roleTitle: empForm.roleTitle,
+          baseSalaryMinor: toMinor(empForm.baseSalaryKz),
+          foodAllowanceMinor: toMinor(empForm.foodKz),
+          transportAllowanceMinor: toMinor(empForm.transportKz),
+          familyAllowanceMinor: toMinor(empForm.familyKz),
+          irtExemptReason: empForm.irtExemptReason,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao cadastrar colaborador.");
+      setMessage(`Colaborador ${data.employee.fullName} adicionado.`);
+      setEmpForm({
+        code: "",
+        fullName: "",
+        nif: "",
+        inssNumber: "",
+        roleTitle: "",
+        baseSalaryKz: "",
+        foodKz: "",
+        transportKz: "",
+        familyKz: "",
+        irtExemptReason: "NONE",
+      });
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleProcessPayroll() {
+    if (!companyId || !periodId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/fiscal/payroll", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "process_payroll", companyId, periodId, createAccountingDraft: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao processar folha.");
+      setMessage(
+        `Folha salarial processada (IRT ${formatKz(data.run.totalIrtMinor)}, INSS ${formatKz(data.run.totalInssEmployeeMinor + data.run.totalInssEmployerMinor)}, Líquido ${formatKz(data.run.totalNetMinor)}) com rascunho contabilístico gerado.`
+      );
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCalcIndustrialTax(createDraft: boolean) {
+    if (!companyId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/fiscal/industrial-tax", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId,
+          fiscalYear,
+          createDraftEntryInPeriodId: createDraft ? periodId : null,
+          adjustments: {
+            finesAndPenaltiesMinor: toMinor(iiAdj.finesKz),
+            representationExpensesMinor: toMinor(iiAdj.representationKz),
+            improperlyDocumentedExpensesMinor: toMinor(iiAdj.improperDocKz),
+            undocumentedExpensesMinor: toMinor(iiAdj.undocumentedKz),
+            provisionalPaidMinor: toMinor(iiAdj.provisionalPaidKz),
+            withholdingsCreditMinor: toMinor(iiAdj.withholdingsCreditKz),
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro no cálculo de Imposto Industrial.");
+      setMessage(
+        `Modelo 1 (${fiscalYear}) actualizado: colecta ${formatKz(data.filing.collectedTaxMinor)}, tributações autónomas ${formatKz(data.filing.autonomousTaxMinor)}. ${data.filingDeadlineHint}`
+      );
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddLoss(e: React.FormEvent) {
+    e.preventDefault();
+    if (!companyId) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/fiscal/industrial-tax", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "add_loss",
+          companyId,
+          originYear: Number(lossForm.originYear),
+          originalLossMinor: toMinor(lossForm.lossKz),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao registar prejuízo fiscal.");
+      setMessage(`Prejuízo fiscal de ${data.loss.originYear} registado (reportável até ${data.loss.expiresYear}).`);
+      setLossForm((f) => ({ ...f, lossKz: "" }));
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddAsset(e: React.FormEvent) {
+    e.preventDefault();
+    if (!companyId) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/fiscal/fixed-assets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId,
+          assetCode: assetForm.assetCode,
+          description: assetForm.description,
+          categoryCode: assetForm.categoryCode,
+          acquisitionDate: assetForm.acquisitionDate,
+          startUseDate: assetForm.acquisitionDate,
+          acquisitionCostMinor: toMinor(assetForm.costKz),
+          accountingRateBps: assetForm.accountingRatePct
+            ? Math.round(Number(assetForm.accountingRatePct) * 100)
+            : undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao registar activo fixo.");
+      setMessage(`Activo ${data.asset.assetCode} registado.${data.fiscalWarning ? " " + data.fiscalWarning : ""}`);
+      setAssetForm((f) => ({ ...f, assetCode: "", description: "", costKz: "", accountingRatePct: "" }));
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRunDepreciation() {
+    if (!companyId || !periodId) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/fiscal/fixed-assets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "run_depreciation", companyId, periodId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao amortizar bens.");
+      setMessage(
+        `Amortização mensal executada (${data.processedAssets} bens, total ${formatKz(data.totalDepreciationMinor)}, excesso não dedutível ${formatKz(data.totalExcessNonDeductibleMinor)}).`
+      );
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddSeries(e: React.FormEvent) {
+    e.preventDefault();
+    if (!companyId) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/fiscal/einvoice-inventory", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "create_series", companyId, ...seriesForm }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao criar série.");
+      setMessage(`Série ${data.series.seriesCode} (${data.series.docType}) configurada.`);
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddInventory(e: React.FormEvent) {
+    e.preventDefault();
+    if (!companyId) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/fiscal/einvoice-inventory", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "upsert_inventory",
+          companyId,
+          fiscalYear,
+          productCode: invForm.productCode,
+          description: invForm.description,
+          category: invForm.category,
+          unitOfMeasure: invForm.unitOfMeasure,
+          quantity: Number(invForm.quantity),
+          unitCostMinor: toMinor(invForm.unitCostKz),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao guardar item de inventário.");
+      setMessage(`Artigo ${data.item.productCode} guardado no inventário ${fiscalYear}.`);
+      setInvForm((f) => ({ ...f, productCode: "", description: "", unitCostKz: "" }));
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveFx(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const res = await fetch("/api/exchange-rates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rateDate: fxForm.rateDate,
+          currencyCode: fxForm.currencyCode,
+          rateToAoa: Number(fxForm.rateToAoa.replace(",", ".")),
+          source: fxForm.source,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao registar taxa BNA.");
+      setMessage(`Taxa ${data.rate.currencyCode}/AOA registada para ${data.rate.rateDate}.`);
+      setFxForm((f) => ({ ...f, rateToAoa: "" }));
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tabs: Array<{ id: TabId; label: string; Icon: React.ElementType }> = [
+    { id: "iva", label: "DP IVA & AGT", Icon: Receipt },
+    { id: "retencoes", label: "Retenções (6,5% / IP / IAC)", Icon: Calculator },
+    { id: "folha", label: "Folha Salarial (IRT 2026 + INSS)", Icon: Users },
+    { id: "industrial", label: "Imposto Industrial (Mod. 1)", Icon: Landmark },
+    { id: "activos", label: "Activos Fixos (DP 207/15)", Icon: Building },
+    { id: "efatura", label: "E-Fatura & Inventários", Icon: Package },
+    { id: "tabelas", label: "Tabelas Fiscais & Câmbios BNA", Icon: FileCheck2 },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-[#17243A]">
+            Fiscalidade Angolana (2026–2027)
+          </h1>
+          <p className="text-sm text-[#5A6578] mt-1">
+            Apuramentos com regras versionadas por data de vigência: DP IVA Modelo 7, Retenções 6,5%,
+            Folha IRT (Lei n.º 14/25) + INSS, Imposto Industrial, Activos Fixos (DP 207/15), E-Fatura e Inventários.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Empresa"
+            value={companyId}
+            onChange={(e) => setCompanyId(e.target.value)}
+            className="rounded-lg border border-[#DCD6C8] bg-white px-3 py-2 text-sm text-[#17243A]"
+          >
+            {companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.nif})
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Período"
+            value={periodId}
+            onChange={(e) => setPeriodId(e.target.value)}
+            className="rounded-lg border border-[#DCD6C8] bg-white px-3 py-2 text-sm text-[#17243A]"
+          >
+            {periods.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({p.status === "CLOSED" ? "Fechado" : "Aberto"})
+              </option>
+            ))}
+          </select>
+          <input
+            type="number"
+            aria-label="Exercício"
+            value={fiscalYear}
+            onChange={(e) => setFiscalYear(Number(e.target.value))}
+            className="w-24 rounded-lg border border-[#DCD6C8] bg-white px-3 py-2 text-sm text-[#17243A]"
+          />
+          <button
+            type="button"
+            onClick={loadCurrentTab}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCD6C8] bg-white px-3 py-2 text-sm hover:bg-[#FAF8F2] cursor-pointer"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Actualizar
+          </button>
+        </div>
+      </div>
+
+      {selectedCompany ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#5A6578] bg-white border border-[#E5E1D7] rounded-xl px-4 py-2.5">
+          <span>
+            <strong>Regime IVA:</strong> {selectedCompany.regimeIva || "GERAL"}
+          </span>
+          <span>·</span>
+          <span>
+            <strong>Imposto Industrial:</strong> {selectedCompany.regimeImpostoIndustrial || "GERAL"}
+          </span>
+          <span>·</span>
+          <span>
+            <strong>Província:</strong> {selectedCompany.province || "Não definida"}
+            {selectedCompany.province?.toLowerCase() === "cabinda" ? " (Regime Especial 1% IVA)" : ""}
+          </span>
+          <span>·</span>
+          <Link href={`/empresas/${selectedCompany.id}`} className="text-[#0F967D] hover:underline font-medium">
+            Editar cadastro fiscal
+          </Link>
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap gap-1.5 border-b border-[#E5E1D7] pb-2">
+        {tabs.map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              setTab(id);
+              setMessage(null);
+              setError(null);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
+              tab === id
+                ? "bg-[#17243A] text-white"
+                : "bg-white border border-[#E5E1D7] text-[#4A576B] hover:bg-[#FAF8F2]"
+            }`}
+          >
+            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {message ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-950">
+          {message}
+        </div>
+      ) : null}
+      {error ? (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950">
+          {error}
+        </div>
+      ) : null}
+
+      {/* TAB 1: DP IVA & RECONCILIAÇÃO AGT */}
+      {tab === "iva" && vatData ? (
+        <div className="space-y-4">
+          {vatData.thresholdAlerts?.map((a: any, i: number) => (
+            <div
+              key={i}
+              className={`rounded-xl border px-4 py-3 text-sm flex items-start gap-2 ${
+                a.severity === "CRITICAL"
+                  ? "border-rose-300 bg-rose-50 text-rose-950"
+                  : "border-amber-300 bg-amber-50 text-amber-950"
+              }`}
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{a.message}</span>
+            </div>
+          ))}
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div className="rounded-xl border border-[#E5E1D7] bg-white p-4">
+              <div className="text-xs text-[#5A6578]">IVA Liquidado (34.5.3)</div>
+              <div className="text-lg font-semibold mt-1">{formatKz(vatData.modelo7.ivaLiquidado3453Minor)}</div>
+            </div>
+            <div className="rounded-xl border border-[#E5E1D7] bg-white p-4">
+              <div className="text-xs text-[#5A6578]">IVA Dedutível após Pró-rata (34.5.2)</div>
+              <div className="text-lg font-semibold mt-1">{formatKz(vatData.modelo7.ivaDedutivelAposProRataMinor)}</div>
+              <div className="text-[11px] text-[#5A6578]">
+                Pró-rata efectivo: {(vatData.proRata.effectiveProRataBps / 100).toFixed(2)}%
+                {vatData.proRata.applied98PercentRule ? " (regra ≥98% = 100%)" : ""}
+              </div>
+            </div>
+            <div className="rounded-xl border border-[#E5E1D7] bg-white p-4">
+              <div className="text-xs text-[#5A6578]">IVA Cativo a Entregar (34.5.6.2)</div>
+              <div className="text-lg font-semibold mt-1">{formatKz(vatData.modelo7.ivaCativoPagar34562Minor)}</div>
+            </div>
+            <div className="rounded-xl border border-[#E5E1D7] bg-white p-4">
+              <div className="text-xs text-[#5A6578]">
+                {vatData.modelo7.ivaAPagar34561Minor > 0 ? "IVA a Pagar (34.5.6.1)" : "IVA a Recuperar (34.5.7.1)"}
+              </div>
+              <div className="text-lg font-semibold mt-1 text-[#0F967D]">
+                {formatKz(
+                  vatData.modelo7.ivaAPagar34561Minor > 0
+                    ? vatData.modelo7.ivaAPagar34561Minor
+                    : vatData.modelo7.ivaARecuperar34571Minor
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold">Apuramento Mensal DP IVA (Modelo 7)</h2>
+                <p className="text-xs text-[#5A6578]">
+                  {vatData.ruleVersion} · {vatData.legalReference}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="text-xs text-[#5A6578]">
+                  Pró-rata (%):
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={proRataPct}
+                    onChange={(e) => setProRataPct(Number(e.target.value))}
+                    className="ml-1.5 w-16 rounded border border-[#DCD6C8] px-2 py-1 text-xs"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleGenerateVatDraft}
+                  className="rounded-lg bg-[#17243A] text-white px-3 py-1.5 text-xs font-medium hover:bg-[#223454] cursor-pointer disabled:opacity-50"
+                >
+                  Gerar rascunho de apuramento IVA
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
+            <h3 className="text-sm font-semibold">Reconciliação contra DP IVA pré-preenchida pela AGT</h3>
+            <p className="text-xs text-[#5A6578]">
+              Cole linhas CSV do Portal do Contribuinte (<code>NIF;Fornecedor;NumeroFactura;Data;Base;IVA;Total</code>) para cruzar factura a factura com os documentos contabilísticos.
+            </p>
+            <textarea
+              rows={4}
+              value={agtCsv}
+              onChange={(e) => setAgtCsv(e.target.value)}
+              placeholder="5401122334;Fornecedor Exemplo Lda;FT 2026/001;2026-12-05;100000;14000;114000"
+              className="w-full rounded-lg border border-[#DCD6C8] p-2.5 text-xs font-mono"
+            />
+            <button
+              type="button"
+              disabled={busy || !agtCsv.trim()}
+              onClick={handleReconcileAgt}
+              className="rounded-lg border border-[#17243A] text-[#17243A] px-3 py-1.5 text-xs font-medium hover:bg-[#FAF8F2] cursor-pointer disabled:opacity-50"
+            >
+              Cruzar DP AGT vs Contabilidade
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* TAB 2: RETENÇÕES NA FONTE */}
+      {tab === "retencoes" ? (
+        <div className="space-y-4">
+          <form onSubmit={handleAddWithholding} className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Registar Retenção na Fonte / Auto-Faturação / IP / IAC / Selo</h2>
+              {companyId ? (
+                <a
+                  href={`/api/fiscal/withholdings?companyId=${companyId}${periodId ? `&periodId=${periodId}` : ""}&format=pdf`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCD6C8] px-3 py-1.5 text-xs font-medium hover:bg-[#FAF8F2]"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  Mapa & Comprovativos PDF
+                </a>
+              ) : null}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <select
+                value={whForm.taxType}
+                onChange={(e) => setWhForm({ ...whForm, taxType: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              >
+                <option value="II_6_5">Imposto Industrial 6,5% (Serviços)</option>
+                <option value="AUTO_FATURACAO">Auto-Faturação (2% Bens / 6,5% Serv.)</option>
+                <option value="IP_RENDA">Imposto Predial Rendas (15%)</option>
+                <option value="IAC">IAC (15% Secção A / 10% Secção B)</option>
+                <option value="IMPOSTO_SELO">Imposto de Selo (1%)</option>
+              </select>
+              <select
+                value={whForm.regime}
+                onChange={(e) => setWhForm({ ...whForm, regime: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              >
+                <option value="RESIDENT">Residente / Provisório</option>
+                <option value="NON_RESIDENT">Não Residente / Liberatório</option>
+                <option value="GOODS">Auto-Fat.: Bens (2%)</option>
+                <option value="SERVICES">Auto-Fat.: Serviços (6,5%)</option>
+                <option value="SECTION_A">IAC Secção A (15%)</option>
+                <option value="SECTION_B">IAC Secção B (10%)</option>
+              </select>
+              <input
+                required
+                placeholder="Nome do beneficiário"
+                value={whForm.counterpartyName}
+                onChange={(e) => setWhForm({ ...whForm, counterpartyName: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                required
+                placeholder="NIF do beneficiário"
+                value={whForm.counterpartyNif}
+                onChange={(e) => setWhForm({ ...whForm, counterpartyNif: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                placeholder="N.º Documento (ex.: FT 2026/12)"
+                value={whForm.documentNumber}
+                onChange={(e) => setWhForm({ ...whForm, documentNumber: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                type="date"
+                value={whForm.documentDate}
+                onChange={(e) => setWhForm({ ...whForm, documentDate: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                required
+                placeholder="Valor Base (Kz)"
+                value={whForm.grossKz}
+                onChange={(e) => setWhForm({ ...whForm, grossKz: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <select
+                value={whForm.vatCaptiveRateBps}
+                onChange={(e) => setWhForm({ ...whForm, vatCaptiveRateBps: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              >
+                <option value="0">Sem IVA Cativo</option>
+                <option value="5000">IVA Cativo 50%</option>
+                <option value="10000">IVA Cativo 100%</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] text-white px-4 py-2 text-xs font-medium hover:bg-[#223454] cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              Calcular e registar retenção
+            </button>
+          </form>
+
+          {withholdingsData?.items?.length > 0 ? (
+            <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-[#FAF8F2] text-[#5A6578] border-b border-[#E5E1D7]">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Data</th>
+                    <th className="px-3 py-2 text-left">Beneficiário</th>
+                    <th className="px-3 py-2 text-left">Imposto</th>
+                    <th className="px-3 py-2 text-right">Base</th>
+                    <th className="px-3 py-2 text-right">Retenção</th>
+                    <th className="px-3 py-2 text-right">IVA Cativo</th>
+                    <th className="px-3 py-2 text-right">Líquido</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ECE8DF]">
+                  {withholdingsData.items.map((w: any) => (
+                    <tr key={w.id}>
+                      <td className="px-3 py-2">{w.documentDate}</td>
+                      <td className="px-3 py-2">
+                        <div className="font-medium">{w.counterpartyName}</div>
+                        <div className="text-[11px] text-[#5A6578]">{w.counterpartyNif}</div>
+                      </td>
+                      <td className="px-3 py-2">
+                        {w.taxType} ({(w.withholdingRateBps / 100).toFixed(1)}%)
+                        {w.selfBillingDeadline ? (
+                          <div className="text-[11px] text-amber-800">Prazo 5d: {w.selfBillingDeadline}</div>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2 text-right">{formatKz(w.grossMinor)}</td>
+                      <td className="px-3 py-2 text-right font-semibold">{formatKz(w.withholdingMinor)}</td>
+                      <td className="px-3 py-2 text-right">{formatKz(w.vatCaptiveMinor)}</td>
+                      <td className="px-3 py-2 text-right">{formatKz(w.netPayableMinor)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* TAB 3: FOLHA SALARIAL IRT 2026 + INSS */}
+      {tab === "folha" ? (
+        <div className="space-y-4">
+          <form onSubmit={handleAddEmployee} className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Colaboradores & Folha Salarial (IRT OGE 2026 Lei n.º 14/25 + INSS 3%/8%)</h2>
+              <button
+                type="button"
+                disabled={busy || !periodId}
+                onClick={handleProcessPayroll}
+                className="rounded-lg bg-[#0F967D] text-white px-3.5 py-2 text-xs font-medium hover:bg-[#0D7E69] cursor-pointer disabled:opacity-50"
+              >
+                Processar Folha + Gerar Lançamento Contabilístico
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+              <input
+                required
+                placeholder="Código (ex.: COL-01)"
+                value={empForm.code}
+                onChange={(e) => setEmpForm({ ...empForm, code: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                required
+                placeholder="Nome completo"
+                value={empForm.fullName}
+                onChange={(e) => setEmpForm({ ...empForm, fullName: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                placeholder="NIF / BI"
+                value={empForm.nif}
+                onChange={(e) => setEmpForm({ ...empForm, nif: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                required
+                placeholder="Salário Base (Kz)"
+                value={empForm.baseSalaryKz}
+                onChange={(e) => setEmpForm({ ...empForm, baseSalaryKz: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                placeholder="Sub. Alimentação (Kz)"
+                value={empForm.foodKz}
+                onChange={(e) => setEmpForm({ ...empForm, foodKz: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                placeholder="Sub. Transporte (Kz)"
+                value={empForm.transportKz}
+                onChange={(e) => setEmpForm({ ...empForm, transportKz: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                placeholder="Abono Família (Kz)"
+                value={empForm.familyKz}
+                onChange={(e) => setEmpForm({ ...empForm, familyKz: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <select
+                value={empForm.irtExemptReason}
+                onChange={(e) => setEmpForm({ ...empForm, irtExemptReason: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              >
+                <option value="NONE">Regime normal IRT</option>
+                <option value="OVER_60">Isento IRT (&gt; 60 anos)</option>
+                <option value="VETERAN">Isento IRT (Antigo Combatente)</option>
+                <option value="DISABILITY_50">Isento IRT (Invalidez ≥ 50%)</option>
+              </select>
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-lg bg-[#17243A] text-white px-3 py-2 font-medium cursor-pointer"
+              >
+                Adicionar colaborador
+              </button>
+            </div>
+          </form>
+
+          {payrollData?.runs?.length > 0 ? (
+            <div className="space-y-3">
+              {payrollData.runs.map((run: any) => (
+                <div key={run.id} className="rounded-xl border border-[#E5E1D7] bg-white p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs">
+                      <span className="font-semibold text-[#17243A]">
+                        Processamento ({run.employeeCount} colaboradores)
+                      </span>{" "}
+                      · Regras: {run.ruleVersion} · Bruto: <strong>{formatKz(run.totalGrossMinor)}</strong> · IRT:{" "}
+                      <strong>{formatKz(run.totalIrtMinor)}</strong> · INSS:{" "}
+                      <strong>{formatKz(run.totalInssEmployeeMinor + run.totalInssEmployerMinor)}</strong> · Líquido:{" "}
+                      <strong>{formatKz(run.totalNetMinor)}</strong>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 text-xs">
+                      <a
+                        href={`/api/fiscal/payroll?runId=${run.id}&pdfMode=MAPA_IRT_INSS`}
+                        className="rounded border border-[#DCD6C8] px-2.5 py-1 hover:bg-[#FAF8F2]"
+                      >
+                        Mapa IRT/INSS PDF
+                      </a>
+                      <a
+                        href={`/api/fiscal/payroll?runId=${run.id}&pdfMode=RECIBOS`}
+                        className="rounded border border-[#DCD6C8] px-2.5 py-1 hover:bg-[#FAF8F2]"
+                      >
+                        Recibos PDF
+                      </a>
+                      <a
+                        href={`/api/fiscal/payroll?runId=${run.id}&pdfMode=MODELO_2`}
+                        className="rounded border border-[#DCD6C8] px-2.5 py-1 hover:bg-[#FAF8F2]"
+                      >
+                        Modelo 2 PDF
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* TAB 4: IMPOSTO INDUSTRIAL */}
+      {tab === "industrial" ? (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4">
+            <h2 className="text-sm font-semibold">Apuramento de Imposto Industrial — Exercício {fiscalYear}</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <label className="space-y-1">
+                <span>Multas e coimas não dedutíveis (Kz)</span>
+                <input
+                  value={iiAdj.finesKz}
+                  onChange={(e) => setIiAdj({ ...iiAdj, finesKz: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </label>
+              <label className="space-y-1">
+                <span>Despesas de representação (Kz)</span>
+                <input
+                  value={iiAdj.representationKz}
+                  onChange={(e) => setIiAdj({ ...iiAdj, representationKz: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </label>
+              <label className="space-y-1">
+                <span>Desp. indevidamente documentadas — Autón. 2% (Kz)</span>
+                <input
+                  value={iiAdj.improperDocKz}
+                  onChange={(e) => setIiAdj({ ...iiAdj, improperDocKz: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </label>
+              <label className="space-y-1">
+                <span>Desp. não documentadas — Autón. 4% (Kz)</span>
+                <input
+                  value={iiAdj.undocumentedKz}
+                  onChange={(e) => setIiAdj({ ...iiAdj, undocumentedKz: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </label>
+              <label className="space-y-1">
+                <span>Pagamento Provisório 2% efectuado (Kz)</span>
+                <input
+                  value={iiAdj.provisionalPaidKz}
+                  onChange={(e) => setIiAdj({ ...iiAdj, provisionalPaidKz: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </label>
+              <label className="space-y-1">
+                <span>Crédito Retenções 6,5% suportadas (Kz)</span>
+                <input
+                  value={iiAdj.withholdingsCreditKz}
+                  onChange={(e) => setIiAdj({ ...iiAdj, withholdingsCreditKz: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleCalcIndustrialTax(false)}
+                className="rounded-lg bg-[#17243A] text-white px-4 py-2 text-xs font-medium cursor-pointer"
+              >
+                Calcular Modelo 1 / Simplificado
+              </button>
+              <button
+                type="button"
+                disabled={busy || !periodId}
+                onClick={() => handleCalcIndustrialTax(true)}
+                className="rounded-lg bg-[#0F967D] text-white px-4 py-2 text-xs font-medium cursor-pointer"
+              >
+                Calcular + Gerar Rascunho 87.1
+              </button>
+            </div>
+            {iiData?.filing ? (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-2 text-xs">
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">Lucro Tributável</div>
+                  <div className="font-semibold text-sm mt-0.5">{formatKz(iiData.filing.taxableProfitMinor)}</div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">Colecta ({(iiData.filing.taxRateBps / 100).toFixed(1)}%)</div>
+                  <div className="font-semibold text-sm mt-0.5">{formatKz(iiData.filing.collectedTaxMinor)}</div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">Tributações Autónomas</div>
+                  <div className="font-semibold text-sm mt-0.5">{formatKz(iiData.filing.autonomousTaxMinor)}</div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] p-3">
+                  <div className="text-[#5A6578]">A Pagar / (A Recuperar)</div>
+                  <div className="font-semibold text-sm mt-0.5">{formatKz(iiData.filing.payableOrRefundableMinor)}</div>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <form onSubmit={handleAddLoss} className="rounded-xl border border-[#E5E1D7] bg-white p-5 flex flex-wrap items-end gap-3 text-xs">
+            <label className="space-y-1">
+              <span>Ano de origem do prejuízo fiscal</span>
+              <input
+                type="number"
+                value={lossForm.originYear}
+                onChange={(e) => setLossForm({ ...lossForm, originYear: e.target.value })}
+                className="block rounded-lg border border-[#DCD6C8] px-2.5 py-2 w-28"
+              />
+            </label>
+            <label className="space-y-1">
+              <span>Valor do prejuízo reportável (5 anos, Kz)</span>
+              <input
+                required
+                value={lossForm.lossKz}
+                onChange={(e) => setLossForm({ ...lossForm, lossKz: e.target.value })}
+                className="block rounded-lg border border-[#DCD6C8] px-2.5 py-2 w-48"
+              />
+            </label>
+            <button type="submit" className="rounded-lg border border-[#17243A] px-3 py-2 font-medium cursor-pointer">
+              Registar prejuízo fiscal
+            </button>
+          </form>
+        </div>
+      ) : null}
+
+      {/* TAB 5: ACTIVOS FIXOS */}
+      {tab === "activos" ? (
+        <div className="space-y-4">
+          <form onSubmit={handleAddAsset} className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Activos Fixos / Imobilizado (Decreto Presidencial n.º 207/15)</h2>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={busy || !periodId}
+                  onClick={handleRunDepreciation}
+                  className="rounded-lg bg-[#0F967D] text-white px-3 py-1.5 text-xs font-medium cursor-pointer"
+                >
+                  Amortizar Mês + Rascunho 73/18
+                </button>
+                {companyId ? (
+                  <a
+                    href={`/api/fiscal/fixed-assets?companyId=${companyId}&format=pdf`}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#DCD6C8] px-3 py-1.5 text-xs"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Mapa PDF
+                  </a>
+                ) : null}
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+              <input
+                required
+                placeholder="Código (IMOB-01)"
+                value={assetForm.assetCode}
+                onChange={(e) => setAssetForm({ ...assetForm, assetCode: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                required
+                placeholder="Descrição do bem"
+                value={assetForm.description}
+                onChange={(e) => setAssetForm({ ...assetForm, description: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <select
+                value={assetForm.categoryCode}
+                onChange={(e) => setAssetForm({ ...assetForm, categoryCode: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              >
+                {(assetsData?.catalog?.categories ?? []).map((c: any) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} — {c.label} (máx. {(c.maxRateBps / 100).toFixed(2)}%)
+                  </option>
+                ))}
+              </select>
+              <input
+                type="date"
+                value={assetForm.acquisitionDate}
+                onChange={(e) => setAssetForm({ ...assetForm, acquisitionDate: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                required
+                placeholder="Custo Aquisição (Kz)"
+                value={assetForm.costKz}
+                onChange={(e) => setAssetForm({ ...assetForm, costKz: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                placeholder="Taxa cont. % (opcional)"
+                value={assetForm.accountingRatePct}
+                onChange={(e) => setAssetForm({ ...assetForm, accountingRatePct: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+            </div>
+            <button type="submit" className="rounded-lg bg-[#17243A] text-white px-4 py-2 text-xs font-medium cursor-pointer">
+              Registar activo fixo
+            </button>
+          </form>
+
+          {assetsData?.assets?.length > 0 ? (
+            <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-[#FAF8F2] border-b border-[#E5E1D7] text-[#5A6578]">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Código</th>
+                    <th className="px-3 py-2 text-left">Bem</th>
+                    <th className="px-3 py-2 text-right">Custo</th>
+                    <th className="px-3 py-2 text-right">Taxa / Limite</th>
+                    <th className="px-3 py-2 text-right">Amort. Acumulada</th>
+                    <th className="px-3 py-2 text-right">Valor Líquido</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ECE8DF]">
+                  {assetsData.assets.map((a: any) => (
+                    <tr key={a.id}>
+                      <td className="px-3 py-2 font-mono">{a.assetCode}</td>
+                      <td className="px-3 py-2">{a.description}</td>
+                      <td className="px-3 py-2 text-right">{formatKz(a.acquisitionCostMinor)}</td>
+                      <td className="px-3 py-2 text-right">
+                        {(a.accountingRateBps / 100).toFixed(2)}% / {(a.fiscalMaxRateBps / 100).toFixed(2)}%
+                        {a.exceedsFiscalLimit ? (
+                          <span className="ml-1 text-amber-700 font-semibold">(Excede)</span>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2 text-right">{formatKz(a.accumulatedDeprMinor)}</td>
+                      <td className="px-3 py-2 text-right font-semibold">{formatKz(a.netBookValueMinor)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* TAB 6: FATURAÇÃO ELETRÓNICA & INVENTÁRIOS */}
+      {tab === "efatura" && efaturaData ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
+            <h2 className="text-sm font-semibold">Prontidão Faturação Eletrónica (DE n.º 683/25 · 1 Jan 2027)</h2>
+            <p className="text-xs text-[#5A6578]">{efaturaData.einvoice.certificationNotice}</p>
+            <div className="text-xs bg-[#FAF8F2] rounded-lg p-3">
+              Faltam <strong>{efaturaData.einvoice.daysUntil2027Mandate} dias</strong> para o prazo geral de 1 de Janeiro de 2027 · Limite por lote: <strong>30 faturas</strong> (JSON + JWS).
+            </div>
+            <form onSubmit={handleAddSeries} className="flex flex-wrap gap-2 text-xs">
+              <input
+                required
+                placeholder="Série (ex.: FT2026)"
+                value={seriesForm.seriesCode}
+                onChange={(e) => setSeriesForm({ ...seriesForm, seriesCode: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2 w-32"
+              />
+              <select
+                value={seriesForm.docType}
+                onChange={(e) => setSeriesForm({ ...seriesForm, docType: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              >
+                <option value="FT">FT</option>
+                <option value="FR">FR</option>
+                <option value="NC">NC</option>
+                <option value="ND">ND</option>
+              </select>
+              <input
+                placeholder="Ref. Série AGT (opcional)"
+                value={seriesForm.agtSeriesRef}
+                onChange={(e) => setSeriesForm({ ...seriesForm, agtSeriesRef: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2 flex-1"
+              />
+              <button type="submit" className="rounded-lg bg-[#17243A] text-white px-3 py-2 cursor-pointer">
+                Adicionar série
+              </button>
+            </form>
+          </div>
+
+          <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Ficheiro de Inventários (Circular 05/2026 · 15 Fev)</h2>
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                <a
+                  href={`/api/fiscal/einvoice-inventory?companyId=${companyId}&module=inventory&fiscalYear=${fiscalYear}&format=xml`}
+                  className="rounded border border-[#DCD6C8] px-2.5 py-1 hover:bg-[#FAF8F2]"
+                >
+                  XML
+                </a>
+                <a
+                  href={`/api/fiscal/einvoice-inventory?companyId=${companyId}&module=inventory&fiscalYear=${fiscalYear}&format=csv`}
+                  className="rounded border border-[#DCD6C8] px-2.5 py-1 hover:bg-[#FAF8F2]"
+                >
+                  CSV
+                </a>
+                <a
+                  href={`/api/fiscal/einvoice-inventory?companyId=${companyId}&module=inventory&fiscalYear=${fiscalYear}&format=no_inventory_pdf`}
+                  className="rounded bg-[#17243A] text-white px-2.5 py-1"
+                >
+                  Declaração Inexistência PDF
+                </a>
+              </div>
+            </div>
+            <form onSubmit={handleAddInventory} className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+              <input
+                required
+                placeholder="Código artigo"
+                value={invForm.productCode}
+                onChange={(e) => setInvForm({ ...invForm, productCode: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                required
+                placeholder="Descrição"
+                value={invForm.description}
+                onChange={(e) => setInvForm({ ...invForm, description: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                required
+                placeholder="Qtd"
+                value={invForm.quantity}
+                onChange={(e) => setInvForm({ ...invForm, quantity: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <input
+                required
+                placeholder="Custo Unit. (Kz)"
+                value={invForm.unitCostKz}
+                onChange={(e) => setInvForm({ ...invForm, unitCostKz: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <button type="submit" className="rounded-lg bg-[#0F967D] text-white px-3 py-2 cursor-pointer">
+                Guardar artigo
+              </button>
+            </form>
+            <div className="text-xs text-[#5A6578]">
+              Artigos em {fiscalYear}: <strong>{efaturaData.inventory?.itemCount ?? 0}</strong> · Total:{" "}
+              <strong>{formatKz(efaturaData.inventory?.totalValueMinor ?? 0)}</strong>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* TAB 7: TABELAS FISCAIS VERSIONADAS & CÂMBIOS BNA */}
+      {tab === "tabelas" ? (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
+            <h2 className="text-sm font-semibold">Tabelas Fiscais Versionadas em Vigor (Base de Dados)</h2>
+            <div className="space-y-2 text-xs">
+              {rulesList.map((r) => (
+                <div key={r.id} className="rounded-lg border border-[#ECE8DF] p-3">
+                  <div className="flex items-center justify-between font-semibold text-[#17243A]">
+                    <span>{r.versionLabel}</span>
+                    <span className="font-mono text-[11px] text-[#0F967D]">{r.code}</span>
+                  </div>
+                  <div className="text-[#5A6578] mt-0.5">
+                    {r.legalReference} · Vigência desde {r.effectiveFrom}
+                    {r.effectiveTo ? ` até ${r.effectiveTo}` : " (em vigor)"}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
+            <h2 className="text-sm font-semibold">Taxas de Câmbio BNA (Multi-Moeda AOA / USD / EUR)</h2>
+            <form onSubmit={handleSaveFx} className="flex flex-wrap gap-2 text-xs">
+              <input
+                type="date"
+                value={fxForm.rateDate}
+                onChange={(e) => setFxForm({ ...fxForm, rateDate: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              />
+              <select
+                value={fxForm.currencyCode}
+                onChange={(e) => setFxForm({ ...fxForm, currencyCode: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+              >
+                <option value="USD">USD</option>
+                <option value="EUR">EUR</option>
+                <option value="ZAR">ZAR</option>
+                <option value="GBP">GBP</option>
+              </select>
+              <input
+                required
+                placeholder="Taxa em Kz (ex.: 912.50)"
+                value={fxForm.rateToAoa}
+                onChange={(e) => setFxForm({ ...fxForm, rateToAoa: e.target.value })}
+                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2 w-40"
+              />
+              <button type="submit" className="rounded-lg bg-[#17243A] text-white px-3 py-2 cursor-pointer">
+                Gravar taxa BNA
+              </button>
+            </form>
+            <div className="space-y-1.5 text-xs">
+              {fxRates.map((fx) => (
+                <div key={fx.id} className="flex items-center justify-between border-b border-[#ECE8DF] py-1.5">
+                  <span>
+                    <strong>{fx.currencyCode}/AOA</strong> · {fx.rateDate} ({fx.source})
+                  </span>
+                  <span className="font-mono font-semibold">{(fx.rateToAoaMicro / 1_000_000).toFixed(4)} Kz</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

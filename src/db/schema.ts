@@ -154,6 +154,20 @@ export const companies = pgTable(
     activityDescription: text("activity_description").notNull().default(""),
     taxEntity: text("tax_entity").notNull().default("Sede"),
     softwareValidationNumber: text("software_validation_number").notNull().default("0"),
+    caePrincipal: text("cae_principal").notNull().default(""),
+    regimeIva: text("regime_iva").notNull().default("GERAL"), // EXCLUSAO | SIMPLIFICADO | GERAL | CAIXA
+    regimeImpostoIndustrial: text("regime_imposto_industrial").notNull().default("GERAL"),
+    aipexZone: text("aipex_zone").notNull().default("NONE"), // NONE | ZONA_A | ZONA_B | ZONA_C
+    grandeContribuinte: boolean("grande_contribuinte").notNull().default(false),
+    fornecedorEstado: boolean("fornecedor_estado").notNull().default(false),
+    entidadeCativadoraIva: boolean("entidade_cativadora_iva").notNull().default(false),
+    ivaCativoRateBps: integer("iva_cativo_rate_bps").notNull().default(0),
+    fiscalYearStartMonth: integer("fiscal_year_start_month").notNull().default(1),
+    accountantName: text("accountant_name").notNull().default(""),
+    ocpcaNumber: text("ocpca_number").notNull().default(""),
+    nifStatus: text("nif_status").notNull().default("UNVERIFIED"),
+    nifVerifiedAt: timestamp("nif_verified_at", { withTimezone: true }),
+    nifVerificationSource: text("nif_verification_source").notNull().default(""),
     responsibleUserId: uuid("responsible_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -932,4 +946,439 @@ export const passwordResetTokens = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index("password_reset_tokens_user_idx").on(t.userId)]
+);
+
+// === FASE 1: Tabelas Fiscais Versionadas, Demonstrações Financeiras, Folha, Activos Fixos, E-Fatura e Inventários ===
+
+export const taxRuleSets = pgTable(
+  "tax_rule_sets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    code: text("code").notNull().unique(),
+    domain: text("domain").notNull(), // IRT | INSS | IVA | WITHHOLDINGS | INDUSTRIAL_TAX | FIXED_ASSETS
+    versionLabel: text("version_label").notNull(),
+    legalReference: text("legal_reference").notNull(),
+    effectiveFrom: text("effective_from").notNull(),
+    effectiveTo: text("effective_to"),
+    rulesJson: jsonb("rules_json").notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("tax_rule_sets_domain_eff_idx").on(t.domain, t.effectiveFrom)]
+);
+
+export const exchangeRates = pgTable(
+  "exchange_rates",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    rateDate: text("rate_date").notNull(),
+    currencyCode: text("currency_code").notNull(),
+    rateToAoaMicro: bigint("rate_to_aoa_micro", { mode: "number" }).notNull(),
+    source: text("source").notNull().default("BNA"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("exchange_rates_ws_date_ccy_uidx").on(t.workspaceId, t.rateDate, t.currencyCode)]
+);
+
+export const financialStatementNotes = pgTable(
+  "financial_statement_notes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    periodId: uuid("period_id")
+      .notNull()
+      .references(() => accountingPeriods.id, { onDelete: "cascade" }),
+    noteNumber: integer("note_number").notNull(),
+    title: text("title").notNull(),
+    autoContent: text("auto_content").notNull().default(""),
+    editedContent: text("edited_content").notNull().default(""),
+    version: integer("version").notNull().default(1),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("fs_notes_period_num_uidx").on(t.periodId, t.noteNumber)]
+);
+
+export const taxWithholdingItems = pgTable(
+  "tax_withholding_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    periodId: uuid("period_id")
+      .notNull()
+      .references(() => accountingPeriods.id, { onDelete: "cascade" }),
+    counterpartyId: uuid("counterparty_id").references(() => counterparties.id, {
+      onDelete: "set null",
+    }),
+    documentId: uuid("document_id").references(() => documents.id, { onDelete: "set null" }),
+    journalEntryId: uuid("journal_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
+    taxType: text("tax_type").notNull(),
+    direction: text("direction").notNull().default("PURCHASE"),
+    regime: text("regime").notNull().default("RESIDENT"),
+    counterpartyName: text("counterparty_name").notNull().default(""),
+    counterpartyNif: text("counterparty_nif").notNull().default(""),
+    documentNumber: text("document_number").notNull().default(""),
+    documentDate: text("document_date").notNull(),
+    grossMinor: bigint("gross_minor", { mode: "number" }).notNull(),
+    vatRateBps: integer("vat_rate_bps").notNull().default(0),
+    vatMinor: bigint("vat_minor", { mode: "number" }).notNull().default(0),
+    vatCaptiveRateBps: integer("vat_captive_rate_bps").notNull().default(0),
+    vatCaptiveMinor: bigint("vat_captive_minor", { mode: "number" }).notNull().default(0),
+    withholdingRateBps: integer("withholding_rate_bps").notNull().default(0),
+    withholdingMinor: bigint("withholding_minor", { mode: "number" }).notNull().default(0),
+    netPayableMinor: bigint("net_payable_minor", { mode: "number" }).notNull(),
+    exemptionReason: text("exemption_reason").notNull().default(""),
+    cdtCountryCode: text("cdt_country_code").notNull().default(""),
+    selfBillingDeadline: text("self_billing_deadline"),
+    status: text("status").notNull().default("OPEN"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("tax_withholding_ws_co_period_idx").on(t.workspaceId, t.companyId, t.periodId)]
+);
+
+export const vatAgtPrefillImports = pgTable(
+  "vat_agt_prefill_imports",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    periodId: uuid("period_id")
+      .notNull()
+      .references(() => accountingPeriods.id, { onDelete: "cascade" }),
+    sourceFilename: text("source_filename").notNull(),
+    totalAgtLines: integer("total_agt_lines").notNull().default(0),
+    matchedLines: integer("matched_lines").notNull().default(0),
+    divergentLines: integer("divergent_lines").notNull().default(0),
+    reportJson: jsonb("report_json").notNull().default({}),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("vat_agt_prefill_period_idx").on(t.companyId, t.periodId, t.createdAt)]
+);
+
+export const employees = pgTable(
+  "employees",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    fullName: text("full_name").notNull(),
+    nif: text("nif").notNull().default(""),
+    inssNumber: text("inss_number").notNull().default(""),
+    roleTitle: text("role_title").notNull().default(""),
+    admissionDate: text("admission_date").notNull().default(""),
+    birthDate: text("birth_date").notNull().default(""),
+    baseSalaryMinor: bigint("base_salary_minor", { mode: "number" }).notNull().default(0),
+    foodAllowanceMinor: bigint("food_allowance_minor", { mode: "number" }).notNull().default(0),
+    transportAllowanceMinor: bigint("transport_allowance_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    familyAllowanceMinor: bigint("family_allowance_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    otherTaxableMinor: bigint("other_taxable_minor", { mode: "number" }).notNull().default(0),
+    irtExemptReason: text("irt_exempt_reason").notNull().default("NONE"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("employees_company_code_uidx").on(t.companyId, t.code)]
+);
+
+export const payrollRuns = pgTable(
+  "payroll_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    periodId: uuid("period_id")
+      .notNull()
+      .references(() => accountingPeriods.id, { onDelete: "cascade" }),
+    ruleVersion: text("rule_version").notNull().default("IRT_OGE_2026+INSS_DP_227_18"),
+    status: text("status").notNull().default("DRAFT"),
+    employeeCount: integer("employee_count").notNull().default(0),
+    totalGrossMinor: bigint("total_gross_minor", { mode: "number" }).notNull().default(0),
+    totalInssEmployeeMinor: bigint("total_inss_employee_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    totalInssEmployerMinor: bigint("total_inss_employer_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    totalIrtMinor: bigint("total_irt_minor", { mode: "number" }).notNull().default(0),
+    totalNetMinor: bigint("total_net_minor", { mode: "number" }).notNull().default(0),
+    journalEntryId: uuid("journal_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("payroll_runs_co_period_idx").on(t.workspaceId, t.companyId, t.periodId)]
+);
+
+export const payrollItems = pgTable(
+  "payroll_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => payrollRuns.id, { onDelete: "cascade" }),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "cascade" }),
+    employeeName: text("employee_name").notNull(),
+    employeeNif: text("employee_nif").notNull().default(""),
+    baseSalaryMinor: bigint("base_salary_minor", { mode: "number" }).notNull().default(0),
+    foodAllowanceMinor: bigint("food_allowance_minor", { mode: "number" }).notNull().default(0),
+    transportAllowanceMinor: bigint("transport_allowance_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    familyAllowanceMinor: bigint("family_allowance_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    otherTaxableMinor: bigint("other_taxable_minor", { mode: "number" }).notNull().default(0),
+    vacationChristmasMinor: bigint("vacation_christmas_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    grossMinor: bigint("gross_minor", { mode: "number" }).notNull().default(0),
+    inssBaseMinor: bigint("inss_base_minor", { mode: "number" }).notNull().default(0),
+    inssEmployeeMinor: bigint("inss_employee_minor", { mode: "number" }).notNull().default(0),
+    inssEmployerMinor: bigint("inss_employer_minor", { mode: "number" }).notNull().default(0),
+    irtTaxableMinor: bigint("irt_taxable_minor", { mode: "number" }).notNull().default(0),
+    irtBracketIndex: integer("irt_bracket_index").notNull().default(1),
+    irtMinor: bigint("irt_minor", { mode: "number" }).notNull().default(0),
+    netSalaryMinor: bigint("net_salary_minor", { mode: "number" }).notNull().default(0),
+    breakdownJson: jsonb("breakdown_json").notNull().default({}),
+  },
+  (t) => [index("payroll_items_run_idx").on(t.runId)]
+);
+
+export const industrialTaxFilings = pgTable(
+  "industrial_tax_filings",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    fiscalYear: integer("fiscal_year").notNull(),
+    regime: text("regime").notNull().default("GERAL"),
+    accountingResultMinor: bigint("accounting_result_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    additionsMinor: bigint("additions_minor", { mode: "number" }).notNull().default(0),
+    deductionsMinor: bigint("deductions_minor", { mode: "number" }).notNull().default(0),
+    priorLossesAppliedMinor: bigint("prior_losses_applied_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    taxableProfitMinor: bigint("taxable_profit_minor", { mode: "number" }).notNull().default(0),
+    taxRateBps: integer("tax_rate_bps").notNull().default(2500),
+    collectedTaxMinor: bigint("collected_tax_minor", { mode: "number" }).notNull().default(0),
+    autonomousTaxMinor: bigint("autonomous_tax_minor", { mode: "number" }).notNull().default(0),
+    provisionalPaidMinor: bigint("provisional_paid_minor", { mode: "number" }).notNull().default(0),
+    withholdingsCreditMinor: bigint("withholdings_credit_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    payableOrRefundableMinor: bigint("payable_or_refundable_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    adjustmentsJson: jsonb("adjustments_json").notNull().default({}),
+    journalEntryId: uuid("journal_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
+    status: text("status").notNull().default("DRAFT"),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("industrial_tax_company_year_uidx").on(t.companyId, t.fiscalYear)]
+);
+
+export const taxLossCarryforwards = pgTable(
+  "tax_loss_carryforwards",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    originYear: integer("origin_year").notNull(),
+    expiresYear: integer("expires_year").notNull(),
+    originalLossMinor: bigint("original_loss_minor", { mode: "number" }).notNull(),
+    utilizedMinor: bigint("utilized_minor", { mode: "number" }).notNull().default(0),
+    remainingMinor: bigint("remaining_minor", { mode: "number" }).notNull(),
+    notes: text("notes").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("tax_loss_co_origin_uidx").on(t.companyId, t.originYear)]
+);
+
+export const fixedAssets = pgTable(
+  "fixed_assets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    assetCode: text("asset_code").notNull(),
+    description: text("description").notNull(),
+    caeCode: text("cae_code").notNull().default(""),
+    categoryCode: text("category_code").notNull().default("G-08"),
+    assetAccountId: uuid("asset_account_id").references(() => accounts.id, {
+      onDelete: "set null",
+    }),
+    accumDeprAccountId: uuid("accum_depr_account_id").references(() => accounts.id, {
+      onDelete: "set null",
+    }),
+    deprExpenseAccountId: uuid("depr_expense_account_id").references(() => accounts.id, {
+      onDelete: "set null",
+    }),
+    acquisitionDate: text("acquisition_date").notNull(),
+    startUseDate: text("start_use_date").notNull(),
+    acquisitionCostMinor: bigint("acquisition_cost_minor", { mode: "number" }).notNull(),
+    residualValueMinor: bigint("residual_value_minor", { mode: "number" }).notNull().default(0),
+    accountingRateBps: integer("accounting_rate_bps").notNull(),
+    fiscalMaxRateBps: integer("fiscal_max_rate_bps").notNull(),
+    accumulatedDeprMinor: bigint("accumulated_depr_minor", { mode: "number" }).notNull().default(0),
+    status: text("status").notNull().default("ACTIVE"),
+    disposalDate: text("disposal_date"),
+    disposalProceedsMinor: bigint("disposal_proceeds_minor", { mode: "number" }),
+    gainLossMinor: bigint("gain_loss_minor", { mode: "number" }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("fixed_assets_co_code_uidx").on(t.companyId, t.assetCode)]
+);
+
+export const fixedAssetDepreciations = pgTable(
+  "fixed_asset_depreciations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    assetId: uuid("asset_id")
+      .notNull()
+      .references(() => fixedAssets.id, { onDelete: "cascade" }),
+    periodId: uuid("period_id")
+      .notNull()
+      .references(() => accountingPeriods.id, { onDelete: "cascade" }),
+    amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+    fiscalAllowedMinor: bigint("fiscal_allowed_minor", { mode: "number" }).notNull(),
+    excessNonDeductibleMinor: bigint("excess_non_deductible_minor", { mode: "number" })
+      .notNull()
+      .default(0),
+    journalEntryId: uuid("journal_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("fixed_asset_depr_asset_period_uidx").on(t.assetId, t.periodId)]
+);
+
+export const einvoiceSeries = pgTable(
+  "einvoice_series",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    seriesCode: text("series_code").notNull(),
+    docType: text("doc_type").notNull().default("FT"),
+    agtSeriesRef: text("agt_series_ref").notNull().default(""),
+    lastSequence: integer("last_sequence").notNull().default(0),
+    lastCommunicatedAt: timestamp("last_communicated_at", { withTimezone: true }),
+    status: text("status").notNull().default("READY"),
+    environment: text("environment").notNull().default("HOMOLOGACAO"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("einvoice_series_co_code_uidx").on(t.companyId, t.seriesCode, t.docType)]
+);
+
+export const einvoiceBatches = pgTable(
+  "einvoice_batches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    periodId: uuid("period_id").references(() => accountingPeriods.id, { onDelete: "set null" }),
+    batchRef: text("batch_ref").notNull(),
+    invoiceCount: integer("invoice_count").notNull().default(0),
+    payloadJson: jsonb("payload_json").notNull().default({}),
+    jwsHeaderJson: jsonb("jws_header_json").notNull().default({}),
+    jwsSignatureStatus: text("jws_signature_status").notNull().default("UNSIGNED_AWAITING_CERT"),
+    submissionStatus: text("submission_status").notNull().default("PREPARED"),
+    agtResponseJson: jsonb("agt_response_json").notNull().default({}),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  }
+);
+
+export const inventoryItems = pgTable(
+  "inventory_items",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    fiscalYear: integer("fiscal_year").notNull(),
+    productCode: text("product_code").notNull(),
+    description: text("description").notNull(),
+    category: text("category").notNull().default("M"),
+    unitOfMeasure: text("unit_of_measure").notNull().default("UN"),
+    quantityMilli: bigint("quantity_milli", { mode: "number" }).notNull().default(0),
+    unitCostMinor: bigint("unit_cost_minor", { mode: "number" }).notNull().default(0),
+    totalValueMinor: bigint("total_value_minor", { mode: "number" }).notNull().default(0),
+    accountCode: text("account_code").notNull().default("26.1"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("inventory_items_co_year_code_uidx").on(t.companyId, t.fiscalYear, t.productCode)]
 );

@@ -59,6 +59,17 @@ interface CompanyDetailPayload {
     contactEmail?: string;
     taxEntity?: string;
     softwareValidationNumber?: string;
+    caePrincipal?: string;
+    regimeIva?: string;
+    regimeImpostoIndustrial?: string;
+    aipexZone?: string;
+    grandeContribuinte?: boolean;
+    fornecedorEstado?: boolean;
+    entidadeCativadoraIva?: boolean;
+    ivaCativoRateBps?: number;
+    accountantName?: string;
+    ocpcaNumber?: string;
+    nifStatus?: string;
     status: string;
     notes: string;
   };
@@ -138,6 +149,18 @@ export default function CompanyDetailPage() {
   const [editEmail, setEditEmail] = useState("");
   const [editTaxEntity, setEditTaxEntity] = useState("Sede");
   const [editSoftwareValNum, setEditSoftwareValNum] = useState("0");
+  const [editCae, setEditCae] = useState("");
+  const [editRegimeIva, setEditRegimeIva] = useState("GERAL");
+  const [editRegimeII, setEditRegimeII] = useState("GERAL");
+  const [editAipexZone, setEditAipexZone] = useState("NONE");
+  const [editGrandeContribuinte, setEditGrandeContribuinte] = useState(false);
+  const [editFornecedorEstado, setEditFornecedorEstado] = useState(false);
+  const [editCativadora, setEditCativadora] = useState(false);
+  const [editIvaCativoBps, setEditIvaCativoBps] = useState(0);
+  const [editAccountantName, setEditAccountantName] = useState("");
+  const [editOcpcaNumber, setEditOcpcaNumber] = useState("");
+  const [editNifStatus, setEditNifStatus] = useState("UNVERIFIED");
+  const [nifCheckInfo, setNifCheckInfo] = useState<string | null>(null);
   const [editNotes, setEditNotes] = useState("");
 
   // Form — terceiros (Clientes / Fornecedores)
@@ -187,6 +210,17 @@ export default function CompanyDetailPage() {
       setEditEmail(payload.company.contactEmail ?? "");
       setEditTaxEntity(payload.company.taxEntity || "Sede");
       setEditSoftwareValNum(payload.company.softwareValidationNumber || "0");
+      setEditCae(payload.company.caePrincipal ?? "");
+      setEditRegimeIva(payload.company.regimeIva || "GERAL");
+      setEditRegimeII(payload.company.regimeImpostoIndustrial || "GERAL");
+      setEditAipexZone(payload.company.aipexZone || "NONE");
+      setEditGrandeContribuinte(Boolean(payload.company.grandeContribuinte));
+      setEditFornecedorEstado(Boolean(payload.company.fornecedorEstado));
+      setEditCativadora(Boolean(payload.company.entidadeCativadoraIva));
+      setEditIvaCativoBps(Number(payload.company.ivaCativoRateBps ?? 0));
+      setEditAccountantName(payload.company.accountantName ?? "");
+      setEditOcpcaNumber(payload.company.ocpcaNumber ?? "");
+      setEditNifStatus(payload.company.nifStatus || "UNVERIFIED");
       setEditNotes(payload.company.notes);
     } catch (err) {
       setData(null);
@@ -336,6 +370,17 @@ export default function CompanyDetailPage() {
                         contactEmail: editEmail,
                         taxEntity: editTaxEntity,
                         softwareValidationNumber: editSoftwareValNum,
+                        caePrincipal: editCae,
+                        regimeIva: editRegimeIva,
+                        regimeImpostoIndustrial: editRegimeII,
+                        aipexZone: editAipexZone,
+                        grandeContribuinte: editGrandeContribuinte,
+                        fornecedorEstado: editFornecedorEstado,
+                        entidadeCativadoraIva: editCativadora,
+                        ivaCativoRateBps: editCativadora ? editIvaCativoBps : 0,
+                        accountantName: editAccountantName,
+                        ocpcaNumber: editOcpcaNumber,
+                        nifStatus: editNifStatus,
                         notes: editNotes,
                       }),
                     }),
@@ -365,12 +410,37 @@ export default function CompanyDetailPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">NIF Angolano (10d ou BI 14c)</label>
-                  <input
-                    disabled={!canManage}
-                    value={editNif}
-                    onChange={(e) => setEditNif(e.target.value)}
-                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono disabled:bg-[#FAF8F2]"
-                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      disabled={!canManage}
+                      value={editNif}
+                      onChange={(e) => setEditNif(e.target.value)}
+                      className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono disabled:bg-[#FAF8F2]"
+                    />
+                    <button
+                      type="button"
+                      disabled={!canManage}
+                      onClick={async () => {
+                        setNifCheckInfo("A validar NIF...");
+                        const res = await fetch("/api/companies/validate-nif", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ nif: editNif, companyId }),
+                        });
+                        const j = await res.json();
+                        if (!res.ok) {
+                          setNifCheckInfo(j.error || "NIF inválido.");
+                        } else {
+                          setEditNifStatus(j.nifStatus);
+                          setNifCheckInfo(`${j.entityKind} · Estado: ${j.nifStatus}. ${j.note}`);
+                        }
+                      }}
+                      className="rounded-lg border border-[#17243A] px-2.5 py-1.5 text-xs font-medium whitespace-nowrap hover:bg-[#FAF8F2] cursor-pointer"
+                    >
+                      Validar NIF
+                    </button>
+                  </div>
+                  {nifCheckInfo ? <p className="text-[11px] text-[#5A6578] mt-1">{nifCheckInfo}</p> : null}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">Conservatória / Registo Comercial</label>
@@ -457,6 +527,132 @@ export default function CompanyDetailPage() {
                     className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono disabled:bg-[#FAF8F2]"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">CAE Principal</label>
+                  <input
+                    disabled={!canManage}
+                    value={editCae}
+                    onChange={(e) => setEditCae(e.target.value)}
+                    placeholder="Ex.: 69200"
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono disabled:bg-[#FAF8F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Regime de IVA</label>
+                  <select
+                    disabled={!canManage}
+                    value={editRegimeIva}
+                    onChange={(e) => setEditRegimeIva(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  >
+                    <option value="GERAL">Regime Geral (≥ 350M Kz)</option>
+                    <option value="SIMPLIFICADO">Regime Simplificado (25M–350M Kz)</option>
+                    <option value="EXCLUSAO">Regime de Exclusão (&lt; 25M Kz)</option>
+                    <option value="CAIXA">Regime de Caixa</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Regime Imposto Industrial</label>
+                  <select
+                    disabled={!canManage}
+                    value={editRegimeII}
+                    onChange={(e) => setEditRegimeII(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  >
+                    <option value="GERAL">Geral (25%)</option>
+                    <option value="SIMPLIFICADO">Simplificado</option>
+                    <option value="AGRICOLA_PESCAS">Agrícola / Pescas (10%)</option>
+                    <option value="BANCA_SEGUROS_TELECOM_PETROLEO">Banca / Seguros / Telecom / Petróleo (35%)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Zona AIPEX / CRIP</label>
+                  <select
+                    disabled={!canManage}
+                    value={editAipexZone}
+                    onChange={(e) => setEditAipexZone(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  >
+                    <option value="NONE">Sem benefício AIPEX</option>
+                    <option value="ZONA_A">Zona A (-20% II)</option>
+                    <option value="ZONA_B">Zona B (-40% II)</option>
+                    <option value="ZONA_C">Zona C (-80% II)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Contabilista (Nome / OCPCA)</label>
+                  <input
+                    disabled={!canManage}
+                    value={editAccountantName}
+                    onChange={(e) => setEditAccountantName(e.target.value)}
+                    placeholder="Nome do contabilista"
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">N.º OCPCA</label>
+                  <input
+                    disabled={!canManage}
+                    value={editOcpcaNumber}
+                    onChange={(e) => setEditOcpcaNumber(e.target.value)}
+                    placeholder="Ex.: OCPCA-1234"
+                    className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm font-mono disabled:bg-[#FAF8F2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Estado do NIF na AGT</label>
+                  <select
+                    disabled={!canManage}
+                    value={editNifStatus}
+                    onChange={(e) => setEditNifStatus(e.target.value)}
+                    className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm disabled:bg-[#FAF8F2]"
+                  >
+                    <option value="UNVERIFIED">Por confirmar</option>
+                    <option value="ACTIVE">Activo</option>
+                    <option value="SUSPENDED">Suspenso (alerta)</option>
+                    <option value="CEASED">Cessado (alerta)</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-4 text-xs text-[#17243A] pt-1">
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={!canManage}
+                    checked={editGrandeContribuinte}
+                    onChange={(e) => setEditGrandeContribuinte(e.target.checked)}
+                  />
+                  Grande Contribuinte
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={!canManage}
+                    checked={editFornecedorEstado}
+                    onChange={(e) => setEditFornecedorEstado(e.target.checked)}
+                  />
+                  Fornecedor do Estado
+                </label>
+                <label className="inline-flex items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    disabled={!canManage}
+                    checked={editCativadora}
+                    onChange={(e) => setEditCativadora(e.target.checked)}
+                  />
+                  Entidade Cativadora de IVA
+                </label>
+                {editCativadora ? (
+                  <select
+                    disabled={!canManage}
+                    value={editIvaCativoBps}
+                    onChange={(e) => setEditIvaCativoBps(Number(e.target.value))}
+                    className="rounded border border-[#D8D3C8] bg-white px-2 py-1 text-xs"
+                  >
+                    <option value={5000}>Cativação 50%</option>
+                    <option value={10000}>Cativação 100%</option>
+                  </select>
+                ) : null}
               </div>
               <div>
                 <label className="block text-xs font-semibold mb-1">Observações internas</label>

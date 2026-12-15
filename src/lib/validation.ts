@@ -73,6 +73,15 @@ export const WITHHOLDING_REGIME_VALUES = [
 ] as const;
 
 export const VAT_WITHHOLDING_VALUES = ["NONE", "CAPTIVE_50", "CAPTIVE_100"] as const;
+export const REGIME_IVA_VALUES = ["EXCLUSAO", "SIMPLIFICADO", "GERAL", "CAIXA"] as const;
+export const REGIME_II_VALUES = [
+  "GERAL",
+  "SIMPLIFICADO",
+  "AGRICOLA_PESCAS",
+  "BANCA_SEGUROS_TELECOM_PETROLEO",
+] as const;
+export const AIPEX_ZONE_VALUES = ["NONE", "ZONA_A", "ZONA_B", "ZONA_C"] as const;
+export const NIF_STATUS_VALUES = ["UNVERIFIED", "ACTIVE", "SUSPENDED", "CEASED"] as const;
 
 export const strongPasswordSchema = z
   .string()
@@ -208,6 +217,19 @@ export const companySchema = z.object({
       (v) => isValidSoftwareValidationNumber(v),
       'SoftwareValidationNumber inválido. Use "0" ou formato oficial AGT "NNN/AGT/AAAA".'
     ),
+  caePrincipal: z.string().trim().max(20).optional().default(""),
+  regimeIva: z.enum(REGIME_IVA_VALUES).optional().default("GERAL"),
+  regimeImpostoIndustrial: z.enum(REGIME_II_VALUES).optional().default("GERAL"),
+  aipexZone: z.enum(AIPEX_ZONE_VALUES).optional().default("NONE"),
+  grandeContribuinte: z.boolean().optional().default(false),
+  fornecedorEstado: z.boolean().optional().default(false),
+  entidadeCativadoraIva: z.boolean().optional().default(false),
+  ivaCativoRateBps: z.number().int().refine((v) => [0, 5000, 10000].includes(v), "Taxa de IVA cativo inválida (use 0%, 50% ou 100%).").optional().default(0),
+  fiscalYearStartMonth: z.number().int().min(1).max(12).optional().default(1),
+  accountantName: z.string().trim().max(120).optional().default(""),
+  ocpcaNumber: z.string().trim().max(40).optional().default(""),
+  nifStatus: z.enum(NIF_STATUS_VALUES).optional().default("UNVERIFIED"),
+  provisionFiscalSubaccounts: z.boolean().optional().default(false),
   responsibleUserId: z.string().uuid().optional().nullable(),
   closeDeadlineDay: z.number().int().min(1).max(28).optional().default(10),
   notes: z.string().trim().max(2000).optional().default(""),
@@ -239,6 +261,18 @@ export const updateCompanySchema = z.object({
       'SoftwareValidationNumber inválido. Use "0" ou formato oficial AGT "NNN/AGT/AAAA".'
     )
     .optional(),
+  caePrincipal: z.string().trim().max(20).optional(),
+  regimeIva: z.enum(REGIME_IVA_VALUES).optional(),
+  regimeImpostoIndustrial: z.enum(REGIME_II_VALUES).optional(),
+  aipexZone: z.enum(AIPEX_ZONE_VALUES).optional(),
+  grandeContribuinte: z.boolean().optional(),
+  fornecedorEstado: z.boolean().optional(),
+  entidadeCativadoraIva: z.boolean().optional(),
+  ivaCativoRateBps: z.number().int().refine((v) => [0, 5000, 10000].includes(v), "Taxa de IVA cativo inválida (use 0%, 50% ou 100%).").optional(),
+  fiscalYearStartMonth: z.number().int().min(1).max(12).optional(),
+  accountantName: z.string().trim().max(120).optional(),
+  ocpcaNumber: z.string().trim().max(40).optional(),
+  nifStatus: z.enum(NIF_STATUS_VALUES).optional(),
   responsibleUserId: z.string().uuid().optional().nullable(),
   closeDeadlineDay: z.number().int().min(1).max(28).optional(),
   status: z.enum(COMPANY_STATUS_VALUES).optional(),

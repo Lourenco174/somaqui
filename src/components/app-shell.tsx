@@ -15,6 +15,7 @@ import {
   FileText,
   FolderSync,
   Info,
+  Landmark,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -45,6 +46,7 @@ const NAV_ITEMS = [
   { href: "/tarefas", label: "Tarefas", Icon: CheckSquare },
   { href: "/lancamentos", label: "Lançamentos", Icon: BookOpen },
   { href: "/reconciliacao", label: "Reconciliação", Icon: ArrowLeftRight },
+  { href: "/fiscalidade", label: "Fiscalidade AO", Icon: Landmark },
   { href: "/migracao", label: "Migração", Icon: FolderSync },
   { href: "/relatorios", label: "Relatórios", Icon: BarChart3 },
 ];

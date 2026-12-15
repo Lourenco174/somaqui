@@ -1,0 +1,31 @@
+-- Rollback da Migration 0006 (Fase 1)
+DROP TABLE IF EXISTS inventory_items;
+DROP TABLE IF EXISTS einvoice_batches;
+DROP TABLE IF EXISTS einvoice_series;
+DROP TABLE IF EXISTS fixed_asset_depreciations;
+DROP TABLE IF EXISTS fixed_assets;
+DROP TABLE IF EXISTS tax_loss_carryforwards;
+DROP TABLE IF EXISTS industrial_tax_filings;
+DROP TABLE IF EXISTS payroll_items;
+DROP TABLE IF EXISTS payroll_runs;
+DROP TABLE IF EXISTS employees;
+DROP TABLE IF EXISTS vat_agt_prefill_imports;
+DROP TABLE IF EXISTS tax_withholding_items;
+DROP TABLE IF EXISTS financial_statement_notes;
+DROP TABLE IF EXISTS exchange_rates;
+DROP TABLE IF EXISTS tax_rule_sets;
+
+ALTER TABLE companies DROP COLUMN IF EXISTS nif_verification_source;
+ALTER TABLE companies DROP COLUMN IF EXISTS nif_verified_at;
+ALTER TABLE companies DROP COLUMN IF EXISTS nif_status;
+ALTER TABLE companies DROP COLUMN IF EXISTS ocpca_number;
+ALTER TABLE companies DROP COLUMN IF EXISTS accountant_name;
+ALTER TABLE companies DROP COLUMN IF EXISTS fiscal_year_start_month;
+ALTER TABLE companies DROP COLUMN IF EXISTS iva_cativo_rate_bps;
+ALTER TABLE companies DROP COLUMN IF EXISTS entidade_cativadora_iva;
+ALTER TABLE companies DROP COLUMN IF EXISTS fornecedor_estado;
+ALTER TABLE companies DROP COLUMN IF EXISTS grande_contribuinte;
+ALTER TABLE companies DROP COLUMN IF EXISTS aipex_zone;
+ALTER TABLE companies DROP COLUMN IF EXISTS regime_imposto_industrial;
+ALTER TABLE companies DROP COLUMN IF EXISTS regime_iva;
+ALTER TABLE companies DROP COLUMN IF EXISTS cae_principal;
