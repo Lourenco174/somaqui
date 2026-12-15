@@ -169,6 +169,7 @@ export const companies = pgTable(
     nifVerifiedAt: timestamp("nif_verified_at", { withTimezone: true }),
     nifVerificationSource: text("nif_verification_source").notNull().default(""),
     inboxEmailAlias: text("inbox_email_alias").notNull().default(""),
+    monthlyRetainerMinor: bigint("monthly_retainer_minor", { mode: "number" }).notNull().default(0),
     responsibleUserId: uuid("responsible_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -1480,4 +1481,56 @@ export const saftImportBatches = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index("saft_import_batches_co_idx").on(t.workspaceId, t.companyId, t.createdAt)]
+);
+
+// === FASE 3: Portal do Cliente, Calendário Fiscal Vivo & Rentabilidade ===
+
+export const clientPortalLinks = pgTable(
+  "client_portal_links",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    label: text("label").notNull().default("Portal do Empresário"),
+    whatsappPhone: text("whatsapp_phone").notNull().default(""),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    lastAccessedAt: timestamp("last_accessed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("client_portal_links_co_idx").on(t.workspaceId, t.companyId)]
+);
+
+export const fiscalObligations = pgTable(
+  "fiscal_obligations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    obligationCode: text("obligation_code").notNull(),
+    title: text("title").notNull(),
+    legalBasis: text("legal_basis").notNull().default(""),
+    fiscalYear: integer("fiscal_year").notNull(),
+    referenceMonth: integer("reference_month"),
+    dueDate: text("due_date").notNull(),
+    extendedDueDate: text("extended_due_date"),
+    extensionNote: text("extension_note").notNull().default(""),
+    assignedUserId: uuid("assigned_user_id").references(() => users.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("PENDING"),
+    slaHoursBudget: integer("sla_hours_budget").notNull().default(2),
+    timeSpentMinutes: integer("time_spent_minutes").notNull().default(0),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("fiscal_obligations_ws_due_idx").on(t.workspaceId, t.dueDate, t.status)]
 );

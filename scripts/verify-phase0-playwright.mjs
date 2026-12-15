@@ -17,7 +17,20 @@ const VIEWPORTS = [
   { name: "mobile-390", width: 390, height: 844 },
 ];
 
-const ROUTES = ["/", "/fecho", "/empresas", "/documentos", "/lancamentos", "/reconciliacao", "/migracao", "/relatorios", "/equipa"];
+const ROUTES = [
+  "/",
+  "/fecho",
+  "/empresas",
+  "/documentos",
+  "/lancamentos",
+  "/reconciliacao",
+  "/fiscalidade",
+  "/copilot",
+  "/escritorio",
+  "/migracao",
+  "/relatorios",
+  "/equipa",
+];
 
 async function main() {
   // 1. Verificar segurança e /api/health sem sessão
@@ -36,7 +49,17 @@ async function main() {
     throw new Error(`Header Content-Security-Policy ausente ou incompleto: ${csp}`);
   }
 
-  for (const priv of ["/api/companies", "/api/entries", "/api/admin/health"]) {
+  for (const priv of [
+    "/api/companies",
+    "/api/entries",
+    "/api/admin/health",
+    "/api/fiscal/vat?companyId=00000000-0000-0000-0000-000000000000&periodId=00000000-0000-0000-0000-000000000000",
+    "/api/fiscal/payroll?companyId=00000000-0000-0000-0000-000000000000",
+    "/api/copilot/audit?companyId=00000000-0000-0000-0000-000000000000&periodId=00000000-0000-0000-0000-000000000000",
+    "/api/documents/files?companyId=00000000-0000-0000-0000-000000000000",
+    "/api/reports/executive?companyId=00000000-0000-0000-0000-000000000000",
+    "/api/fiscal/calendar",
+  ]) {
     const r = await fetch(`${BASE}${priv}`);
     if (r.status !== 401) {
       throw new Error(`Endpoint privado ${priv} deveria devolver 401 sem sessão, devolveu ${r.status}`);

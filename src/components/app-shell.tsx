@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   BookOpen,
+  Briefcase,
   Building2,
   CalendarCheck2,
   CheckSquare,
@@ -50,6 +51,7 @@ const NAV_ITEMS = [
   { href: "/reconciliacao", label: "Reconciliação", Icon: ArrowLeftRight },
   { href: "/fiscalidade", label: "Fiscalidade AO", Icon: Landmark },
   { href: "/copilot", label: "Copilot IA", Icon: Sparkles },
+  { href: "/escritorio", label: "Escritório & Portal", Icon: Briefcase },
   { href: "/migracao", label: "Migração", Icon: FolderSync },
   { href: "/relatorios", label: "Relatórios", Icon: BarChart3 },
 ];
