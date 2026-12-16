@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Info, KeyRound } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, ArrowLeft, CheckCircle2, Info, KeyRound } from "lucide-react";
 import { PasswordInput } from "@/components/password-input";
 import { SomaquiWordmark } from "@/components/somaqui-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -262,16 +263,27 @@ export function LoginClient({
       : "Use a sua conta Somaqui. O acesso ao escritório ou ao painel de administração é automático.";
 
   return (
-    <main className="relative min-h-screen bg-[#F5F7FA] dark:bg-[#05070B] text-[#090D14] dark:text-white flex flex-col justify-center items-center px-4 py-8">
-      <div className="fixed top-4 right-4 z-20">
-        <ThemeToggle />
+    <main className="relative min-h-screen bg-[#F5F7FA] dark:bg-[#05070B] text-[#090D14] dark:text-white flex flex-col justify-center items-center px-4 py-16 sm:py-8">
+      <div className="fixed top-4 left-4 right-4 z-20 flex items-center justify-between pointer-events-none">
+        <Link
+          href="/"
+          className="pointer-events-auto h-8 inline-flex items-center gap-1.5 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#161E2E] px-3 text-xs font-medium text-[#090D14] dark:text-[#E2E8F0] transition-colors"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Voltar ao site</span>
+        </Link>
+        <div className="pointer-events-auto">
+          <ThemeToggle />
+        </div>
       </div>
       {/* Cartão arquitectónico estilo SpaceX / Mission Control */}
       <div className="w-full max-w-[860px] rounded-xl border border-[#DFE4EC] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] px-6 py-8 sm:px-10 sm:py-10 shadow-xl">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
           {/* Coluna Esquerda: identidade SOMAQUI Orbital Q */}
           <section className="lg:col-span-5 space-y-4">
-            <SomaquiWordmark className="h-6 sm:h-7 w-auto" />
+            <Link href="/" aria-label="Voltar ao site SOMAQUI" className="inline-flex">
+              <SomaquiWordmark className="h-6 sm:h-7 w-auto" />
+            </Link>
             <div className="space-y-2 pt-2">
               <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#005288] dark:text-[#1D9BF0]">
                 Acesso Seguro · Contabilidade AO
@@ -644,7 +656,7 @@ export function LoginClient({
       {/* Rodapé minimalista (sem expor link de reposição Admin publicamente; acessível via ?mode=reset-admin) */}
       <footer className="w-full max-w-[860px] mt-4 px-1 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono uppercase tracking-wider text-[#525E70] dark:text-[#64748B]">
         <span>Português (Angola) · PGCA</span>
-        <span>SOMAQUI</span>
+        <span>Um produto DISRUPTA</span>
       </footer>
     </main>
   );
