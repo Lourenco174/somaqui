@@ -33,11 +33,9 @@ const STATIC_COMMANDS: QuickItem[] = [
 export function CommandPalette({
   compact = false,
   workspaceId,
-  onDarkBar = false,
 }: {
   compact?: boolean;
   workspaceId?: string;
-  onDarkBar?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -128,11 +126,7 @@ export function CommandPalette({
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Pesquisar no Somaqui"
-          className={`h-8 w-8 inline-flex items-center justify-center rounded-md border transition-colors cursor-pointer shrink-0 ${
-            onDarkBar
-              ? "border-[#1E2738] bg-[#0C1018] hover:bg-[#161E2E] text-[#94A3B8] hover:text-white"
-              : "border-[#DFE4EC] bg-[#F4F6F9] hover:bg-[#E8EDF4] text-[#525E70]"
-          }`}
+          className="h-8 w-8 inline-flex items-center justify-center rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#0C1018] hover:bg-[#E8EDF4] dark:hover:bg-[#161E2E] text-[#525E70] dark:text-[#94A3B8] hover:text-[#090D14] dark:hover:text-white transition-colors cursor-pointer shrink-0"
         >
           <Search className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
@@ -143,23 +137,13 @@ export function CommandPalette({
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Pesquisar no Somaqui (Ctrl+K)"
-        className={`h-8 w-full max-w-[260px] xl:max-w-[320px] flex items-center justify-between gap-2.5 rounded-md border px-3 text-xs transition-colors cursor-pointer min-w-0 ${
-          onDarkBar
-            ? "border-[#1E2738] bg-[#0C1018] hover:bg-[#141B29] text-[#8B95A5] hover:text-white"
-            : "border-[#DFE4EC] bg-[#F4F6F9] hover:bg-[#E8EDF4] text-[#525E70]"
-        }`}
+        className="h-8 w-full max-w-[260px] xl:max-w-[320px] flex items-center justify-between gap-2.5 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#0C1018] hover:bg-[#E8EDF4] dark:hover:bg-[#141B29] px-3 text-xs text-[#525E70] dark:text-[#8B95A5] hover:text-[#090D14] dark:hover:text-white transition-colors cursor-pointer min-w-0"
       >
         <span className="flex items-center gap-2 min-w-0">
           <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span className="truncate font-normal">Pesquisar...</span>
         </span>
-        <kbd
-          className={`hidden md:inline-flex shrink-0 rounded px-1.5 py-0.5 text-[10px] font-mono border ${
-            onDarkBar
-              ? "bg-[#05070B] border-[#1E2738] text-[#8B95A5]"
-              : "bg-white border-[#DFE4EC] text-[#525E70]"
-          }`}
-        >
+        <kbd className="hidden md:inline-flex shrink-0 rounded px-1.5 py-0.5 text-[10px] font-mono border bg-white dark:bg-[#05070B] border-[#DFE4EC] dark:border-[#1E2738] text-[#525E70] dark:text-[#8B95A5]">
           Ctrl K
         </kbd>
       </button>

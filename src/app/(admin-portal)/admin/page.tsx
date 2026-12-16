@@ -38,6 +38,7 @@ import {
   clampLicenseMonths,
   formatLicensePlanLabel,
 } from "@/lib/admin-license-helpers";
+import { getClientCanonicalOrigin } from "@/lib/app-url";
 import { ANGOLA_PROVINCES_21 } from "@/lib/angola-tax";
 import { apiFetchJson, ClientApiError } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
@@ -190,10 +191,7 @@ export default function AdminPortalPage() {
   }
 
   function getClientLoginUrl(): string {
-    if (typeof window !== "undefined" && window.location?.origin) {
-      return `${window.location.origin}/login`;
-    }
-    return "https://somaqui.online/login";
+    return `${getClientCanonicalOrigin()}/login`;
   }
 
   const parsedCreateMonths = clampLicenseMonths(Number(monthlyMonths) || 1);

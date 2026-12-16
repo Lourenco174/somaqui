@@ -326,15 +326,15 @@ export function AppShell({
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F7FA] dark:bg-[#05070B] text-[#090D14] dark:text-white overflow-x-clip">
+    <div className="min-h-screen flex flex-col bg-[#F8F9FA] dark:bg-[#05070B] text-[#090D14] dark:text-white overflow-x-clip">
       {/* =====================================================================
-          Cabeçalho Duplo Command Top-Nav Full-Width (Estilo SpaceX / Vercel)
+          Cabeçalho Duplo Command Top-Nav Full-Width (Branco no Claro · Preto Espacial no Escuro)
           ===================================================================== */}
       <header className="no-print sticky top-0 z-30">
-        {/* Linha 1: Barra de Comando Preto Espacial */}
+        {/* Linha 1: Barra de Comando */}
         <div
           data-somaqui-command-bar="true"
-          className="h-14 bg-[#05070B] text-white border-b border-[#1B2332]"
+          className="h-14 bg-white dark:bg-[#05070B] text-[#090D14] dark:text-white border-b border-[#DFE4EC] dark:border-[#1B2332]"
         >
           <div className="max-w-[1440px] mx-auto h-full px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-3">
             {/* Esquerda: Menu mobile + Logótipo Orbital Q + Separador / + Trocar Empresa */}
@@ -343,7 +343,7 @@ export function AppShell({
                 type="button"
                 aria-label="Abrir menu"
                 onClick={() => setMobileOpen(true)}
-                className="lg:hidden h-8 w-8 inline-flex items-center justify-center rounded-md border border-[#1E2738] bg-[#0C1018] text-[#CBD5E1] hover:text-white cursor-pointer shrink-0"
+                className="lg:hidden h-8 w-8 inline-flex items-center justify-center rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#0C1018] text-[#334155] dark:text-[#CBD5E1] hover:text-[#090D14] dark:hover:text-white cursor-pointer shrink-0"
               >
                 <Menu className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -353,12 +353,12 @@ export function AppShell({
                 aria-label="SOMAQUI — Início"
                 className="flex items-center shrink-0 focus-visible:outline-2 rounded"
               >
-                <SomaquiWordmark variant="inverse" className="h-[18px] sm:h-[22px] w-auto" />
+                <SomaquiWordmark variant="color" className="h-[18px] sm:h-[22px] w-auto" />
               </Link>
 
               <span
                 aria-hidden="true"
-                className="hidden sm:inline text-[#2B3548] text-lg font-light select-none"
+                className="hidden sm:inline text-[#CBD5E1] dark:text-[#2B3548] text-lg font-light select-none"
               >
                 /
               </span>
@@ -371,14 +371,14 @@ export function AppShell({
                   aria-expanded={companyMenuOpen}
                   aria-haspopup="menu"
                   onClick={() => setCompanyMenuOpen((v) => !v)}
-                  className="h-8 inline-flex items-center gap-1.5 rounded-md border border-[#1E2738] bg-[#0C1018] hover:bg-[#141C2B] hover:border-[#2E3C54] px-2.5 text-xs font-medium text-white max-w-[165px] sm:max-w-[260px] cursor-pointer transition-colors"
+                  className="h-8 inline-flex items-center gap-1.5 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#0C1018] hover:bg-[#EAEFF6] dark:hover:bg-[#141C2B] hover:border-[#C8D1DF] dark:hover:border-[#2E3C54] px-2.5 text-xs font-medium text-[#090D14] dark:text-white max-w-[165px] sm:max-w-[260px] cursor-pointer transition-colors"
                 >
-                  <Building2 className="h-3.5 w-3.5 text-[#1D9BF0] shrink-0" aria-hidden="true" />
+                  <Building2 className="h-3.5 w-3.5 text-[#005288] dark:text-[#1D9BF0] shrink-0" aria-hidden="true" />
                   <span className="truncate">
                     {selectedCompany ? selectedCompany.name : workspace.name}
                   </span>
                   <ChevronDown
-                    className={`h-3.5 w-3.5 text-[#8B95A5] shrink-0 transition-transform ${
+                    className={`h-3.5 w-3.5 text-[#525E70] dark:text-[#8B95A5] shrink-0 transition-transform ${
                       companyMenuOpen ? "rotate-180" : ""
                     }`}
                     aria-hidden="true"
@@ -485,17 +485,17 @@ export function AppShell({
             {/* Direita: Pesquisa + Tema + Avatar + Sair + CTA + Novo Lançamento */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <div className="hidden md:block">
-                <CommandPalette workspaceId={workspace.id} onDarkBar />
+                <CommandPalette workspaceId={workspace.id} />
               </div>
               <div className="md:hidden">
-                <CommandPalette compact workspaceId={workspace.id} onDarkBar />
+                <CommandPalette compact workspaceId={workspace.id} />
               </div>
 
-              <ThemeToggle onDarkBar />
+              <ThemeToggle />
 
               <div
                 title={`${user.name} (${user.email})`}
-                className="h-8 w-8 rounded-md border border-[#1E2738] bg-[#0C1018] text-[#E2E8F0] text-[11px] font-mono font-semibold inline-flex items-center justify-center shrink-0 select-none"
+                className="h-8 w-8 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#0C1018] text-[#090D14] dark:text-[#E2E8F0] text-[11px] font-mono font-semibold inline-flex items-center justify-center shrink-0 select-none"
               >
                 {initials}
               </div>
@@ -506,7 +506,7 @@ export function AppShell({
                 onClick={handleLogout}
                 title="Terminar sessão"
                 aria-label="Terminar sessão"
-                className="h-8 inline-flex items-center gap-1.5 rounded-md border border-transparent hover:border-[#1E2738] hover:bg-[#141C2B] px-2 text-xs text-[#94A3B8] hover:text-white cursor-pointer disabled:opacity-50 transition-colors"
+                className="h-8 inline-flex items-center gap-1.5 rounded-md border border-transparent hover:border-[#DFE4EC] dark:hover:border-[#1E2738] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-2 text-xs text-[#525E70] dark:text-[#94A3B8] hover:text-[#090D14] dark:hover:text-white cursor-pointer disabled:opacity-50 transition-colors"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden 2xl:inline">{loggingOut ? "A sair..." : "Sair"}</span>
@@ -514,7 +514,7 @@ export function AppShell({
 
               <Link
                 href="/lancamentos"
-                className="hidden lg:inline-flex h-8 items-center gap-1.5 rounded-md bg-[#1D9BF0] hover:bg-[#1484D1] px-3 text-xs font-semibold text-white whitespace-nowrap transition-colors"
+                className="hidden lg:inline-flex h-8 items-center gap-1.5 rounded-md bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] px-3 text-xs font-semibold text-white whitespace-nowrap transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Novo Lançamento</span>
@@ -663,31 +663,31 @@ export function AppShell({
         {children}
       </main>
 
-      {/* Gaveta mobile (Preto Espacial estilo SpaceX) */}
+      {/* Gaveta mobile (Branca no Modo Claro · Preto Espacial no Modo Escuro) */}
       {mobileOpen ? (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-[#05070B]/75 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#05070B]/60 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative w-[82vw] max-w-72 bg-[#05070B] text-white border-r border-[#1B2332] flex flex-col h-full shadow-2xl">
-            <div className="h-14 px-4 border-b border-[#1B2332] flex items-center justify-between">
-              <SomaquiWordmark variant="inverse" className="h-5 w-auto" />
+          <aside className="relative w-[82vw] max-w-72 bg-white dark:bg-[#05070B] text-[#090D14] dark:text-white border-r border-[#DFE4EC] dark:border-[#1B2332] flex flex-col h-full shadow-2xl">
+            <div className="h-14 px-4 border-b border-[#DFE4EC] dark:border-[#1B2332] flex items-center justify-between">
+              <SomaquiWordmark variant="color" className="h-5 w-auto" />
               <button
                 type="button"
                 aria-label="Fechar menu"
                 onClick={() => setMobileOpen(false)}
-                className="h-8 w-8 inline-flex items-center justify-center rounded-md border border-[#1E2738] text-[#94A3B8] hover:text-white cursor-pointer"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-md border border-[#DFE4EC] dark:border-[#1E2738] text-[#525E70] dark:text-[#94A3B8] hover:text-[#090D14] dark:hover:text-white cursor-pointer"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="p-3 border-b border-[#1B2332]">
+            <div className="p-3 border-b border-[#DFE4EC] dark:border-[#1B2332]">
               <Link
                 href="/lancamentos"
                 onClick={() => setMobileOpen(false)}
-                className="w-full h-9 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#1D9BF0] hover:bg-[#1484D1] text-xs font-semibold text-white"
+                className="w-full h-9 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] text-xs font-semibold text-white"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 Novo Lançamento
@@ -696,7 +696,7 @@ export function AppShell({
 
             <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
               <div>
-                <p className="px-2.5 pb-1.5 text-[10px] font-mono uppercase tracking-widest text-[#64748B]">
+                <p className="px-2.5 pb-1.5 text-[10px] font-mono uppercase tracking-widest text-[#525E70] dark:text-[#64748B]">
                   Operação
                 </p>
                 <div className="space-y-0.5">
@@ -710,8 +710,8 @@ export function AppShell({
                         onClick={() => setMobileOpen(false)}
                         className={`flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition-colors border-l-2 ${
                           active
-                            ? "border-[#1D9BF0] bg-[#1D9BF0]/15 text-white font-medium"
-                            : "border-transparent text-[#94A3B8] hover:bg-[#0C1018] hover:text-white"
+                            ? "border-[#005288] dark:border-[#1D9BF0] bg-[#E6F0F8] dark:bg-[#1D9BF0]/15 text-[#005288] dark:text-white font-medium"
+                            : "border-transparent text-[#525E70] dark:text-[#94A3B8] hover:bg-[#F4F6F9] dark:hover:bg-[#0C1018] hover:text-[#090D14] dark:hover:text-white"
                         }`}
                       >
                         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -723,8 +723,8 @@ export function AppShell({
               </div>
 
               <div>
-                <p className="px-2.5 pb-1.5 text-[10px] font-mono uppercase tracking-widest text-[#64748B]">
-                  Gestão & Automação
+                <p className="px-2.5 pb-1.5 text-[10px] font-mono uppercase tracking-widest text-[#525E70] dark:text-[#64748B]">
+                  Gestão &amp; Automação
                 </p>
                 <div className="space-y-0.5">
                   {MORE_NAV.map((item) => {
@@ -737,8 +737,8 @@ export function AppShell({
                         onClick={() => setMobileOpen(false)}
                         className={`flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition-colors border-l-2 ${
                           active
-                            ? "border-[#1D9BF0] bg-[#1D9BF0]/15 text-white font-medium"
-                            : "border-transparent text-[#94A3B8] hover:bg-[#0C1018] hover:text-white"
+                            ? "border-[#005288] dark:border-[#1D9BF0] bg-[#E6F0F8] dark:bg-[#1D9BF0]/15 text-[#005288] dark:text-white font-medium"
+                            : "border-transparent text-[#525E70] dark:text-[#94A3B8] hover:bg-[#F4F6F9] dark:hover:bg-[#0C1018] hover:text-[#090D14] dark:hover:text-white"
                         }`}
                       >
                         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -750,16 +750,16 @@ export function AppShell({
               </div>
             </nav>
 
-            <div className="p-3 border-t border-[#1B2332] flex items-center justify-between gap-2 text-xs">
+            <div className="p-3 border-t border-[#DFE4EC] dark:border-[#1B2332] flex items-center justify-between gap-2 text-xs">
               <div className="min-w-0">
-                <div className="font-medium text-white truncate">{user.name}</div>
-                <div className="text-[11px] text-[#64748B] truncate font-mono">{user.email}</div>
+                <div className="font-medium text-[#090D14] dark:text-white truncate">{user.name}</div>
+                <div className="text-[11px] text-[#525E70] dark:text-[#64748B] truncate font-mono">{user.email}</div>
               </div>
               <button
                 type="button"
                 disabled={loggingOut}
                 onClick={handleLogout}
-                className="rounded-md border border-[#1E2738] bg-[#0C1018] px-2.5 py-1.5 text-xs text-[#CBD5E1] hover:text-white cursor-pointer shrink-0"
+                className="rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#0C1018] px-2.5 py-1.5 text-xs text-[#334155] dark:text-[#CBD5E1] hover:text-[#090D14] dark:hover:text-white cursor-pointer shrink-0"
               >
                 Sair
               </button>
@@ -771,7 +771,7 @@ export function AppShell({
       {/* Barra inferior mobile fixa */}
       <nav
         aria-label="Navegação rápida mobile"
-        className="lg:hidden no-print fixed bottom-0 inset-x-0 z-30 bg-[#05070B]/95 backdrop-blur-xs border-t border-[#1B2332] safe-pb"
+        className="lg:hidden no-print fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#05070B]/95 backdrop-blur-xs border-t border-[#DFE4EC] dark:border-[#1B2332] safe-pb"
       >
         <div className="grid grid-cols-5 h-15">
           {MOBILE_BOTTOM_NAV.map((item) => {
@@ -782,7 +782,7 @@ export function AppShell({
                 key={item.href}
                 href={item.href}
                 className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-                  active ? "text-[#1D9BF0]" : "text-[#8B95A5]"
+                  active ? "text-[#005288] dark:text-[#1D9BF0]" : "text-[#525E70] dark:text-[#8B95A5]"
                 }`}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
@@ -793,7 +793,7 @@ export function AppShell({
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
-            className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-[#8B95A5] cursor-pointer"
+            className="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-[#525E70] dark:text-[#8B95A5] cursor-pointer"
           >
             <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
             <span>Mais</span>

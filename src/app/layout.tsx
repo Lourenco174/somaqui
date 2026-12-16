@@ -20,34 +20,34 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#05070B",
+  themeColor: "#FFFFFF",
 };
 
 export const metadata: Metadata = {
   title: "SOMAQUI — Contabilidade de Precisão para Escritórios em Angola",
   description:
-    "Plataforma contabilística multiempresa de precisão para escritórios em Angola. PGCA oficial, documentos OCR, SAF-T (AO), Fiscalidade AO e fecho mensal rápido.",
+    "Plataforma contabilística multiempresa para escritórios em Angola. PGCA oficial, documentos, SAF-T (AO), Fiscalidade AO e fecho mensal rápido. Desenvolvido pela DISRUPTA.",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
     title: "SOMAQUI",
   },
 };
 
-// Inicia em Cockpit Escuro (estilo SpaceX Layout 3) por defeito, respeitando sempre a escolha salva pelo utilizador
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("somaqui:theme");var d=t?t==="dark":true;document.documentElement.classList.toggle("dark",d);document.documentElement.style.colorScheme=d?"dark":"light";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content","#05070B");}catch(e){}})();`;
+// Abre sempre em Modo Claro (Branco) por defeito; só activa o Modo Escuro se o utilizador tiver escolhido
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("somaqui:theme");var d=t==="dark";document.documentElement.classList.toggle("dark",d);document.documentElement.style.colorScheme=d?"dark":"light";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",d?"#05070B":"#FFFFFF");}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="pt-AO"
       suppressHydrationWarning
-      className={`dark ${inter.variable} ${jetbrainsMono.variable}`}
+      className={`${inter.variable} ${jetbrainsMono.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-screen bg-[#F5F7FA] dark:bg-[#05070B] text-[#090D14] dark:text-white font-sans font-normal antialiased selection:bg-[#1D9BF0]/25 selection:text-[#005288] dark:selection:text-white">
+      <body className="min-h-screen bg-[#FFFFFF] dark:bg-[#05070B] text-[#090D14] dark:text-white font-sans font-normal antialiased selection:bg-[#1D9BF0]/25 selection:text-[#005288] dark:selection:text-white">
         {children}
       </body>
     </html>

@@ -1,21 +1,13 @@
 import React from "react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ArrowRight, BarChart3, Building2, FileUp, Plus } from "lucide-react";
 import { getDb } from "@/db";
-import { getSessionResolution } from "@/lib/auth";
+import type { AuthContext } from "@/lib/auth";
 import { formatDateTimeAO } from "@/lib/format";
 import { getDashboardOverview } from "@/services/report-service";
 import { StatusBadge } from "@/components/status-badge";
 
-export const dynamic = "force-dynamic";
-
-export default async function OverviewPage() {
-  const resolution = await getSessionResolution();
-  if (resolution.status !== "authenticated") {
-    redirect(resolution.status === "anonymous" ? "/login" : "/login?reason=expired");
-  }
-  const { ctx } = resolution;
+export async function DashboardOverview({ ctx }: { ctx: AuthContext }) {
   const db = await getDb();
   const data = await getDashboardOverview(db, ctx);
 
@@ -38,7 +30,10 @@ export default async function OverviewPage() {
     },
     {
       label: "Tarefas abertas",
-      sub: data.counts.overdueTasks > 0 ? `${data.counts.overdueTasks} em atraso` : "Dentro do prazo",
+      sub:
+        data.counts.overdueTasks > 0
+          ? `${data.counts.overdueTasks} em atraso`
+          : "Dentro do prazo",
       value: data.counts.pendingTasks,
       href: "/tarefas?status=TODO",
       accent: data.counts.overdueTasks > 0,
@@ -54,7 +49,7 @@ export default async function OverviewPage() {
 
   return (
     <div className="space-y-6">
-      {/* Cabeçalho de comando estilo SpaceX / Telemetria */}
+      {/* Cabeçalho de comando */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#DFE4EC] dark:border-[#1B2332]">
         <div>
           <p className="text-[11px] font-mono uppercase tracking-[0.18em] text-[#525E70] dark:text-[#8B95A5]">
@@ -90,11 +85,8 @@ export default async function OverviewPage() {
         </div>
       </div>
 
-      {/* Faixa de KPIs de telemetria (Layout 3 — cartões precisos de 1px) */}
-      <section
-        aria-label="Resumo do escritório"
-        className="grid grid-cols-2 lg:grid-cols-4 gap-3"
-      >
+      {/* Faixa de KPIs */}
+      <section aria-label="Resumo do escritório" className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {summaryItems.map((item) => (
           <Link
             key={item.label}
@@ -156,7 +148,6 @@ export default async function OverviewPage() {
             </div>
           ) : (
             <>
-              {/* Cartões limpos para telemóvel */}
               <div className="md:hidden divide-y divide-[#EEF1F6] dark:divide-[#161E2E]">
                 {data.companiesCloseStatus.map((c) => {
                   const needsDocs = c.pendingDocs > 0;
@@ -204,7 +195,6 @@ export default async function OverviewPage() {
                 })}
               </div>
 
-              {/* Tabela desktop full-width estilo telemetria */}
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-sm text-left">
                   <thead>
@@ -279,7 +269,7 @@ export default async function OverviewPage() {
         </div>
       </section>
 
-      {/* Registo de telemetria / actividade recente */}
+      {/* Actividade recente */}
       {data.recentActivity.length > 0 ? (
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-2">

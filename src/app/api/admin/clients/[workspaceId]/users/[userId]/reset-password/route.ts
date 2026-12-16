@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getCanonicalAppOrigin } from "@/lib/app-url";
 import { requireSession } from "@/lib/auth";
 import { handleApiError } from "@/lib/errors";
 import { adminResetUserPasswordSchema } from "@/lib/validation";
@@ -13,9 +14,7 @@ export async function POST(
     const { workspaceId, userId } = await context.params;
     const body = adminResetUserPasswordSchema.parse(await request.json());
     const result = await adminResetClientUserPassword(db, ctx, workspaceId, userId, body);
-    const origin =
-      process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "") ||
-      new URL(request.url).origin;
+    const origin = getCanonicalAppOrigin(request.url);
 
     if (result.mode === "RESET_LINK") {
       return NextResponse.json({

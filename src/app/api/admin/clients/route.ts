@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getCanonicalAppOrigin } from "@/lib/app-url";
 import { requireSession } from "@/lib/auth";
 import { handleApiError } from "@/lib/errors";
 import { adminCreateClientSchema } from "@/lib/validation";
@@ -22,9 +23,7 @@ export async function POST(request: Request) {
     const { db, ctx } = await requireSession();
     const body = adminCreateClientSchema.parse(await request.json());
     const result = await adminProvisionClientWorkspace(db, ctx, body);
-    const origin =
-      process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "") ||
-      new URL(request.url).origin;
+    const origin = getCanonicalAppOrigin(request.url);
     return NextResponse.json(
       {
         ...result,

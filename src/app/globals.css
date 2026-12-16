@@ -206,6 +206,12 @@ html.dark .somaqui-orbit-end {
   stop-color: #bae6fd;
 }
 
+html.dark [data-somaqui-command-bar] {
+  background-color: #05070b;
+  border-color: #1b2332;
+  color: #ffffff;
+}
+
 /* Superfícies principais e cartões do Cockpit */
 html.dark .bg-\[\#F8F9FA\],
 html.dark .bg-\[\#F8F9FA\]\/95,

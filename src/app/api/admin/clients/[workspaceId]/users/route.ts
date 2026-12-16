@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getCanonicalAppOrigin } from "@/lib/app-url";
 import { requireSession } from "@/lib/auth";
 import { handleApiError } from "@/lib/errors";
 import { ROLE_VALUES } from "@/lib/validation";
@@ -20,9 +21,7 @@ export async function POST(
     const { workspaceId } = await context.params;
     const body = inviteSchema.parse(await request.json());
     const res = await adminInviteUserByEmail(db, ctx, workspaceId, body);
-    const origin =
-      process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "") ||
-      new URL(request.url).origin;
+    const origin = getCanonicalAppOrigin(request.url);
     return NextResponse.json(
       {
         ...res,

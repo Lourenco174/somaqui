@@ -75,10 +75,10 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F7FA] text-[#090D14]">
+    <div className="min-h-screen flex flex-col bg-[#F8F9FA] dark:bg-[#05070B] text-[#090D14] dark:text-white">
       <header
         data-somaqui-command-bar="true"
-        className="sticky top-0 z-30 h-14 border-b border-[#1B2332] bg-[#05070B] text-white"
+        className="sticky top-0 z-30 h-14 border-b border-[#DFE4EC] dark:border-[#1B2332] bg-white dark:bg-[#05070B] text-[#090D14] dark:text-white"
       >
         <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 h-full flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -86,12 +86,12 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
               href="/admin"
               className="inline-flex items-center gap-2.5 focus-visible:outline-2 rounded"
             >
-              <SomaquiWordmark variant="inverse" className="h-5 sm:h-[22px] w-auto" />
-              <span className="rounded border border-[#1D9BF0]/40 bg-[#1D9BF0]/15 text-[#7DD3FC] px-2 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-widest">
+              <SomaquiWordmark variant="color" className="h-5 sm:h-[22px] w-auto" />
+              <span className="rounded border border-[#005288]/30 dark:border-[#1D9BF0]/40 bg-[#E6F0F8] dark:bg-[#1D9BF0]/15 text-[#005288] dark:text-[#7DD3FC] px-2 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-widest">
                 Admin
               </span>
             </Link>
-            <span className="hidden md:inline-flex items-center gap-1.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 px-2.5 py-0.5 text-[11px] font-mono">
+            <span className="hidden md:inline-flex items-center gap-1.5 rounded border border-emerald-300 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 px-2.5 py-0.5 text-[11px] font-mono">
               <ShieldCheck className="h-3 w-3" aria-hidden="true" />
               {storage.isPersistent ? "Produção activa" : storage.label}
             </span>
@@ -99,11 +99,11 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
 
           <div className="flex items-center gap-2 shrink-0">
             <div className="hidden sm:flex flex-col items-end leading-tight mr-1">
-              <span className="text-xs font-medium text-white">{displayUser.name}</span>
-              <span className="text-[11px] font-mono text-[#8B95A5]">{displayUser.email}</span>
+              <span className="text-xs font-medium text-[#090D14] dark:text-white">{displayUser.name}</span>
+              <span className="text-[11px] font-mono text-[#525E70] dark:text-[#8B95A5]">{displayUser.email}</span>
             </div>
 
-            <ThemeToggle onDarkBar />
+            <ThemeToggle />
 
             <button
               type="button"
@@ -112,9 +112,9 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
                 setSaveOk(null);
                 setAccountOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#1E2738] bg-[#0C1018] hover:bg-[#161E2E] px-2.5 py-1.5 h-8 text-xs font-medium text-[#E2E8F0] cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#161E2E] px-2.5 py-1.5 h-8 text-xs font-medium text-[#090D14] dark:text-[#E2E8F0] cursor-pointer transition-colors"
             >
-              <Settings className="h-3.5 w-3.5 text-[#8B95A5]" aria-hidden="true" />
+              <Settings className="h-3.5 w-3.5 text-[#525E70] dark:text-[#8B95A5]" aria-hidden="true" />
               <span className="hidden sm:inline">Minha conta</span>
               <span className="sm:hidden">Conta</span>
             </button>
@@ -124,7 +124,7 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
               disabled={loggingOut}
               onClick={handleLogout}
               aria-label="Terminar sessão"
-              className="inline-flex items-center gap-1.5 rounded-md border border-transparent hover:border-[#1E2738] hover:bg-[#161E2E] px-2.5 py-1.5 h-8 text-xs text-[#94A3B8] hover:text-white cursor-pointer disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-md border border-transparent hover:border-[#DFE4EC] dark:hover:border-[#1E2738] hover:bg-[#F4F6F9] dark:hover:bg-[#161E2E] px-2.5 py-1.5 h-8 text-xs text-[#525E70] dark:text-[#94A3B8] hover:text-[#090D14] dark:hover:text-white cursor-pointer disabled:opacity-50 transition-colors"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">{loggingOut ? "A sair..." : "Sair"}</span>

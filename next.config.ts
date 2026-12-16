@@ -51,6 +51,16 @@ const nextConfig: NextConfig = {
       "./node_modules/unpdf/**/*",
     ],
   },
+  async redirects() {
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "somaqui.vercel.app" }],
+        destination: "https://somaqui.online/:path*",
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
       {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ensureDbReady, getDb } from "@/db";
+import { getCanonicalAppOrigin } from "@/lib/app-url";
 import { handleApiError } from "@/lib/errors";
 import {
   checkAndConsumeRateLimit,
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
     });
 
     const body = forgotPasswordSchema.parse(await request.json());
-    const origin = new URL(request.url).origin;
+    const origin = getCanonicalAppOrigin(request.url);
     await requestPasswordReset(db, body.email, origin);
 
     return NextResponse.json({
