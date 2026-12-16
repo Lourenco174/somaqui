@@ -183,7 +183,7 @@ export default function EntryDetailPage() {
                     "Lançamento submetido para revisão de contabilista."
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#16B89A] hover:bg-[#129A81] px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:opacity-100 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer transition-colors"
               >
                 <Send className="h-3.5 w-3.5" /> Submeter para revisão
               </button>

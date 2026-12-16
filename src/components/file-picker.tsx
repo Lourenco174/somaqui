@@ -62,7 +62,7 @@ export function FilePicker({
             <span className="truncate font-medium text-[#17243A]">{file.name}</span>
           </>
         ) : (
-          <span className="truncate text-[#8A94A6]">{placeholder}</span>
+          <span className="truncate text-slate-600">{placeholder}</span>
         )}
       </span>
       {file && !disabled ? (
@@ -73,7 +73,7 @@ export function FilePicker({
             if (inputRef.current) inputRef.current.value = "";
             onChange(null);
           }}
-          className="text-[#8A94A6] hover:text-rose-700 p-0.5 cursor-pointer shrink-0"
+          className="text-slate-600 hover:text-rose-700 p-0.5 cursor-pointer shrink-0"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </button>

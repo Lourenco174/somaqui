@@ -206,48 +206,66 @@ export default function MigracaoELotesPage() {
       ) : null}
 
       {/* Contexto Empresa / Período / Diário */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <select
-          aria-label="Empresa"
-          value={companyId}
-          onChange={(e) => {
-            const cid = e.target.value;
-            setCompanyId(cid);
-            const openP = pickDefaultPeriod(periods, cid);
-            setPeriodId(openP?.id ?? "");
-          }}
-          className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
-        >
-          {companies.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Período"
-          value={periodId}
-          onChange={(e) => setPeriodId(e.target.value)}
-          className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
-        >
-          {companyPeriods.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Diário"
-          value={journalId}
-          onChange={(e) => setJournalId(e.target.value)}
-          className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
-        >
-          {journals.map((j) => (
-            <option key={j.id} value={j.id}>
-              {j.code} — {j.name}
-            </option>
-          ))}
-        </select>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div>
+          <label htmlFor="mig-company" className="block text-xs font-medium text-slate-700 mb-1">
+            Empresa
+          </label>
+          <select
+            id="mig-company"
+            aria-label="Empresa"
+            value={companyId}
+            onChange={(e) => {
+              const cid = e.target.value;
+              setCompanyId(cid);
+              const openP = pickDefaultPeriod(periods, cid);
+              setPeriodId(openP?.id ?? "");
+            }}
+            className="w-full rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
+          >
+            {companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="mig-period" className="block text-xs font-medium text-slate-700 mb-1">
+            Período
+          </label>
+          <select
+            id="mig-period"
+            aria-label="Período"
+            value={periodId}
+            onChange={(e) => setPeriodId(e.target.value)}
+            className="w-full rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
+          >
+            {companyPeriods.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="md:col-span-2 lg:col-span-1">
+          <label htmlFor="mig-journal" className="block text-xs font-medium text-slate-700 mb-1">
+            Diário
+          </label>
+          <select
+            id="mig-journal"
+            aria-label="Diário"
+            value={journalId}
+            onChange={(e) => setJournalId(e.target.value)}
+            className="w-full rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
+          >
+            {journals.map((j) => (
+              <option key={j.id} value={j.id}>
+                {j.code} — {j.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* Secção 0: Importador SAF-T Faturação */}
@@ -294,7 +312,7 @@ export default function MigracaoELotesPage() {
             type="button"
             disabled={busy || !docFile}
             onClick={() => runDocBatch("preview")}
-            className="rounded-lg bg-[#17243A] disabled:opacity-45 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+            className="rounded-lg bg-[#1A73E8] hover:bg-[#1557B0] disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:hover:bg-slate-200 disabled:opacity-100 disabled:cursor-not-allowed px-4 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap transition-colors"
           >
             Pré-visualizar lote
           </button>
@@ -303,7 +321,7 @@ export default function MigracaoELotesPage() {
               type="button"
               disabled={busy}
               onClick={() => runDocBatch("apply")}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#0E8A73] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:opacity-100 px-4 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap transition-colors"
             >
               <Upload className="h-3.5 w-3.5" /> Processar válidos
             </button>
@@ -489,7 +507,7 @@ export default function MigracaoELotesPage() {
             type="button"
             disabled={busy || !migFile}
             onClick={() => runMigration("preview")}
-            className="rounded-lg bg-[#17243A] disabled:opacity-45 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+            className="rounded-lg bg-[#1A73E8] hover:bg-[#1557B0] disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:hover:bg-slate-200 disabled:opacity-100 disabled:cursor-not-allowed px-4 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap transition-colors"
           >
             Pré-visualizar migração
           </button>
@@ -498,7 +516,7 @@ export default function MigracaoELotesPage() {
               type="button"
               disabled={busy}
               onClick={() => runMigration("apply")}
-              className="rounded-lg bg-[#0E8A73] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+              className="rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:opacity-100 px-4 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap transition-colors"
             >
               Confirmar e aplicar
             </button>

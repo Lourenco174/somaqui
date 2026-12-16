@@ -101,16 +101,19 @@ body {
 .google-workspace-canvas .text-\[\#444746\] {
   color: #5f6368;
 }
-.google-workspace-canvas .bg-\[\#17243A\],
-.google-workspace-canvas .bg-\[\#0B57D0\] {
+.google-workspace-canvas .bg-\[\#17243A\]:not(:disabled),
+.google-workspace-canvas .bg-\[\#0B57D0\]:not(:disabled) {
   background-color: #1a73e8;
 }
-.google-workspace-canvas .bg-\[\#17243A\]:hover,
-.google-workspace-canvas .bg-\[\#0B57D0\]:hover,
-.google-workspace-canvas .hover\:bg-\[\#233554\]:hover,
-.google-workspace-canvas .hover\:bg-\[\#223454\]:hover,
-.google-workspace-canvas .hover\:bg-\[\#0842A0\]:hover {
+.google-workspace-canvas .bg-\[\#17243A\]:not(:disabled):hover,
+.google-workspace-canvas .bg-\[\#0B57D0\]:not(:disabled):hover,
+.google-workspace-canvas .hover\:bg-\[\#233554\]:not(:disabled):hover,
+.google-workspace-canvas .hover\:bg-\[\#223454\]:not(:disabled):hover,
+.google-workspace-canvas .hover\:bg-\[\#0842A0\]:not(:disabled):hover {
   background-color: #1557b0;
+}
+.google-workspace-canvas button:disabled {
+  cursor: not-allowed;
 }
 .google-workspace-canvas .bg-\[\#E9F8F5\] {
   background-color: #e8f0fe;

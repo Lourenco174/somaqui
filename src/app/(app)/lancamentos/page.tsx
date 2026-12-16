@@ -355,13 +355,13 @@ function LancamentosInner() {
             e correcção apenas por estorno rastreável.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2 self-start">
+        <div className="flex flex-wrap gap-2 self-start shrink-0">
           <button
             type="button"
             onClick={() => setShowComposer((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-medium text-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-medium text-white cursor-pointer whitespace-nowrap shrink-0"
           >
-            {showComposer ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4 text-[#16B89A]" />}
+            {showComposer ? <X className="h-4 w-4 shrink-0" /> : <Plus className="h-4 w-4 text-[#16B89A] shrink-0" />}
             <span>{showComposer ? "Fechar compositor" : "Novo lançamento"}</span>
           </button>
         </div>
@@ -369,8 +369,8 @@ function LancamentosInner() {
 
       {/* COMPOSITOR UNIFICADO DE LANÇAMENTOS (Abas: Completo / Rápido) */}
       {showComposer ? (
-        <div className="rounded-2xl border border-[#DADCE0] bg-white overflow-hidden">
-          <div className="px-4 sm:px-5 py-3 bg-[#F8F9FA] border-b border-[#E8EAED] flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-2xl border border-[#DADCE0] bg-white">
+          <div className="rounded-t-2xl px-4 sm:px-5 py-3 bg-[#F8F9FA] border-b border-[#E8EAED] flex flex-wrap items-center justify-between gap-3">
             <div className="inline-flex rounded-full bg-[#E8EAED]/80 p-1" role="tablist" aria-label="Modo de lançamento">
               <button
                 type="button"
@@ -457,7 +457,7 @@ function LancamentosInner() {
             ) : null}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold mb-1">Empresa</label>
               <select
@@ -471,7 +471,7 @@ function LancamentosInner() {
                   setFPeriodId(openP?.id ?? "");
                   if (openP) setFDate(openP.startDate);
                 }}
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm"
               >
                 {companies.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -492,7 +492,7 @@ function LancamentosInner() {
                   const p = companyPeriods.find((x) => x.id === pid);
                   if (p) setFDate(p.startDate);
                 }}
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm"
               >
                 <option value="">Seleccione...</option>
                 {companyPeriods.map((p) => (
@@ -509,7 +509,7 @@ function LancamentosInner() {
                 required
                 value={fJournalId}
                 onChange={(e) => setFJournalId(e.target.value)}
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm"
               >
                 {journals.map((j) => (
                   <option key={j.id} value={j.id}>
@@ -526,7 +526,7 @@ function LancamentosInner() {
                 required
                 value={fDate}
                 onChange={(e) => setFDate(e.target.value)}
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm"
               />
             </div>
           </div>
@@ -544,7 +544,7 @@ function LancamentosInner() {
             </div>
           ) : null}
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="md:col-span-2">
               <label className="block text-xs font-semibold mb-1">Descrição do lançamento</label>
               <input
@@ -560,7 +560,7 @@ function LancamentosInner() {
               <select
                 value={fDocId}
                 onChange={(e) => setFDocId(e.target.value)}
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm"
               >
                 <option value="">Sem documento associado</option>
                 {companyDocs.map((d) => (
@@ -575,7 +575,7 @@ function LancamentosInner() {
               <select
                 value={fCounterpartyId}
                 onChange={(e) => setFCounterpartyId(e.target.value)}
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm"
               >
                 <option value="">Sem terceiro associado</option>
                 {counterparties.map((cp) => (
@@ -712,7 +712,7 @@ function LancamentosInner() {
                 <tbody className="divide-y divide-[#ECE8DF]">
                   {lines.map((line, idx) => (
                     <tr key={idx}>
-                      <td className="px-2.5 py-2 min-w-[260px]">
+                      <td className="px-2.5 py-2 min-w-[290px]">
                         <AccountCombobox
                           accounts={accounts}
                           value={line.accountId}
@@ -850,7 +850,7 @@ function LancamentosInner() {
               type="button"
               disabled={submitting}
               onClick={(e) => handleSaveEntry(e, true)}
-              className="rounded-full bg-[#16B89A] hover:bg-[#129A81] px-4 py-2 text-sm font-medium text-white cursor-pointer"
+              className="rounded-full bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:opacity-100 px-4 py-2 text-sm font-semibold text-white cursor-pointer whitespace-nowrap transition-colors"
             >
               Guardar e submeter para revisão
             </button>

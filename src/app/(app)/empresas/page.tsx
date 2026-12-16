@@ -3,7 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Building2, Plus, Search, X } from "lucide-react";
+import { Archive, Building2, Plus, RotateCcw, Search, X } from "lucide-react";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
 import { ANGOLA_PROVINCES_21 } from "@/lib/angola-tax";
@@ -13,7 +13,10 @@ import { formatDateAO } from "@/lib/format";
 interface Company {
   id: string;
   name: string;
+  commercialName?: string;
   nif: string;
+  province?: string;
+  regimeIva?: string;
   defaultCurrency: string;
   status: string;
   notes: string;
@@ -44,7 +47,10 @@ function EmpresasInner() {
   const [notes, setNotes] = useState("");
   const [seedStarterChart, setSeedStarterChart] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [busyIds, setBusyIds] = useState<string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [role, setRole] = useState<string>("TECHNICIAN");
 
   const loadData = useCallback(async () => {
@@ -58,6 +64,7 @@ function EmpresasInner() {
         apiFetchJson<{ role?: string }>("/api/auth/me"),
       ]);
       setCompanies(compData.companies ?? []);
+      setSelectedIds([]);
       if (meData.role) setRole(meData.role);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Erro ao carregar empresas.");
@@ -116,6 +123,80 @@ function EmpresasInner() {
   }
 
   const canManage = role === "ADMIN" || role === "ACCOUNTANT";
+  const activeCompanies = companies.filter((c) => c.status === "ACTIVE");
+  const allActiveSelected =
+    activeCompanies.length > 0 && activeCompanies.every((c) => selectedIds.includes(c.id));
+
+  async function handleToggleArchive(c: Company) {
+    const nextStatus = c.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED";
+    const confirmText =
+      nextStatus === "ARCHIVED"
+        ? `Arquivar a empresa "${c.name}" (NIF ${c.nif})? Ela deixará de aparecer nas listas activas e nos selectores de lançamentos, mantendo todo o histórico contabilístico preservado.`
+        : `Reactivar a empresa "${c.name}" (NIF ${c.nif})?`;
+    if (!window.confirm(confirmText)) return;
+
+    setActionMsg(null);
+    setBusyIds((prev) => [...prev, c.id]);
+    try {
+      const res =
+        nextStatus === "ARCHIVED"
+          ? await fetch(`/api/companies/${c.id}/archive`, { method: "POST" })
+          : await fetch(`/api/companies/${c.id}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ status: "ACTIVE" }),
+            });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionMsg({ type: "err", text: json.error ?? "Não foi possível actualizar o estado da empresa." });
+        return;
+      }
+      setActionMsg({
+        type: "ok",
+        text:
+          nextStatus === "ARCHIVED"
+            ? `Empresa "${c.name}" arquivada com sucesso.`
+            : `Empresa "${c.name}" reactivada com sucesso.`,
+      });
+      await loadData();
+    } finally {
+      setBusyIds((prev) => prev.filter((id) => id !== c.id));
+    }
+  }
+
+  async function handleBulkArchive() {
+    const targets = companies.filter((c) => c.status === "ACTIVE" && selectedIds.includes(c.id));
+    if (targets.length === 0) return;
+    if (
+      !window.confirm(
+        `Arquivar ${targets.length} empresa(s) seleccionada(s)? Ficarão ocultas nas vistas activas mas poderão ser consultadas ou reactivadas em "Arquivadas".`
+      )
+    ) {
+      return;
+    }
+
+    setActionMsg(null);
+    setBusyIds(targets.map((t) => t.id));
+    let archivedCount = 0;
+    let failedCount = 0;
+    try {
+      for (const comp of targets) {
+        const res = await fetch(`/api/companies/${comp.id}/archive`, { method: "POST" });
+        if (res.ok) archivedCount += 1;
+        else failedCount += 1;
+      }
+      setActionMsg({
+        type: failedCount === 0 ? "ok" : "err",
+        text:
+          failedCount === 0
+            ? `${archivedCount} empresa(s) arquivada(s) com sucesso.`
+            : `${archivedCount} empresa(s) arquivada(s); ${failedCount} falhou(aram).`,
+      });
+      await loadData();
+    } finally {
+      setBusyIds([]);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -362,13 +443,52 @@ function EmpresasInner() {
           aria-label="Filtrar estado das empresas"
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as "ACTIVE" | "ARCHIVED" | "ALL")}
-          className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
+          className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm min-w-[160px]"
         >
           <option value="ACTIVE">Activas</option>
           <option value="ARCHIVED">Arquivadas</option>
           <option value="ALL">Todas</option>
         </select>
       </div>
+
+      {actionMsg ? (
+        <div
+          role="alert"
+          className={`rounded-lg border px-4 py-2.5 text-sm ${
+            actionMsg.type === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-950"
+              : "border-rose-200 bg-rose-50 text-rose-950"
+          }`}
+        >
+          {actionMsg.text}
+        </div>
+      ) : null}
+
+      {canManage && selectedIds.length > 0 ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+          <span className="font-medium">
+            {selectedIds.length} empresa(s) seleccionada(s) para limpeza/arquivo.
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 font-medium text-amber-950 hover:bg-amber-100 cursor-pointer"
+            >
+              Limpar selecção
+            </button>
+            <button
+              type="button"
+              disabled={busyIds.length > 0}
+              onClick={handleBulkArchive}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-800 hover:bg-amber-900 text-white px-3 py-1.5 font-medium cursor-pointer disabled:bg-slate-200 disabled:text-slate-600 disabled:opacity-100"
+            >
+              <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+              Arquivar seleccionadas ({selectedIds.length})
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Lista */}
       {loadError ? <LoadErrorBanner message={loadError} onRetry={loadData} /> : null}
@@ -385,29 +505,92 @@ function EmpresasInner() {
           </div>
         ) : (
           <>
+            <div className="px-4 sm:px-5 py-2.5 bg-[#FAF8F2] border-b border-[#ECE8DF] flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <span>
+                <strong className="text-[#17243A]">{companies.length}</strong>{" "}
+                {companies.length === 1 ? "empresa encontrada" : "empresas encontradas"}
+                {statusFilter === "ACTIVE"
+                  ? " (activas)"
+                  : statusFilter === "ARCHIVED"
+                  ? " (arquivadas)"
+                  : ""}
+              </span>
+              {canManage && activeCompanies.length > 0 ? (
+                <span>
+                  Seleccione empresas de teste ou inactivas para arquivar rapidamente sem perder o histórico.
+                </span>
+              ) : null}
+            </div>
+
             {/* Cartões mobile para empresas */}
             <div className="md:hidden divide-y divide-[#F1F3F4]">
-              {companies.map((c) => (
-                <Link
-                  key={c.id}
-                  href={`/empresas/${c.id}`}
-                  className="block p-4 hover:bg-[#F8F9FA] transition-colors space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-medium text-sm text-[#202124] truncate">{c.name}</p>
-                      <p className="text-xs font-mono text-[#5F6368]">
-                        NIF {c.nif} · {c.defaultCurrency}
-                      </p>
+              {companies.map((c) => {
+                const isBusy = busyIds.includes(c.id);
+                return (
+                  <div key={c.id} className="p-4 hover:bg-[#F8F9FA] transition-colors space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex items-start gap-2.5">
+                        {canManage && c.status === "ACTIVE" ? (
+                          <input
+                            type="checkbox"
+                            aria-label={`Seleccionar ${c.name}`}
+                            checked={selectedIds.includes(c.id)}
+                            onChange={(e) =>
+                              setSelectedIds((prev) =>
+                                e.target.checked
+                                  ? [...prev, c.id]
+                                  : prev.filter((id) => id !== c.id)
+                              )
+                            }
+                            className="mt-1 accent-[#1A73E8]"
+                          />
+                        ) : null}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              href={`/empresas/${c.id}`}
+                              className="font-medium text-sm text-[#202124] hover:text-[#1A73E8] truncate"
+                            >
+                              {c.name}
+                            </Link>
+                            {c.isDemo ? (
+                              <span className="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-medium text-amber-950">
+                                Demo
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-xs font-mono text-[#5F6368]">
+                            NIF {c.nif} · {c.defaultCurrency}
+                            {c.province ? ` · ${c.province}` : ""}
+                          </p>
+                        </div>
+                      </div>
+                      <StatusBadge status={c.status} />
                     </div>
-                    <StatusBadge status={c.status} />
+                    <div className="flex items-center justify-between gap-2 text-xs text-[#5F6368]">
+                      <span>Criada em {formatDateAO(c.createdAt)}</span>
+                      <div className="flex items-center gap-3">
+                        {canManage ? (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleToggleArchive(c)}
+                            className="font-medium text-slate-600 hover:text-rose-700 cursor-pointer disabled:text-slate-400"
+                          >
+                            {c.status === "ARCHIVED" ? "Reactivar" : "Arquivar"}
+                          </button>
+                        ) : null}
+                        <Link
+                          href={`/empresas/${c.id}`}
+                          className="font-medium text-[#1A73E8]"
+                        >
+                          Gerir →
+                        </Link>
+                      </div>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between text-xs text-[#5F6368]">
-                    <span>Criada em {formatDateAO(c.createdAt)}</span>
-                    <span className="font-medium text-[#1A73E8]">Gerir →</span>
-                  </div>
-                </Link>
-              ))}
+                );
+              })}
             </div>
 
             {/* Tabela desktop */}
@@ -415,46 +598,117 @@ function EmpresasInner() {
               <table className="w-full text-sm text-left">
                 <thead className="bg-[#FAF8F2] text-xs uppercase tracking-wider text-[#5A6578] border-b border-[#ECE8DF]">
                   <tr>
+                    {canManage && statusFilter !== "ARCHIVED" ? (
+                      <th className="pl-4 pr-1 py-3 w-8">
+                        <input
+                          type="checkbox"
+                          aria-label="Seleccionar todas as empresas activas"
+                          checked={allActiveSelected}
+                          onChange={(e) =>
+                            setSelectedIds(e.target.checked ? activeCompanies.map((x) => x.id) : [])
+                          }
+                          className="accent-[#1A73E8]"
+                        />
+                      </th>
+                    ) : null}
                     <th className="px-5 py-3 font-semibold">Empresa</th>
                     <th className="px-4 py-3 font-semibold">NIF</th>
                     <th className="px-4 py-3 font-semibold">Moeda</th>
                     <th className="px-4 py-3 font-semibold">Estado</th>
-                    <th className="px-4 py-3 font-semibold">Criada em</th>
-                    <th className="px-5 py-3 font-semibold text-right">Detalhe</th>
+                    <th className="px-4 py-3 font-semibold whitespace-nowrap">Criada em</th>
+                    <th className="px-5 py-3 font-semibold text-right">Acções</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ECE8DF]">
-                  {companies.map((c) => (
-                    <tr key={c.id} className="hover:bg-[#FAF8F2]/60">
-                      <td className="px-5 py-3.5">
-                        <Link
-                          href={`/empresas/${c.id}`}
-                          className="font-semibold text-[#17243A] hover:text-[#0E8A73]"
-                        >
-                          {c.name}
-                        </Link>
-                        {c.notes ? (
-                          <p className="text-xs text-[#5A6578] line-clamp-1 mt-0.5">{c.notes}</p>
+                  {companies.map((c) => {
+                    const isBusy = busyIds.includes(c.id);
+                    const metaSub = [c.province, c.regimeIva ? `IVA ${c.regimeIva}` : ""]
+                      .filter(Boolean)
+                      .join(" · ");
+                    return (
+                      <tr key={c.id} className="hover:bg-[#FAF8F2]/60">
+                        {canManage && statusFilter !== "ARCHIVED" ? (
+                          <td className="pl-4 pr-1 py-3.5">
+                            {c.status === "ACTIVE" ? (
+                              <input
+                                type="checkbox"
+                                aria-label={`Seleccionar ${c.name}`}
+                                checked={selectedIds.includes(c.id)}
+                                onChange={(e) =>
+                                  setSelectedIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, c.id]
+                                      : prev.filter((id) => id !== c.id)
+                                  )
+                                }
+                                className="accent-[#1A73E8]"
+                              />
+                            ) : null}
+                          </td>
                         ) : null}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono text-xs text-[#4A576B]">{c.nif}</td>
-                      <td className="px-4 py-3.5 text-xs font-medium">{c.defaultCurrency}</td>
-                      <td className="px-4 py-3.5">
-                        <StatusBadge status={c.status} />
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-[#5A6578]">
-                        {formatDateAO(c.createdAt)}
-                      </td>
-                      <td className="px-5 py-3.5 text-right">
-                        <Link
-                          href={`/empresas/${c.id}`}
-                          className="text-xs font-semibold text-[#17243A] hover:text-[#0E8A73]"
-                        >
-                          Gerir →
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
+                        <td className="px-5 py-3.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link
+                              href={`/empresas/${c.id}`}
+                              className="font-semibold text-[#17243A] hover:text-[#0E8A73]"
+                            >
+                              {c.name}
+                            </Link>
+                            {c.isDemo ? (
+                              <span className="rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-medium text-amber-950">
+                                Demo
+                              </span>
+                            ) : null}
+                          </div>
+                          {c.notes ? (
+                            <p className="text-xs text-[#5A6578] line-clamp-1 mt-0.5">{c.notes}</p>
+                          ) : metaSub ? (
+                            <p className="text-xs text-[#5A6578] mt-0.5">{metaSub}</p>
+                          ) : null}
+                        </td>
+                        <td className="px-4 py-3.5 font-mono text-xs text-[#4A576B] whitespace-nowrap">
+                          {c.nif}
+                        </td>
+                        <td className="px-4 py-3.5 text-xs font-medium">{c.defaultCurrency}</td>
+                        <td className="px-4 py-3.5">
+                          <StatusBadge status={c.status} />
+                        </td>
+                        <td className="px-4 py-3.5 text-xs text-[#5A6578] whitespace-nowrap">
+                          {formatDateAO(c.createdAt)}
+                        </td>
+                        <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-3">
+                            {canManage ? (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleToggleArchive(c)}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-rose-700 cursor-pointer disabled:text-slate-400"
+                              >
+                                {c.status === "ARCHIVED" ? (
+                                  <>
+                                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Reactivar
+                                  </>
+                                ) : (
+                                  <>
+                                    <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                                    Arquivar
+                                  </>
+                                )}
+                              </button>
+                            ) : null}
+                            <Link
+                              href={`/empresas/${c.id}`}
+                              className="text-xs font-semibold text-[#17243A] hover:text-[#0E8A73]"
+                            >
+                              Gerir →
+                            </Link>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

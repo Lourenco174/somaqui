@@ -310,7 +310,7 @@ export default function EscritorioPage() {
                 type="button"
                 disabled={busy || !companyId}
                 onClick={handleGenerateCalendar}
-                className="rounded-lg bg-[#0F967D] text-white px-3.5 py-2 text-xs font-medium cursor-pointer"
+                className="rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:opacity-100 text-white px-3.5 py-2 text-xs font-medium cursor-pointer whitespace-nowrap transition-colors"
               >
                 Gerar Calendário {fiscalYear} p/ Empresa
               </button>
@@ -321,23 +321,23 @@ export default function EscritorioPage() {
             <table className="w-full text-xs">
               <thead className="bg-[#FAF8F2] border-b border-[#E5E1D7] text-[#5A6578]">
                 <tr>
-                  <th className="px-3 py-2 text-left">Prazo AGT</th>
+                  <th className="px-3 py-2 text-left whitespace-nowrap">Prazo AGT</th>
                   <th className="px-3 py-2 text-left">Empresa</th>
                   <th className="px-3 py-2 text-left">Obrigação</th>
-                  <th className="px-3 py-2 text-center">Tempo</th>
-                  <th className="px-3 py-2 text-center">Estado</th>
-                  <th className="px-3 py-2 text-right">Acções</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Tempo</th>
+                  <th className="px-3 py-2 text-center whitespace-nowrap">Estado</th>
+                  <th className="px-3 py-2 text-right whitespace-nowrap">Acções</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ECE8DF]">
                 {(calData?.obligations ?? []).slice(0, 60).map((ob: any) => (
                   <tr key={ob.id}>
-                    <td className="px-3 py-2 font-mono">
+                    <td className="px-3 py-2 font-mono whitespace-nowrap">
                       <span className={ob.isOverdue ? "text-rose-700 font-bold" : ""}>
                         {ob.effectiveDueDate}
                       </span>
                       {ob.extendedDueDate ? (
-                        <div className="text-[10px] text-sky-700">Prorrog. AGT</div>
+                        <div className="text-[10px] text-sky-700 whitespace-nowrap">Prorrog. AGT</div>
                       ) : null}
                     </td>
                     <td className="px-3 py-2 font-medium">{ob.companyName}</td>
@@ -540,7 +540,7 @@ export default function EscritorioPage() {
               <button
                 type="submit"
                 disabled={busy || !companyId}
-                className="rounded-lg bg-[#0F967D] text-white px-4 py-2 font-medium cursor-pointer"
+                className="rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:opacity-100 text-white px-4 py-2 font-medium cursor-pointer whitespace-nowrap transition-colors"
               >
                 Gerar link seguro do Portal
               </button>
@@ -649,7 +649,7 @@ export default function EscritorioPage() {
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F967D] text-white px-4 py-2 font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:opacity-100 text-white px-4 py-2 font-semibold cursor-pointer transition-colors"
               >
                 <Rocket className="h-4 w-4" aria-hidden="true" />
                 Activar Empresa Completa + Calendário + Portal Cliente

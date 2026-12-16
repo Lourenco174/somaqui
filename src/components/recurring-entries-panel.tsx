@@ -140,7 +140,7 @@ export function RecurringEntriesPanel({
             type="button"
             disabled={busy || !periodId || templates.length === 0}
             onClick={handleRunPeriod}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#0F967D] text-white px-3 py-1.5 font-medium hover:bg-[#0D7E69] cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 font-medium cursor-pointer disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:hover:bg-slate-200 disabled:opacity-100 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
           >
             <Play className="h-3.5 w-3.5" aria-hidden="true" />
             Gerar rascunhos deste período

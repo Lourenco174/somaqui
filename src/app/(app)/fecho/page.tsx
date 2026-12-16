@@ -244,9 +244,9 @@ export default function FechoMultiempresaPage() {
                           item.period.name
                         )
                       }
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#17243A] hover:bg-[#233554] disabled:opacity-45 px-3.5 py-1.5 font-semibold text-white cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#1A73E8] hover:bg-[#1557B0] disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:hover:bg-slate-200 disabled:opacity-100 disabled:cursor-not-allowed px-3.5 py-1.5 font-semibold text-white cursor-pointer whitespace-nowrap transition-colors"
                     >
-                      <Lock className="h-3.5 w-3.5 text-[#16B89A]" />
+                      <Lock className="h-3.5 w-3.5 shrink-0" />
                       {item.canClose ? "Fechar período" : `Bloqueado (${item.blockersCount})`}
                     </button>
                   ) : null}

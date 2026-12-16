@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Search, Star } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ChevronDown, Search, Star, X } from "lucide-react";
 
 export interface ComboboxAccount {
   id: string;
@@ -56,6 +57,15 @@ interface Props {
   className?: string;
 }
 
+interface MenuPosition {
+  left: number;
+  width: number;
+  maxListHeight: number;
+  placement: "bottom" | "top";
+  top?: number;
+  bottom?: number;
+}
+
 export function AccountCombobox({
   accounts,
   value,
@@ -70,8 +80,12 @@ export function AccountCombobox({
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [recentIds, setRecentIds] = useState<string[]>([]);
+  const [menuPos, setMenuPos] = useState<MenuPosition | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
 
   const storageKey = `somaqui:recentAccounts:${companyId}`;
 
@@ -135,18 +149,91 @@ export function AccountCombobox({
       }
     }
     scored.sort((a, b) => b.score - a.score || a.acc.code.localeCompare(b.acc.code));
-    return scored.slice(0, 40).map((s) => s.acc);
+    return scored.slice(0, 50).map((s) => s.acc);
   }, [postableAccounts, query, recentIds]);
 
-  useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+  const computePosition = useCallback((): MenuPosition | null => {
+    const el = buttonRef.current;
+    if (!el || typeof window === "undefined") return null;
+    const rect = el.getBoundingClientRect();
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+    const width = Math.min(Math.max(rect.width, 340), Math.max(240, viewportW - 16));
+    const left = Math.min(Math.max(8, rect.left), Math.max(8, viewportW - width - 8));
+    const spaceBelow = viewportH - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const openUp = spaceBelow < 230 && spaceAbove > spaceBelow;
+
+    if (openUp) {
+      return {
+        left,
+        width,
+        placement: "top",
+        bottom: Math.max(8, viewportH - rect.top + 4),
+        maxListHeight: Math.min(260, Math.max(120, spaceAbove - 74)),
+      };
+    }
+    return {
+      left,
+      width,
+      placement: "bottom",
+      top: Math.max(8, rect.bottom + 4),
+      maxListHeight: Math.min(260, Math.max(120, spaceBelow - 74)),
     };
-    document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
   }, []);
+
+  const openMenu = useCallback(
+    (initialQuery?: string) => {
+      if (disabled) return;
+      const pos = computePosition();
+      setMenuPos(pos);
+      if (initialQuery !== undefined) {
+        setQuery(initialQuery);
+      }
+      setHighlight(0);
+      setOpen(true);
+      requestAnimationFrame(() => {
+        inputRef.current?.focus({ preventScroll: true });
+      });
+    },
+    [computePosition, disabled]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+
+    const handleOutsideMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (containerRef.current?.contains(target)) return;
+      if (menuRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+
+    const handleViewportChange = (e: Event) => {
+      // Não recalcular quando o utilizador está apenas a rolar dentro da própria lista de contas
+      if (e.type === "scroll" && menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
+        return;
+      }
+      const next = computePosition();
+      if (next) setMenuPos(next);
+    };
+
+    document.addEventListener("mousedown", handleOutsideMouseDown);
+    window.addEventListener("scroll", handleViewportChange, { capture: true, passive: true });
+    window.addEventListener("resize", handleViewportChange);
+
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideMouseDown);
+      window.removeEventListener("scroll", handleViewportChange, { capture: true });
+      window.removeEventListener("resize", handleViewportChange);
+    };
+  }, [open, computePosition]);
+
+  useEffect(() => {
+    if (!open || !listRef.current) return;
+    const item = listRef.current.children[highlight] as HTMLElement | undefined;
+    item?.scrollIntoView({ block: "nearest" });
+  }, [highlight, open]);
 
   function pick(acc: ComboboxAccount) {
     onChange(acc.id);
@@ -159,97 +246,180 @@ export function AccountCombobox({
     } catch {
       // ignore
     }
+    buttonRef.current?.focus({ preventScroll: true });
   }
 
+  const dropdownPortal =
+    open && menuPos && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            ref={menuRef}
+            role="dialog"
+            aria-label={ariaLabel}
+            style={{
+              position: "fixed",
+              left: `${menuPos.left}px`,
+              width: `${menuPos.width}px`,
+              ...(menuPos.placement === "top"
+                ? { bottom: `${menuPos.bottom}px` }
+                : { top: `${menuPos.top}px` }),
+              zIndex: 9999,
+            }}
+            className="rounded-xl border border-slate-300 bg-white shadow-2xl overflow-hidden text-slate-900"
+          >
+            <div className="flex items-center gap-2 border-b border-slate-200 px-3 py-2 bg-slate-50">
+              <Search className="h-3.5 w-3.5 text-slate-600 shrink-0" aria-hidden="true" />
+              <input
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setHighlight(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setHighlight((h) => Math.min(Math.max(0, filtered.length - 1), h + 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setHighlight((h) => Math.max(0, h - 1));
+                  } else if (e.key === "Enter" && filtered[highlight]) {
+                    e.preventDefault();
+                    pick(filtered[highlight]);
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    setOpen(false);
+                    buttonRef.current?.focus({ preventScroll: true });
+                  } else if (e.key === "Tab") {
+                    setOpen(false);
+                  }
+                }}
+                placeholder="Escreva o código (ex.: 34523, 72.2) ou nome..."
+                className="w-full min-w-0 bg-white rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-900 placeholder:text-slate-500 focus:border-[#1A73E8] focus:outline-none"
+              />
+              {query ? (
+                <button
+                  type="button"
+                  aria-label="Limpar pesquisa de conta"
+                  onClick={() => {
+                    setQuery("");
+                    setHighlight(0);
+                    inputRef.current?.focus({ preventScroll: true });
+                  }}
+                  className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer shrink-0"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+            <ul
+              ref={listRef}
+              role="listbox"
+              style={{ maxHeight: `${menuPos.maxListHeight}px` }}
+              className="overflow-y-auto overscroll-contain divide-y divide-slate-100 bg-white"
+            >
+              {filtered.length === 0 ? (
+                <li className="px-3 py-3 text-xs text-slate-600">
+                  {postableAccounts.length === 0
+                    ? "Nenhuma conta movimentável disponível para esta empresa."
+                    : `Nenhuma conta movimentável encontrada para "${query}".`}
+                </li>
+              ) : (
+                filtered.map((acc, idx) => {
+                  const isRecent = recentIds.includes(acc.id);
+                  const isActive = idx === highlight;
+                  const isSelected = acc.id === value;
+                  return (
+                    <li key={acc.id} role="option" aria-selected={isSelected}>
+                      <button
+                        type="button"
+                        onMouseEnter={() => setHighlight(idx)}
+                        onMouseDown={(e) => {
+                          // Impede blur prematuro antes do clique seleccionar a conta
+                          e.preventDefault();
+                        }}
+                        onClick={() => pick(acc)}
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          isActive
+                            ? "bg-[#E8F0FE] text-slate-950"
+                            : isSelected
+                            ? "bg-slate-50 text-slate-900"
+                            : "text-slate-900 hover:bg-slate-50"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className="font-mono font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 shrink-0">
+                            {acc.code}
+                          </span>
+                          <span className="truncate text-slate-900">{acc.name}</span>
+                        </span>
+                        {isRecent ? (
+                          <Star className="h-3 w-3 text-amber-500 shrink-0" aria-label="Recente" />
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })
+              )}
+            </ul>
+            <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-600">
+              <span>
+                {filtered.length} conta(s){query ? ` para "${query}"` : ""}
+              </span>
+              <span className="hidden sm:inline">↑↓ navegar · Enter seleccionar</span>
+            </div>
+          </div>,
+          document.body
+        )
+      : null;
+
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
+    <div ref={containerRef} className={`relative min-w-0 ${className}`}>
       <button
+        ref={buttonRef}
         type="button"
         disabled={disabled}
         aria-label={ariaLabel}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        title={selected ? `${selected.code} — ${selected.name}` : placeholder}
         onClick={() => {
           if (disabled) return;
-          setOpen((v) => !v);
-          setHighlight(0);
-          setTimeout(() => inputRef.current?.focus(), 10);
+          if (open) {
+            setOpen(false);
+          } else {
+            openMenu();
+          }
         }}
-        className="w-full flex items-center justify-between gap-2 rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-1.5 text-left text-xs text-[#17243A] hover:border-[#16B89A] focus:outline-none focus:ring-2 focus:ring-[#16B89A]/30 disabled:bg-[#FAF8F2] cursor-pointer"
+        onKeyDown={(e) => {
+          if (disabled) return;
+          if (!open && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && e.key !== " ") {
+            e.preventDefault();
+            openMenu(e.key);
+          } else if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            e.preventDefault();
+            openMenu();
+          }
+        }}
+        className="w-full min-w-0 flex items-center justify-between gap-2 rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-1.5 text-left text-xs text-[#17243A] hover:border-[#1A73E8] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/30 disabled:bg-slate-100 disabled:text-slate-600 cursor-pointer"
       >
-        <span className="truncate">
+        <span className="flex items-center gap-1.5 min-w-0 flex-1">
           {selected ? (
             <>
-              <span className="font-mono font-semibold text-[#0F967D]">{selected.code}</span>{" "}
-              <span>— {selected.name}</span>
+              <span className="font-mono font-semibold text-emerald-800 shrink-0">
+                {selected.code}
+              </span>
+              <span className="truncate text-[#202124]">— {selected.name}</span>
             </>
           ) : (
-            <span className="text-[#7A8599]">{placeholder}</span>
+            <span className="truncate text-slate-600">{placeholder}</span>
           )}
         </span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#5A6578]" aria-hidden="true" />
+        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-600" aria-hidden="true" />
       </button>
 
-      {open ? (
-        <div className="absolute z-50 mt-1 w-full min-w-[290px] rounded-xl border border-[#DCD6C8] bg-white shadow-xl overflow-hidden">
-          <div className="flex items-center gap-2 border-b border-[#ECE8DF] px-2.5 py-2 bg-[#FAF8F2]">
-            <Search className="h-3.5 w-3.5 text-[#5A6578] shrink-0" aria-hidden="true" />
-            <input
-              ref={inputRef}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setHighlight(0);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  setHighlight((h) => Math.min(filtered.length - 1, h + 1));
-                } else if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setHighlight((h) => Math.max(0, h - 1));
-                } else if (e.key === "Enter" && filtered[highlight]) {
-                  e.preventDefault();
-                  pick(filtered[highlight]);
-                } else if (e.key === "Escape") {
-                  setOpen(false);
-                }
-              }}
-              placeholder="Código (34523), nome ou sinónimo (BAI, INSS, renda)..."
-              className="w-full bg-transparent text-xs text-[#17243A] focus:outline-none"
-            />
-          </div>
-          <ul className="max-h-60 overflow-y-auto divide-y divide-[#F3F0E9]">
-            {filtered.length === 0 ? (
-              <li className="px-3 py-3 text-xs text-[#5A6578]">
-                Nenhuma conta movimentável encontrada para &ldquo;{query}&rdquo;.
-              </li>
-            ) : (
-              filtered.map((acc, idx) => {
-                const isRecent = recentIds.includes(acc.id);
-                return (
-                  <li key={acc.id}>
-                    <button
-                      type="button"
-                      onMouseEnter={() => setHighlight(idx)}
-                      onClick={() => pick(acc)}
-                      className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
-                        idx === highlight ? "bg-[#E9F8F5] text-[#17243A]" : "hover:bg-[#FAF8F2]"
-                      }`}
-                    >
-                      <span className="truncate">
-                        <span className="font-mono font-semibold text-[#0F967D]">{acc.code}</span>{" "}
-                        <span>{acc.name}</span>
-                      </span>
-                      {isRecent ? (
-                        <Star className="h-3 w-3 text-amber-500 shrink-0" aria-label="Recente" />
-                      ) : null}
-                    </button>
-                  </li>
-                );
-              })
-            )}
-          </ul>
-        </div>
-      ) : null}
+      {dropdownPortal}
     </div>
   );
 }

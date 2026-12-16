@@ -281,7 +281,7 @@ export function FastEntryGrid({
         <button
           type="button"
           onClick={applyQuickVatSplit}
-          className="rounded-lg bg-[#0F967D] text-white px-3 py-1 font-medium cursor-pointer hover:bg-[#0D7E69]"
+          className="rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1 font-medium cursor-pointer transition-colors whitespace-nowrap"
         >
           Gerar linhas
         </button>
@@ -291,23 +291,34 @@ export function FastEntryGrid({
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         placeholder="Descrição geral do lançamento (ex.: Factura ENDE Novembro 2026)"
-        className="w-full rounded-lg border border-[#DCD6C8] px-3 py-2 text-xs"
+        className="w-full rounded-lg border border-[#DCD6C8] px-3 py-2 text-xs text-[#202124] placeholder:text-slate-500"
       />
 
       <div className="space-y-1.5">
+        <div className="hidden md:grid md:grid-cols-[minmax(250px,2.2fr)_minmax(170px,1.5fr)_132px_132px_32px] gap-2 px-1 text-[11px] font-medium text-slate-600">
+          <span>Conta (PGCA)</span>
+          <span>Histórico</span>
+          <span className="text-right">Débito (=)</span>
+          <span className="text-right">Crédito (=)</span>
+          <span className="sr-only">Acções</span>
+        </div>
         {lines.map((line, idx) => (
-          <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
-            <div className="col-span-12 sm:col-span-5">
+          <div
+            key={idx}
+            className="grid grid-cols-12 md:grid-cols-[minmax(250px,2.2fr)_minmax(170px,1.5fr)_132px_132px_32px] gap-2 items-center"
+          >
+            <div className="col-span-12 md:col-span-1 min-w-0">
               <AccountCombobox
                 accounts={accounts}
                 value={line.accountId}
                 companyId={companyId}
+                ariaLabel={`Conta da linha ${idx + 1}`}
                 onChange={(id) =>
                   setLines((prev) => prev.map((r, i) => (i === idx ? { ...r, accountId: id } : r)))
                 }
               />
             </div>
-            <div className="col-span-6 sm:col-span-3">
+            <div className="col-span-12 md:col-span-1 min-w-0">
               <input
                 value={line.description}
                 onChange={(e) =>
@@ -316,10 +327,10 @@ export function FastEntryGrid({
                   )
                 }
                 placeholder="Histórico da linha"
-                className="w-full rounded-lg border border-[#DCD6C8] px-2 py-1.5 text-xs"
+                className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-1.5 text-xs text-[#202124] placeholder:text-slate-500"
               />
             </div>
-            <div className="col-span-3 sm:col-span-1.5">
+            <div className="col-span-5 md:col-span-1 min-w-0">
               <input
                 value={line.debitKz}
                 onChange={(e) => {
@@ -338,10 +349,10 @@ export function FastEntryGrid({
                   );
                 }}
                 placeholder="Débito (=)"
-                className="w-full rounded-lg border border-[#DCD6C8] px-2 py-1.5 text-xs text-right font-mono"
+                className="w-full rounded-lg border border-[#DCD6C8] px-2 py-1.5 text-xs text-right font-mono tabular-nums text-[#202124] placeholder:text-slate-500"
               />
             </div>
-            <div className="col-span-2 sm:col-span-2">
+            <div className="col-span-5 md:col-span-1 min-w-0">
               <input
                 value={line.creditKz}
                 onChange={(e) => {
@@ -360,16 +371,16 @@ export function FastEntryGrid({
                   );
                 }}
                 placeholder="Crédito (=)"
-                className="w-full rounded-lg border border-[#DCD6C8] px-2 py-1.5 text-xs text-right font-mono"
+                className="w-full rounded-lg border border-[#DCD6C8] px-2 py-1.5 text-xs text-right font-mono tabular-nums text-[#202124] placeholder:text-slate-500"
               />
             </div>
-            <div className="col-span-1 flex justify-end">
+            <div className="col-span-2 md:col-span-1 flex justify-end">
               {lines.length > 2 ? (
                 <button
                   type="button"
                   aria-label="Remover linha"
                   onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}
-                  className="p-1 text-[#5A6578] hover:text-rose-600 cursor-pointer"
+                  className="p-1 text-slate-600 hover:text-rose-700 cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
@@ -380,13 +391,13 @@ export function FastEntryGrid({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#ECE8DF] text-xs">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() =>
               setLines((prev) => [...prev, { accountId: "", description: "", debitKz: "", creditKz: "" }])
             }
-            className="inline-flex items-center gap-1 rounded-lg border border-[#DCD6C8] px-2.5 py-1.5 hover:bg-[#FAF8F2] cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#DCD6C8] px-2.5 py-1.5 hover:bg-[#FAF8F2] cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Linha (Alt+N)
@@ -410,7 +421,7 @@ export function FastEntryGrid({
           type="button"
           disabled={busy || totalDebitMinor <= 0 || diffMinor !== 0}
           onClick={handleSave}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#17243A] text-white px-4 py-1.5 font-medium hover:bg-[#223454] cursor-pointer disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1A73E8] hover:bg-[#1557B0] text-white px-4 py-1.5 font-medium cursor-pointer disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:hover:bg-slate-200 disabled:opacity-100 disabled:cursor-not-allowed whitespace-nowrap transition-colors"
         >
           <Save className="h-3.5 w-3.5" aria-hidden="true" />
           Guardar Rascunho (Ctrl+S)

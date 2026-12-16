@@ -39,7 +39,15 @@ interface NavSessionProps {
   workspace: { id: string; name: string; slug: string; defaultCurrency: string; isDemo: boolean };
   license?: AuthLicenseSummary | null;
   role: Role;
-  workspaces: { id: string; name: string; slug: string; role: Role; isDemo: boolean }[];
+  workspaces: {
+    id: string;
+    name: string;
+    slug: string;
+    role: Role;
+    isDemo: boolean;
+    nif?: string;
+    companyCount?: number;
+  }[];
   storage: StorageMode;
   children: React.ReactNode;
 }
@@ -144,15 +152,30 @@ export function AppShell({
 
   const initials = getInitials(user.name);
 
-  // Desambiguar escritórios com o mesmo nome no selector (evita "Empresa, Lda" repetido sem identificação)
+  // Desambiguar escritórios com o mesmo nome no selector com NIF ou contagem de empresas
   const workspaceNameCounts = workspaces.reduce<Record<string, number>>((acc, w) => {
     const k = w.name.trim().toLowerCase();
     acc[k] = (acc[k] ?? 0) + 1;
     return acc;
   }, {});
-  const formatWorkspaceOption = (w: { name: string; slug: string }) => {
+  const formatWorkspaceOption = (w: {
+    name: string;
+    slug: string;
+    isDemo?: boolean;
+    nif?: string;
+    companyCount?: number;
+  }) => {
     const count = workspaceNameCounts[w.name.trim().toLowerCase()] ?? 0;
-    return count > 1 ? `${w.name} (${w.slug.slice(-6)})` : w.name;
+    const demoTag = w.isDemo && !/demo/i.test(w.name) ? " [Demo]" : "";
+    if (count > 1) {
+      if (w.nif) return `${w.name} · NIF ${w.nif}${demoTag}`;
+      const empLabel =
+        typeof w.companyCount === "number"
+          ? `${w.companyCount} emp.`
+          : w.slug.slice(-6);
+      return `${w.name} · ${empLabel} (#${w.slug.slice(-4)})${demoTag}`;
+    }
+    return `${w.name}${demoTag}`;
   };
 
   function renderLink(
@@ -280,13 +303,20 @@ export function AppShell({
         </nav>
 
         {!sidebarCollapsed && workspaces.length > 1 ? (
-          <div className="px-3 py-3 border-t border-[#E8EAED]">
+          <div className="px-3 py-3 border-t border-[#E8EAED] space-y-1">
+            <label
+              htmlFor="desktop-workspace-switcher"
+              className="block px-1 text-[11px] font-medium text-slate-600"
+            >
+              Escritório activo
+            </label>
             <select
+              id="desktop-workspace-switcher"
               aria-label="Mudar de escritório"
               disabled={switching}
               value={workspace.id}
               onChange={(e) => handleSwitchWorkspace(e.target.value)}
-              className="w-full rounded-full border border-[#DADCE0] bg-white px-3 py-1.5 text-xs text-[#3C4043] cursor-pointer"
+              className="w-full rounded-xl border border-[#DADCE0] bg-white px-3 py-1.5 text-xs text-[#202124] cursor-pointer"
             >
               {workspaces.map((ws) => (
                 <option key={ws.id} value={ws.id}>
@@ -464,19 +494,28 @@ export function AppShell({
               <p className="text-xs font-medium text-[#202124] truncate">{user.name}</p>
               <p className="text-[11px] text-[#5F6368] truncate">{workspace.name}</p>
               {workspaces.length > 1 ? (
-                <select
-                  aria-label="Mudar de escritório"
-                  disabled={switching}
-                  value={workspace.id}
-                  onChange={(e) => handleSwitchWorkspace(e.target.value)}
-                  className="mt-2 w-full rounded-full border border-[#DADCE0] bg-white px-3 py-2 text-xs text-[#202124]"
-                >
-                  {workspaces.map((ws) => (
-                    <option key={ws.id} value={ws.id}>
-                      {ws.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="mt-2 space-y-1">
+                  <label
+                    htmlFor="mobile-workspace-switcher"
+                    className="block text-[11px] font-medium text-slate-600"
+                  >
+                    Escritório activo
+                  </label>
+                  <select
+                    id="mobile-workspace-switcher"
+                    aria-label="Mudar de escritório"
+                    disabled={switching}
+                    value={workspace.id}
+                    onChange={(e) => handleSwitchWorkspace(e.target.value)}
+                    className="w-full rounded-xl border border-[#DADCE0] bg-white px-3 py-2 text-xs text-[#202124]"
+                  >
+                    {workspaces.map((ws) => (
+                      <option key={ws.id} value={ws.id}>
+                        {formatWorkspaceOption(ws)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               ) : null}
             </div>
 

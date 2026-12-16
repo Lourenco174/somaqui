@@ -101,6 +101,8 @@ export interface AuthContext {
     slug: string;
     role: Role;
     isDemo: boolean;
+    nif?: string;
+    companyCount?: number;
   }[];
 }
 
@@ -254,6 +256,7 @@ async function buildAuthContext(
       workspaceId: workspaces.id,
       workspaceName: workspaces.name,
       workspaceSlug: workspaces.slug,
+      workspaceNif: workspaces.nif,
       defaultCurrency: workspaces.defaultCurrency,
       isDemo: workspaces.isDemo,
       role: workspaceMembers.role,
@@ -270,14 +273,52 @@ async function buildAuthContext(
 
   if (memberships.length === 0) return null;
 
-  const active =
-    memberships.find((m) => m.workspaceId === params.activeWorkspaceId) ?? memberships[0];
+  const memberWsIds = memberships.map((m) => m.workspaceId);
+  const [allMemberLicenses, activeCompanyRows] = await Promise.all([
+    db
+      .select()
+      .from(workspaceLicenses)
+      .where(inArray(workspaceLicenses.workspaceId, memberWsIds)),
+    db
+      .select({ workspaceId: companies.workspaceId })
+      .from(companies)
+      .where(and(inArray(companies.workspaceId, memberWsIds), eq(companies.status, "ACTIVE"))),
+  ]);
 
-  const [licRow] = await db
-    .select()
-    .from(workspaceLicenses)
-    .where(eq(workspaceLicenses.workspaceId, active.workspaceId))
-    .limit(1);
+  const licenseByWsId = new Map(allMemberLicenses.map((l) => [l.workspaceId, l]));
+  const activeCompanyCountByWs = new Map<string, number>();
+  for (const row of activeCompanyRows) {
+    activeCompanyCountByWs.set(
+      row.workspaceId,
+      (activeCompanyCountByWs.get(row.workspaceId) ?? 0) + 1
+    );
+  }
+
+  // Ocultar do selector de escritórios ambientes suspensos (salvo se for o escritório activo ou único)
+  const nonSuspendedMemberships = memberships.filter(
+    (m) => licenseByWsId.get(m.workspaceId)?.status !== "SUSPENDED"
+  );
+  const defaultPool = nonSuspendedMemberships.length > 0 ? nonSuspendedMemberships : memberships;
+
+  const active =
+    memberships.find((m) => m.workspaceId === params.activeWorkspaceId) ?? defaultPool[0];
+
+  const visibleSwitcherMemberships = memberships
+    .filter(
+      (m) =>
+        m.workspaceId === active.workspaceId ||
+        licenseByWsId.get(m.workspaceId)?.status !== "SUSPENDED"
+    )
+    .sort((a, b) => {
+      if (a.isDemo !== b.isDemo) return a.isDemo ? 1 : -1;
+      const countDiff =
+        (activeCompanyCountByWs.get(b.workspaceId) ?? 0) -
+        (activeCompanyCountByWs.get(a.workspaceId) ?? 0);
+      if (countDiff !== 0) return countDiff;
+      return a.workspaceName.localeCompare(b.workspaceName, "pt");
+    });
+
+  const licRow = licenseByWsId.get(active.workspaceId);
 
   let license: AuthLicenseSummary | null = null;
   if (licRow) {
@@ -337,12 +378,14 @@ async function buildAuthContext(
     role: active.role as Role,
     allCompanies: active.role === "ADMIN" || active.allCompanies,
     allowedCompanyIds,
-    workspaces: memberships.map((m) => ({
+    workspaces: visibleSwitcherMemberships.map((m) => ({
       id: m.workspaceId,
       name: m.workspaceName,
       slug: m.workspaceSlug,
       role: m.role as Role,
       isDemo: m.isDemo,
+      nif: m.workspaceNif || undefined,
+      companyCount: activeCompanyCountByWs.get(m.workspaceId) ?? 0,
     })),
   };
 }

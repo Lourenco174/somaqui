@@ -294,7 +294,7 @@ export default function EquipaPage() {
             Forma recomendada em produção: o colaborador define a sua própria palavra-passe forte
             (12+ caracteres) sem partilha de credenciais em texto simples.
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold mb-1">Nome completo</label>
               <input
@@ -314,14 +314,14 @@ export default function EquipaPage() {
                 className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
               />
             </div>
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-xs font-semibold mb-1">Perfil</label>
               <select
                 value={invRole}
                 onChange={(e) => setInvRole(e.target.value as any)}
-                className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-[#D8D3C8] bg-white px-3 py-2 text-sm"
               >
-                <option value="ADMIN">Administrador</option>
+                <option value="ADMIN">Administrador do escritório</option>
                 <option value="ACCOUNTANT">Contabilista / Supervisor</option>
                 <option value="TECHNICIAN">Técnico contabilístico</option>
               </select>
@@ -363,7 +363,7 @@ export default function EquipaPage() {
 
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0E8A73] hover:bg-[#0B715E] px-4 py-2 text-sm font-semibold text-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-4 py-2 text-sm font-semibold text-white cursor-pointer transition-colors"
           >
             <Mail className="h-4 w-4" /> Gerar link de convite único
           </button>
@@ -653,7 +653,7 @@ export default function EquipaPage() {
                     aria-label={`Perfil de ${m.name}`}
                     value={m.role}
                     onChange={(e) => handleUpdateRole(m.memberId, e.target.value)}
-                    className="rounded-lg border border-[#E5E1D7] bg-[#FAF8F2] px-2.5 py-1.5 text-xs font-medium"
+                    className="min-w-[230px] rounded-lg border border-[#E5E1D7] bg-[#FAF8F2] px-2.5 py-1.5 text-xs font-medium"
                   >
                     {Object.entries(ROLE_LABELS).map(([k, v]) => (
                       <option key={k} value={k}>

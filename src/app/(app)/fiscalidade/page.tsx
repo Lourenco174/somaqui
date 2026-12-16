@@ -689,7 +689,7 @@ export default function FiscalidadePage() {
             aria-label="Empresa"
             value={companyId}
             onChange={(e) => setCompanyId(e.target.value)}
-            className="rounded-lg border border-[#DCD6C8] bg-white px-3 py-2 text-sm text-[#17243A]"
+            className="min-w-[260px] rounded-lg border border-[#DCD6C8] bg-white px-3 py-2 text-sm text-[#17243A]"
           >
             {companies.map((c) => (
               <option key={c.id} value={c.id}>
@@ -701,7 +701,7 @@ export default function FiscalidadePage() {
             aria-label="Período"
             value={periodId}
             onChange={(e) => setPeriodId(e.target.value)}
-            className="rounded-lg border border-[#DCD6C8] bg-white px-3 py-2 text-sm text-[#17243A]"
+            className="min-w-[210px] rounded-lg border border-[#DCD6C8] bg-white px-3 py-2 text-sm text-[#17243A]"
           >
             {periods.map((p) => (
               <option key={p.id} value={p.id}>
@@ -853,7 +853,7 @@ export default function FiscalidadePage() {
                   type="button"
                   disabled={busy}
                   onClick={handleGenerateVatDraft}
-                  className="rounded-lg bg-[#17243A] text-white px-3 py-1.5 text-xs font-medium hover:bg-[#223454] cursor-pointer disabled:opacity-50"
+                  className="rounded-lg bg-[#1A73E8] hover:bg-[#1557B0] disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:opacity-100 text-white px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap transition-colors"
                 >
                   Gerar rascunho de apuramento IVA
                 </button>
@@ -877,7 +877,7 @@ export default function FiscalidadePage() {
               type="button"
               disabled={busy || !agtCsv.trim()}
               onClick={handleReconcileAgt}
-              className="rounded-lg border border-[#17243A] text-[#17243A] px-3 py-1.5 text-xs font-medium hover:bg-[#FAF8F2] cursor-pointer disabled:opacity-50"
+              className="rounded-lg border border-[#17243A] bg-white text-[#17243A] hover:bg-[#FAF8F2] disabled:bg-slate-200 disabled:text-slate-600 disabled:border-slate-300 disabled:hover:bg-slate-200 disabled:opacity-100 disabled:cursor-not-allowed px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors"
             >
               Cruzar DP AGT vs Contabilidade
             </button>
@@ -901,72 +901,120 @@ export default function FiscalidadePage() {
                 </a>
               ) : null}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <select
-                value={whForm.taxType}
-                onChange={(e) => setWhForm({ ...whForm, taxType: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              >
-                <option value="II_6_5">Imposto Industrial 6,5% (Serviços)</option>
-                <option value="AUTO_FATURACAO">Auto-Faturação (2% Bens / 6,5% Serv.)</option>
-                <option value="IP_RENDA">Imposto Predial Rendas (15%)</option>
-                <option value="IAC">IAC (15% Secção A / 10% Secção B)</option>
-                <option value="IMPOSTO_SELO">Imposto de Selo (1%)</option>
-              </select>
-              <select
-                value={whForm.regime}
-                onChange={(e) => setWhForm({ ...whForm, regime: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              >
-                <option value="RESIDENT">Residente / Provisório</option>
-                <option value="NON_RESIDENT">Não Residente / Liberatório</option>
-                <option value="GOODS">Auto-Fat.: Bens (2%)</option>
-                <option value="SERVICES">Auto-Fat.: Serviços (6,5%)</option>
-                <option value="SECTION_A">IAC Secção A (15%)</option>
-                <option value="SECTION_B">IAC Secção B (10%)</option>
-              </select>
-              <input
-                required
-                placeholder="Nome do beneficiário"
-                value={whForm.counterpartyName}
-                onChange={(e) => setWhForm({ ...whForm, counterpartyName: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              />
-              <input
-                required
-                placeholder="NIF do beneficiário"
-                value={whForm.counterpartyNif}
-                onChange={(e) => setWhForm({ ...whForm, counterpartyNif: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              />
-              <input
-                placeholder="N.º Documento (ex.: FT 2026/12)"
-                value={whForm.documentNumber}
-                onChange={(e) => setWhForm({ ...whForm, documentNumber: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              />
-              <input
-                type="date"
-                value={whForm.documentDate}
-                onChange={(e) => setWhForm({ ...whForm, documentDate: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              />
-              <input
-                required
-                placeholder="Valor Base (Kz)"
-                value={whForm.grossKz}
-                onChange={(e) => setWhForm({ ...whForm, grossKz: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              />
-              <select
-                value={whForm.vatCaptiveRateBps}
-                onChange={(e) => setWhForm({ ...whForm, vatCaptiveRateBps: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              >
-                <option value="0">Sem IVA Cativo</option>
-                <option value="5000">IVA Cativo 50%</option>
-                <option value="10000">IVA Cativo 100%</option>
-              </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end text-xs">
+              <div className="space-y-1">
+                <label htmlFor="wh-tax-type" className="block font-medium text-slate-700">
+                  Tipo de imposto / retenção
+                </label>
+                <select
+                  id="wh-tax-type"
+                  value={whForm.taxType}
+                  onChange={(e) => setWhForm({ ...whForm, taxType: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-2"
+                >
+                  <option value="II_6_5">Imposto Industrial 6,5% (Serviços)</option>
+                  <option value="AUTO_FATURACAO">Auto-Faturação (2% Bens / 6,5% Serv.)</option>
+                  <option value="IP_RENDA">Imposto Predial Rendas (15%)</option>
+                  <option value="IAC">IAC (15% Secção A / 10% Secção B)</option>
+                  <option value="IMPOSTO_SELO">Imposto de Selo (1%)</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="wh-regime" className="block font-medium text-slate-700">
+                  Regime / Enquadramento
+                </label>
+                <select
+                  id="wh-regime"
+                  value={whForm.regime}
+                  onChange={(e) => setWhForm({ ...whForm, regime: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-2"
+                >
+                  <option value="RESIDENT">Residente / Provisório</option>
+                  <option value="NON_RESIDENT">Não Residente / Liberatório</option>
+                  <option value="GOODS">Auto-Fat.: Bens (2%)</option>
+                  <option value="SERVICES">Auto-Fat.: Serviços (6,5%)</option>
+                  <option value="SECTION_A">IAC Secção A (15%)</option>
+                  <option value="SECTION_B">IAC Secção B (10%)</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="wh-name" className="block font-medium text-slate-700">
+                  Nome do beneficiário
+                </label>
+                <input
+                  id="wh-name"
+                  required
+                  placeholder="Nome do beneficiário"
+                  value={whForm.counterpartyName}
+                  onChange={(e) => setWhForm({ ...whForm, counterpartyName: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="wh-nif" className="block font-medium text-slate-700">
+                  NIF do beneficiário
+                </label>
+                <input
+                  id="wh-nif"
+                  required
+                  placeholder="NIF do beneficiário"
+                  value={whForm.counterpartyNif}
+                  onChange={(e) => setWhForm({ ...whForm, counterpartyNif: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2 font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="wh-doc-num" className="block font-medium text-slate-700">
+                  N.º do documento
+                </label>
+                <input
+                  id="wh-doc-num"
+                  placeholder="N.º Documento (ex.: FT 2026/12)"
+                  value={whForm.documentNumber}
+                  onChange={(e) => setWhForm({ ...whForm, documentNumber: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="wh-doc-date" className="block font-medium text-slate-700">
+                  Data do documento
+                </label>
+                <input
+                  id="wh-doc-date"
+                  type="date"
+                  value={whForm.documentDate}
+                  onChange={(e) => setWhForm({ ...whForm, documentDate: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="wh-gross" className="block font-medium text-slate-700">
+                  Valor base (Kz)
+                </label>
+                <input
+                  id="wh-gross"
+                  required
+                  placeholder="Valor Base (Kz)"
+                  value={whForm.grossKz}
+                  onChange={(e) => setWhForm({ ...whForm, grossKz: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="wh-vat-captive" className="block font-medium text-slate-700">
+                  IVA Cativo
+                </label>
+                <select
+                  id="wh-vat-captive"
+                  value={whForm.vatCaptiveRateBps}
+                  onChange={(e) => setWhForm({ ...whForm, vatCaptiveRateBps: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-2"
+                >
+                  <option value="0">Sem IVA Cativo</option>
+                  <option value="5000">IVA Cativo 50%</option>
+                  <option value="10000">IVA Cativo 100%</option>
+                </select>
+              </div>
             </div>
             <button
               type="submit"
@@ -1036,87 +1084,143 @@ export default function FiscalidadePage() {
                 type="button"
                 disabled={busy || !periodId || (payrollData?.employees?.length ?? 0) === 0}
                 onClick={handleProcessPayroll}
-                className="rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white px-4 py-2 text-xs font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                className="rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:hover:bg-slate-200 disabled:opacity-100 disabled:cursor-not-allowed text-white px-4 py-2 text-xs font-medium cursor-pointer whitespace-nowrap transition-colors"
               >
                 {busy
                   ? "A processar folha..."
                   : `Processar Folha (${payrollData?.employees?.length ?? 0}) + Gerar Lançamento`}
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
-              <input
-                required
-                placeholder="Código (ex.: COL-01)"
-                value={empForm.code}
-                onChange={(e) => setEmpForm({ ...empForm, code: e.target.value })}
-                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
-              />
-              <input
-                required
-                placeholder="Nome completo"
-                value={empForm.fullName}
-                onChange={(e) => setEmpForm({ ...empForm, fullName: e.target.value })}
-                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
-              />
-              <input
-                placeholder="NIF / BI"
-                value={empForm.nif}
-                onChange={(e) => setEmpForm({ ...empForm, nif: e.target.value })}
-                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
-              />
-              <input
-                required
-                placeholder="Salário Base (Kz)"
-                value={empForm.baseSalaryKz}
-                onChange={(e) => setEmpForm({ ...empForm, baseSalaryKz: e.target.value })}
-                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
-              />
-              <input
-                placeholder="Sub. Alimentação (Kz)"
-                value={empForm.foodKz}
-                onChange={(e) => setEmpForm({ ...empForm, foodKz: e.target.value })}
-                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
-              />
-              <input
-                placeholder="Sub. Transporte (Kz)"
-                value={empForm.transportKz}
-                onChange={(e) => setEmpForm({ ...empForm, transportKz: e.target.value })}
-                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
-              />
-              <input
-                placeholder="Abono Família (Kz)"
-                value={empForm.familyKz}
-                onChange={(e) => setEmpForm({ ...empForm, familyKz: e.target.value })}
-                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
-              />
-              <select
-                aria-label="Categoria PGCA do colaborador"
-                value={empForm.roleType}
-                onChange={(e) =>
-                  setEmpForm({
-                    ...empForm,
-                    roleType: e.target.value === "BOARD_MEMBER" ? "BOARD_MEMBER" : "EMPLOYEE",
-                  })
-                }
-                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
-              >
-                <option value="EMPLOYEE">Empregado (72.2 / 36.1.2)</option>
-                <option value="BOARD_MEMBER">Órgão Social (72.1 / 36.1.1)</option>
-              </select>
-              <select
-                value={empForm.irtExemptReason}
-                onChange={(e) => setEmpForm({ ...empForm, irtExemptReason: e.target.value })}
-                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
-              >
-                <option value="NONE">Regime normal IRT</option>
-                <option value="OVER_60">Isento IRT (&gt; 60 anos)</option>
-                <option value="VETERAN">Isento IRT (Antigo Combatente)</option>
-                <option value="DISABILITY_50">Isento IRT (Invalidez ≥ 50%)</option>
-              </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end text-xs">
+              <div className="space-y-1">
+                <label htmlFor="emp-code" className="block font-medium text-slate-700">
+                  Código do colaborador
+                </label>
+                <input
+                  id="emp-code"
+                  required
+                  placeholder="Código (ex.: COL-01)"
+                  value={empForm.code}
+                  onChange={(e) => setEmpForm({ ...empForm, code: e.target.value })}
+                  className="w-full rounded-lg border border-[#DADCE0] px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="emp-name" className="block font-medium text-slate-700">
+                  Nome completo
+                </label>
+                <input
+                  id="emp-name"
+                  required
+                  placeholder="Nome completo"
+                  value={empForm.fullName}
+                  onChange={(e) => setEmpForm({ ...empForm, fullName: e.target.value })}
+                  className="w-full rounded-lg border border-[#DADCE0] px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="emp-nif" className="block font-medium text-slate-700">
+                  NIF / BI
+                </label>
+                <input
+                  id="emp-nif"
+                  placeholder="NIF / BI"
+                  value={empForm.nif}
+                  onChange={(e) => setEmpForm({ ...empForm, nif: e.target.value })}
+                  className="w-full rounded-lg border border-[#DADCE0] px-2.5 py-2 font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="emp-base" className="block font-medium text-slate-700">
+                  Salário base (Kz)
+                </label>
+                <input
+                  id="emp-base"
+                  required
+                  placeholder="Salário Base (Kz)"
+                  value={empForm.baseSalaryKz}
+                  onChange={(e) => setEmpForm({ ...empForm, baseSalaryKz: e.target.value })}
+                  className="w-full rounded-lg border border-[#DADCE0] px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="emp-food" className="block font-medium text-slate-700">
+                  Subsídio de alimentação (Kz)
+                </label>
+                <input
+                  id="emp-food"
+                  placeholder="Sub. Alimentação (Kz)"
+                  value={empForm.foodKz}
+                  onChange={(e) => setEmpForm({ ...empForm, foodKz: e.target.value })}
+                  className="w-full rounded-lg border border-[#DADCE0] px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="emp-transport" className="block font-medium text-slate-700">
+                  Subsídio de transporte (Kz)
+                </label>
+                <input
+                  id="emp-transport"
+                  placeholder="Sub. Transporte (Kz)"
+                  value={empForm.transportKz}
+                  onChange={(e) => setEmpForm({ ...empForm, transportKz: e.target.value })}
+                  className="w-full rounded-lg border border-[#DADCE0] px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="emp-family" className="block font-medium text-slate-700">
+                  Abono de família (Kz)
+                </label>
+                <input
+                  id="emp-family"
+                  placeholder="Abono Família (Kz)"
+                  value={empForm.familyKz}
+                  onChange={(e) => setEmpForm({ ...empForm, familyKz: e.target.value })}
+                  className="w-full rounded-lg border border-[#DADCE0] px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="emp-role-type" className="block font-medium text-slate-700">
+                  Categoria PGCA
+                </label>
+                <select
+                  id="emp-role-type"
+                  aria-label="Categoria PGCA do colaborador"
+                  value={empForm.roleType}
+                  onChange={(e) =>
+                    setEmpForm({
+                      ...empForm,
+                      roleType: e.target.value === "BOARD_MEMBER" ? "BOARD_MEMBER" : "EMPLOYEE",
+                    })
+                  }
+                  className="w-full rounded-lg border border-[#DADCE0] bg-white px-2.5 py-2"
+                >
+                  <option value="EMPLOYEE">Empregado (72.2 / 36.1.2)</option>
+                  <option value="BOARD_MEMBER">Órgão Social (72.1 / 36.1.1)</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="emp-irt" className="block font-medium text-slate-700">
+                  Enquadramento IRT
+                </label>
+                <select
+                  id="emp-irt"
+                  value={empForm.irtExemptReason}
+                  onChange={(e) => setEmpForm({ ...empForm, irtExemptReason: e.target.value })}
+                  className="w-full rounded-lg border border-[#DADCE0] bg-white px-2.5 py-2"
+                >
+                  <option value="NONE">Regime normal IRT</option>
+                  <option value="OVER_60">Isento IRT (&gt; 60 anos)</option>
+                  <option value="VETERAN">Isento IRT (Antigo Combatente)</option>
+                  <option value="DISABILITY_50">Isento IRT (Invalidez ≥ 50%)</option>
+                </select>
+              </div>
+            </div>
+            <div>
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-full bg-[#1A73E8] hover:bg-[#1557B0] text-white px-4 py-2 font-medium cursor-pointer disabled:opacity-50"
+                className="rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:opacity-100 text-white px-4 py-2 text-xs font-medium cursor-pointer transition-colors"
               >
                 {busy ? "A adicionar..." : "+ Adicionar colaborador"}
               </button>
@@ -1339,9 +1443,9 @@ export default function FiscalidadePage() {
         <div className="space-y-4">
           <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4">
             <h2 className="text-sm font-semibold">Apuramento de Imposto Industrial — Exercício {fiscalYear}</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end text-xs">
               <label className="space-y-1">
-                <span>Multas e coimas não dedutíveis (Kz)</span>
+                <span className="block font-medium text-slate-700">Multas e coimas não dedutíveis (Kz)</span>
                 <input
                   value={iiAdj.finesKz}
                   onChange={(e) => setIiAdj({ ...iiAdj, finesKz: e.target.value })}
@@ -1349,7 +1453,7 @@ export default function FiscalidadePage() {
                 />
               </label>
               <label className="space-y-1">
-                <span>Despesas de representação (Kz)</span>
+                <span className="block font-medium text-slate-700">Despesas de representação (Kz)</span>
                 <input
                   value={iiAdj.representationKz}
                   onChange={(e) => setIiAdj({ ...iiAdj, representationKz: e.target.value })}
@@ -1357,7 +1461,7 @@ export default function FiscalidadePage() {
                 />
               </label>
               <label className="space-y-1">
-                <span>Desp. indevidamente documentadas — Autón. 2% (Kz)</span>
+                <span className="block font-medium text-slate-700">Desp. ind. doc. · Autón. 2% (Kz)</span>
                 <input
                   value={iiAdj.improperDocKz}
                   onChange={(e) => setIiAdj({ ...iiAdj, improperDocKz: e.target.value })}
@@ -1365,7 +1469,7 @@ export default function FiscalidadePage() {
                 />
               </label>
               <label className="space-y-1">
-                <span>Desp. não documentadas — Autón. 4% (Kz)</span>
+                <span className="block font-medium text-slate-700">Desp. não doc. · Autón. 4% (Kz)</span>
                 <input
                   value={iiAdj.undocumentedKz}
                   onChange={(e) => setIiAdj({ ...iiAdj, undocumentedKz: e.target.value })}
@@ -1373,7 +1477,7 @@ export default function FiscalidadePage() {
                 />
               </label>
               <label className="space-y-1">
-                <span>Pagamento Provisório 2% efectuado (Kz)</span>
+                <span className="block font-medium text-slate-700">Pagamento Provisório 2% (Kz)</span>
                 <input
                   value={iiAdj.provisionalPaidKz}
                   onChange={(e) => setIiAdj({ ...iiAdj, provisionalPaidKz: e.target.value })}
@@ -1381,45 +1485,47 @@ export default function FiscalidadePage() {
                 />
               </label>
               <label className="space-y-1">
-                <span>Crédito Retenções 6,5% suportadas (Kz)</span>
+                <span className="block font-medium text-slate-700">Crédito Retenções 6,5% suportadas (Kz)</span>
                 <input
                   value={iiAdj.withholdingsCreditKz}
                   onChange={(e) => setIiAdj({ ...iiAdj, withholdingsCreditKz: e.target.value })}
                   className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
                 />
-                {(iiData?.suggestedWithholdingsCreditMinor ?? 0) > 0 ? (
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#0E8A73]">
-                    <span>
-                      Saldo devedor{" "}
-                      {(iiData?.withholdingCreditAccounts ?? [])
-                        .map((a: any) => a.code)
-                        .join(" + ") || "34.1.*"}
-                      : {formatKz(iiData.suggestedWithholdingsCreditMinor)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setIiAdj({
-                          ...iiAdj,
-                          withholdingsCreditKz: (iiData.suggestedWithholdingsCreditMinor / 100)
-                            .toFixed(2)
-                            .replace(/\.00$/, ""),
-                        })
-                      }
-                      className="underline hover:text-[#17243A] cursor-pointer"
-                    >
-                      Repor saldo
-                    </button>
-                  </div>
-                ) : null}
               </label>
             </div>
+            {(iiData?.suggestedWithholdingsCreditMinor ?? 0) > 0 ? (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+                <span>
+                  Pré-preenchido com o saldo devedor acumulado da conta{" "}
+                  <strong className="font-mono">
+                    {(iiData?.withholdingCreditAccounts ?? [])
+                      .map((a: any) => a.code)
+                      .join(" + ") || "34.1.1"}
+                  </strong>
+                  : <strong>{formatKz(iiData.suggestedWithholdingsCreditMinor)}</strong> (editável).
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setIiAdj({
+                      ...iiAdj,
+                      withholdingsCreditKz: (iiData.suggestedWithholdingsCreditMinor / 100)
+                        .toFixed(2)
+                        .replace(/\.00$/, ""),
+                    })
+                  }
+                  className="font-semibold underline hover:text-emerald-800 cursor-pointer whitespace-nowrap"
+                >
+                  Repor saldo 34.1.1
+                </button>
+              </div>
+            ) : null}
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => handleCalcIndustrialTax(false)}
-                className="rounded-lg bg-[#17243A] text-white px-4 py-2 text-xs font-medium cursor-pointer"
+                className="rounded-lg bg-[#1A73E8] hover:bg-[#1557B0] disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:opacity-100 text-white px-4 py-2 text-xs font-medium cursor-pointer transition-colors"
               >
                 Calcular Modelo 1 / Simplificado
               </button>
@@ -1427,7 +1533,7 @@ export default function FiscalidadePage() {
                 type="button"
                 disabled={busy || !periodId}
                 onClick={() => handleCalcIndustrialTax(true)}
-                className="rounded-lg bg-[#0F967D] text-white px-4 py-2 text-xs font-medium cursor-pointer"
+                className="rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:hover:bg-slate-200 disabled:opacity-100 disabled:cursor-not-allowed text-white px-4 py-2 text-xs font-medium cursor-pointer transition-colors"
               >
                 Calcular + Gerar Rascunho 87.1
               </button>
@@ -1491,14 +1597,14 @@ export default function FiscalidadePage() {
                   type="button"
                   disabled={busy || !periodId}
                   onClick={handleRunDepreciation}
-                  className="rounded-lg bg-[#0F967D] text-white px-3 py-1.5 text-xs font-medium cursor-pointer"
+                  className="rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:hover:bg-slate-200 disabled:opacity-100 disabled:cursor-not-allowed text-white px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap transition-colors"
                 >
                   Amortizar Mês + Rascunho 73/18
                 </button>
                 {companyId ? (
                   <a
                     href={`/api/fiscal/fixed-assets?companyId=${companyId}&format=pdf`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#DCD6C8] px-3 py-1.5 text-xs"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#DCD6C8] px-3 py-1.5 text-xs whitespace-nowrap"
                   >
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     Mapa PDF
@@ -1506,51 +1612,87 @@ export default function FiscalidadePage() {
                 ) : null}
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
-              <input
-                required
-                placeholder="Código (IMOB-01)"
-                value={assetForm.assetCode}
-                onChange={(e) => setAssetForm({ ...assetForm, assetCode: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              />
-              <input
-                required
-                placeholder="Descrição do bem"
-                value={assetForm.description}
-                onChange={(e) => setAssetForm({ ...assetForm, description: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              />
-              <select
-                value={assetForm.categoryCode}
-                onChange={(e) => setAssetForm({ ...assetForm, categoryCode: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              >
-                {(assetsData?.catalog?.categories ?? []).map((c: any) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} — {c.label} (máx. {(c.maxRateBps / 100).toFixed(2)}%)
-                  </option>
-                ))}
-              </select>
-              <input
-                type="date"
-                value={assetForm.acquisitionDate}
-                onChange={(e) => setAssetForm({ ...assetForm, acquisitionDate: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              />
-              <input
-                required
-                placeholder="Custo Aquisição (Kz)"
-                value={assetForm.costKz}
-                onChange={(e) => setAssetForm({ ...assetForm, costKz: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              />
-              <input
-                placeholder="Taxa cont. % (opcional)"
-                value={assetForm.accountingRatePct}
-                onChange={(e) => setAssetForm({ ...assetForm, accountingRatePct: e.target.value })}
-                className="rounded-lg border border-[#DCD6C8] px-2.5 py-2"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end text-xs">
+              <div className="space-y-1">
+                <label htmlFor="asset-code" className="block font-medium text-slate-700">
+                  Código do bem
+                </label>
+                <input
+                  id="asset-code"
+                  required
+                  placeholder="Código (IMOB-01)"
+                  value={assetForm.assetCode}
+                  onChange={(e) => setAssetForm({ ...assetForm, assetCode: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="asset-desc" className="block font-medium text-slate-700">
+                  Descrição do bem
+                </label>
+                <input
+                  id="asset-desc"
+                  required
+                  placeholder="Descrição do bem"
+                  value={assetForm.description}
+                  onChange={(e) => setAssetForm({ ...assetForm, description: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="asset-cat" className="block font-medium text-slate-700">
+                  Categoria fiscal (DP 207/15)
+                </label>
+                <select
+                  id="asset-cat"
+                  value={assetForm.categoryCode}
+                  onChange={(e) => setAssetForm({ ...assetForm, categoryCode: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-2"
+                >
+                  {(assetsData?.catalog?.categories ?? []).map((c: any) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code} — {c.label} (máx. {(c.maxRateBps / 100).toFixed(2)}%)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="asset-date" className="block font-medium text-slate-700">
+                  Data de aquisição
+                </label>
+                <input
+                  id="asset-date"
+                  type="date"
+                  value={assetForm.acquisitionDate}
+                  onChange={(e) => setAssetForm({ ...assetForm, acquisitionDate: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="asset-cost" className="block font-medium text-slate-700">
+                  Custo de aquisição (Kz)
+                </label>
+                <input
+                  id="asset-cost"
+                  required
+                  placeholder="Custo Aquisição (Kz)"
+                  value={assetForm.costKz}
+                  onChange={(e) => setAssetForm({ ...assetForm, costKz: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="asset-rate" className="block font-medium text-slate-700">
+                  Taxa cont. % (opcional)
+                </label>
+                <input
+                  id="asset-rate"
+                  placeholder="Taxa cont. % (opcional)"
+                  value={assetForm.accountingRatePct}
+                  onChange={(e) => setAssetForm({ ...assetForm, accountingRatePct: e.target.value })}
+                  className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                />
+              </div>
             </div>
             <button type="submit" className="rounded-lg bg-[#17243A] text-white px-4 py-2 text-xs font-medium cursor-pointer">
               Registar activo fixo

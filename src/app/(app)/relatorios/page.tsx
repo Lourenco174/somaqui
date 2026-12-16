@@ -300,79 +300,103 @@ function RelatoriosInner() {
       </div>
 
       {/* Filtros */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <select
-          aria-label="Empresa"
-          value={companyId}
-          onChange={(e) => {
-            const cid = e.target.value;
-            setCompanyId(cid);
-            const openP = pickDefaultPeriod(periods, cid);
-            setPeriodId(openP?.id ?? "");
-            setLedgerAccountId("");
-            setJournalAccountId("");
-            setJournalId("");
-          }}
-          className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
-        >
-          {tab === "audit" ? <option value="">Todas as empresas do escritório</option> : null}
-          {companies.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-
-        {tab !== "audit" ? (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div>
+          <label htmlFor="rep-company" className="block text-xs font-medium text-slate-700 mb-1">
+            Empresa
+          </label>
           <select
-            aria-label="Período"
-            value={periodId}
-            onChange={(e) => setPeriodId(e.target.value)}
-            className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
+            id="rep-company"
+            aria-label="Empresa"
+            value={companyId}
+            onChange={(e) => {
+              const cid = e.target.value;
+              setCompanyId(cid);
+              const openP = pickDefaultPeriod(periods, cid);
+              setPeriodId(openP?.id ?? "");
+              setLedgerAccountId("");
+              setJournalAccountId("");
+              setJournalId("");
+            }}
+            className="w-full rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
           >
-            <option value="">Todos os períodos</option>
-            {companyPeriods.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} ({p.status === "CLOSED" ? "Fechado" : "Aberto"})
+            {tab === "audit" ? <option value="">Todas as empresas do escritório</option> : null}
+            {companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
               </option>
             ))}
           </select>
+        </div>
+
+        {tab !== "audit" ? (
+          <div>
+            <label htmlFor="rep-period" className="block text-xs font-medium text-slate-700 mb-1">
+              Período
+            </label>
+            <select
+              id="rep-period"
+              aria-label="Período"
+              value={periodId}
+              onChange={(e) => setPeriodId(e.target.value)}
+              className="w-full rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
+            >
+              <option value="">Todos os períodos</option>
+              {companyPeriods.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.status === "CLOSED" ? "Fechado" : "Aberto"})
+                </option>
+              ))}
+            </select>
+          </div>
         ) : null}
 
         {tab !== "audit" ? (
-          <select
-            aria-label="Diário"
-            value={journalId}
-            onChange={(e) => setJournalId(e.target.value)}
-            className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
-          >
-            <option value="">Todos os diários</option>
-            {journals.map((j) => (
-              <option key={j.id} value={j.id}>
-                {j.code} — {j.name}
-              </option>
-            ))}
-          </select>
+          <div>
+            <label htmlFor="rep-journal" className="block text-xs font-medium text-slate-700 mb-1">
+              Diário
+            </label>
+            <select
+              id="rep-journal"
+              aria-label="Diário"
+              value={journalId}
+              onChange={(e) => setJournalId(e.target.value)}
+              className="w-full rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
+            >
+              <option value="">Todos os diários</option>
+              {journals.map((j) => (
+                <option key={j.id} value={j.id}>
+                  {j.code} — {j.name}
+                </option>
+              ))}
+            </select>
+          </div>
         ) : null}
 
         {tab === "ledger" || tab === "journal" ? (
-          <select
-            aria-label="Conta"
-            value={tab === "ledger" ? ledgerAccountId : journalAccountId}
-            onChange={(e) =>
-              tab === "ledger"
-                ? setLedgerAccountId(e.target.value)
-                : setJournalAccountId(e.target.value)
-            }
-            className="rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
-          >
-            {tab === "journal" ? <option value="">Todas as contas</option> : null}
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.code} — {a.name}
-              </option>
-            ))}
-          </select>
+          <div>
+            <label htmlFor="rep-account" className="block text-xs font-medium text-slate-700 mb-1">
+              Conta
+            </label>
+            <select
+              id="rep-account"
+              aria-label="Conta"
+              value={tab === "ledger" ? ledgerAccountId : journalAccountId}
+              onChange={(e) =>
+                tab === "ledger"
+                  ? setLedgerAccountId(e.target.value)
+                  : setJournalAccountId(e.target.value)
+              }
+              className="w-full rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
+            >
+              {tab === "journal" ? <option value="">Todas as contas</option> : null}
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.code} — {a.name}
+                </option>
+              ))}
+            </select>
+          </div>
         ) : null}
       </div>
 
