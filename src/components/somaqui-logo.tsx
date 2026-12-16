@@ -1,68 +1,126 @@
-import React from "react";
+import React, { useId } from "react";
 
 /**
- * Wordmark oficial aprovada da Somaqui (somaqui em minúsculas com cauda ascendente fluida no q).
- * SVG vectorial inline puro para nitidez perfeita em qualquer ecrã.
+ * Wordmark oficial SOMAQUI — Proposta A "Orbital Q" (ADN SpaceX).
+ * Tipografia aeroespacial estendida em caixa alta com arco orbital ascendente saindo do Q.
+ * SVG vectorial puro para nitidez perfeita em ecrãs Retina, modo claro/escuro e impressão A4.
  */
 export function SomaquiWordmark({
-  className = "h-7 w-auto",
+  className = "h-6 w-auto",
   variant = "color",
 }: {
   className?: string;
   variant?: "color" | "inverse" | "mono";
 }) {
-  const mainColor = variant === "inverse" ? "#FFFFFF" : "#202124";
-  const tailColor = variant === "mono" ? "#202124" : "#1A73E8";
+  const uid = useId().replace(/:/g, "");
+  const gradId = `sq-orbit-${uid}`;
+
+  const strokeColor = variant === "inverse" ? "#FFFFFF" : "#090D14";
   const inkClass = variant === "color" ? "somaqui-wordmark-ink" : undefined;
-  const tailClass = variant === "color" ? "somaqui-wordmark-tail" : undefined;
+  const arcStart = variant === "mono" ? "#090D14" : variant === "inverse" ? "#1D9BF0" : "#005288";
+  const arcEnd = variant === "mono" ? "#090D14" : variant === "inverse" ? "#BAE6FD" : "#1D9BF0";
 
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 394 118"
+      viewBox="0 0 436 74"
       className={className}
       role="img"
-      aria-label="Somaqui"
+      aria-label="SOMAQUI"
     >
-      <g transform="translate(15, 83)">
+      <defs>
+        <linearGradient id={gradId} x1="0%" y1="100%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor={arcStart} className={variant === "color" ? "somaqui-orbit-start" : undefined} />
+          <stop offset="100%" stopColor={arcEnd} className={variant === "color" ? "somaqui-orbit-end" : undefined} />
+        </linearGradient>
+      </defs>
+
+      <g
+        fill="none"
+        stroke={strokeColor}
+        strokeWidth="6.4"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
+        className={inkClass}
+      >
+        {/* S — caixa alta aeroespacial estendida */}
         <path
-          d="M24.02 1.08Q16.33 1.08 10.61 -2.63Q4.9 -6.35 2.67 -12.67L11.09 -16.66Q13.05 -12.54 16.46 -10.17Q19.87 -7.79 24.02 -7.79Q27.4 -7.79 29.44 -9.29Q31.47 -10.79 31.47 -13.33Q31.47 -14.92 30.62 -15.93Q29.76 -16.95 28.4 -17.64Q27.04 -18.34 25.48 -18.76L17.61 -20.97Q11.36 -22.74 8.22 -26.43Q5.07 -30.11 5.07 -35.08Q5.07 -39.54 7.35 -42.87Q9.63 -46.19 13.67 -48.05Q17.71 -49.91 22.85 -49.91Q29.67 -49.91 34.96 -46.59Q40.25 -43.28 42.44 -37.32L33.93 -33.33Q32.59 -36.74 29.57 -38.74Q26.55 -40.74 22.76 -40.74Q19.64 -40.74 17.83 -39.32Q16.01 -37.89 16.01 -35.56Q16.01 -34.07 16.8 -33.03Q17.6 -32 18.97 -31.34Q20.34 -30.68 21.95 -30.2L29.84 -27.86Q35.87 -26.1 39.13 -22.47Q42.38 -18.84 42.38 -13.68Q42.38 -9.32 40.06 -5.99Q37.74 -2.66 33.63 -0.79Q29.53 1.08 24.02 1.08Z"
-          fill={mainColor}
-          className={inkClass}
+          d="M 55 29 C 55 26.2 52.8 25 49 25 H 19 C 14.5 25 12 27.4 12 31.5 V 34.5 C 12 38.6 14.5 41 19 41 H 49 C 53.5 41 56 43.4 56 47.5 V 50.5 C 56 54.6 53.5 57 49 57 H 18 C 14.2 57 12 55.6 12 53"
+          strokeLinecap="butt"
         />
+
+        {/* O — rectângulo largo de cantos precisos */}
+        <rect x="74" y="25" width="46" height="32" rx="6.5" />
+
+        {/* M — geometria larga de engenharia */}
+        <path d="M 139 60 V 25 H 141.5 L 165 50.5 L 188.5 25 H 191 V 60" strokeLinecap="butt" />
+
+        {/* A — apex limpo e espaçado */}
+        <path d="M 209 60 L 231 25 H 235 L 257 60" strokeLinecap="butt" />
+        <path d="M 218.5 48.5 H 247.5" strokeLinecap="butt" />
+
+        {/* Q — corpo largo com perna diagonal precisa */}
+        <rect x="275" y="25" width="46" height="32" rx="6.5" />
+        <path d="M 302 57 L 311.5 67" strokeLinecap="butt" />
+
+        {/* U — caixa alta estendida */}
         <path
-          d="M73.59 1.08Q66.46 1.08 60.62 -2.23Q54.77 -5.55 51.31 -11.32Q47.85 -17.1 47.85 -24.44Q47.85 -31.82 51.3 -37.55Q54.74 -43.28 60.57 -46.59Q66.4 -49.91 73.59 -49.91Q80.79 -49.91 86.59 -46.61Q92.39 -43.31 95.81 -37.58Q99.24 -31.85 99.24 -24.44Q99.24 -17.06 95.77 -11.29Q92.29 -5.52 86.49 -2.22Q80.69 1.08 73.59 1.08ZM73.59 -9.18Q77.69 -9.18 80.85 -11.14Q84 -13.1 85.83 -16.57Q87.66 -20.04 87.66 -24.44Q87.66 -28.84 85.83 -32.25Q84 -35.66 80.85 -37.65Q77.69 -39.64 73.59 -39.64Q69.49 -39.64 66.31 -37.65Q63.13 -35.66 61.28 -32.25Q59.44 -28.84 59.44 -24.44Q59.44 -20.04 61.28 -16.57Q63.13 -13.1 66.31 -11.14Q69.49 -9.18 73.59 -9.18Z"
-          fill={mainColor}
-          className={inkClass}
+          d="M 340 22 V 50.5 C 340 54.6 342.5 57 347 57 H 379 C 383.5 57 386 54.6 386 50.5 V 22"
+          strokeLinecap="butt"
         />
-        <path
-          d="M106.35 0.0V-48.83H116.91V-37.83L115.65 -39.59Q117.05 -44.76 121.11 -47.33Q125.17 -49.91 130.55 -49.91Q136.48 -49.91 141.07 -46.78Q145.66 -43.66 147.08 -38.51L143.9 -38.24Q146.11 -44.11 150.59 -47.01Q155.08 -49.91 160.89 -49.91Q166.04 -49.91 170.14 -47.57Q174.23 -45.23 176.62 -41.07Q179.01 -36.92 179.01 -31.5V0.0H167.87V-28.71Q167.87 -32.13 166.64 -34.54Q165.42 -36.96 163.25 -38.3Q161.07 -39.64 158.09 -39.64Q155.2 -39.64 152.96 -38.3Q150.73 -36.96 149.49 -34.53Q148.25 -32.09 148.25 -28.71V0.0H137.11V-28.71Q137.11 -32.13 135.89 -34.54Q134.66 -36.96 132.49 -38.3Q130.32 -39.64 127.33 -39.64Q124.41 -39.64 122.19 -38.3Q119.97 -36.96 118.73 -34.53Q117.49 -32.09 117.49 -28.71V0.0Z"
-          fill={mainColor}
-          className={inkClass}
-        />
-        <path
-          d="M202.12 1.08Q197.06 1.08 193.29 -0.65Q189.51 -2.37 187.44 -5.52Q185.37 -8.67 185.37 -12.92Q185.37 -16.93 187.17 -20.1Q188.96 -23.26 192.71 -25.42Q196.45 -27.58 202.11 -28.48L218.49 -31.16V-22.59L204.26 -20.11Q200.56 -19.45 198.76 -17.75Q196.96 -16.05 196.96 -13.31Q196.96 -10.71 198.97 -9.1Q200.98 -7.5 204.03 -7.5Q207.93 -7.5 210.86 -9.17Q213.79 -10.85 215.42 -13.72Q217.05 -16.59 217.05 -20.06V-32.65Q217.05 -35.98 214.52 -38.15Q211.98 -40.32 207.76 -40.32Q203.88 -40.32 200.93 -38.27Q197.98 -36.21 196.59 -32.87L187.43 -37.37Q188.84 -41.13 191.91 -43.95Q194.98 -46.76 199.17 -48.33Q203.36 -49.91 208.17 -49.91Q214.07 -49.91 218.6 -47.72Q223.13 -45.53 225.66 -41.65Q228.19 -37.77 228.19 -32.65V0.0H217.64V-8.52L219.97 -8.52Q218.13 -5.47 215.5 -3.33Q212.88 -1.18 209.53 -0.05Q206.18 1.08 202.12 1.08Z"
-          fill={mainColor}
-          className={inkClass}
-        />
-        <path
-          d="M 286.94 -3.40 C 286.53 1.05 285.69 8.69 291.17 10.85 C 296.07 13.16 301.71 13.02 306.96 12.33 C 314.26 11.26 321.30 8.58 327.53 4.63 A 4.46 4.46 0 0 1 332.28 12.17 C 325.05 16.75 317.08 20.25 308.70 22.02 C 301.40 23.51 293.48 23.80 286.53 20.73 C 277.07 17.09 274.23 5.76 275.80 -3.40 Z"
-          fill={tailColor}
-          className={tailClass}
-        />
-        <path
-          d="M275.8 2.97V-9.63L277.58 -7.47Q275.06 -3.3 270.51 -1.11Q265.95 1.08 260.5 1.08Q253.46 1.08 247.88 -2.29Q242.31 -5.67 239.08 -11.47Q235.86 -17.27 235.86 -24.41Q235.86 -31.64 239.11 -37.4Q242.37 -43.16 247.93 -46.53Q253.48 -49.91 260.44 -49.91Q266.13 -49.91 270.55 -47.64Q274.97 -45.38 277.52 -41.38L276.39 -38.96V-48.83H286.94V-2.43Q281.34 1.44 275.8 2.97ZM261.68 -9.18Q265.78 -9.18 268.96 -11.14Q272.15 -13.1 273.97 -16.56Q275.8 -20.01 275.8 -24.41Q275.8 -28.81 273.97 -32.27Q272.15 -35.72 268.96 -37.68Q265.78 -39.64 261.68 -39.64Q257.61 -39.64 254.36 -37.65Q251.1 -35.66 249.28 -32.25Q247.45 -28.84 247.45 -24.41Q247.45 -20.01 249.28 -16.56Q251.1 -13.1 254.34 -11.14Q257.58 -9.18 261.68 -9.18Z"
-          fill={mainColor}
-          className={inkClass}
-        />
-        <path
-          d="M314.96 1.08Q309.34 1.08 305.17 -1.42Q301 -3.92 298.76 -8.4Q296.52 -12.88 296.52 -18.81V-48.83H307.66V-19.8Q307.66 -16.63 308.94 -14.23Q310.23 -11.84 312.56 -10.51Q314.9 -9.18 317.89 -9.18Q320.94 -9.18 323.26 -10.52Q325.58 -11.87 326.88 -14.33Q328.18 -16.79 328.18 -20.12V-48.83H339.32V0.0H328.77V-9.59L329.77 -8.06Q328.06 -3.56 324.12 -1.24Q320.19 1.08 314.96 1.08Z"
-          fill={mainColor}
-          className={inkClass}
-        />
-        <path d="M 348.90 0.00 V -48.83 H 360.04 V 0.00 Z" fill={mainColor} className={inkClass} />
-        <circle cx="354.47" cy="-60.93" r="6.24" fill={mainColor} className={inkClass} />
+
+        {/* I — vertical precisa */}
+        <path d="M 408 22 V 60" strokeLinecap="butt" />
       </g>
+
+      {/* Arco Orbital SpaceX — nasce no interior inferior do Q e rasga em curva ascendente sobre UI */}
+      <path
+        d="M 281 55.2 C 306 34.5 344 17.8 424 7.5 C 351 22.8 314 39.2 293.5 55.2 Z"
+        fill={`url(#${gradId})`}
+        className={variant === "color" ? "somaqui-wordmark-tail" : undefined}
+      />
+    </svg>
+  );
+}
+
+/**
+ * Emblema compacto "Q Orbital" para barra lateral recolhida e espaços quadrados.
+ */
+export function SomaquiOrbitalMark({
+  className = "h-8 w-8",
+}: {
+  className?: string;
+}) {
+  const uid = useId().replace(/:/g, "");
+  const gradId = `sq-mark-${uid}`;
+
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 64 64"
+      className={className}
+      role="img"
+      aria-label="SOMAQUI"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="0%" y1="100%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor="#1D9BF0" />
+          <stop offset="100%" stopColor="#BAE6FD" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" rx="12" fill="#05070B" />
+      <rect
+        x="14"
+        y="19"
+        width="32"
+        height="24"
+        rx="5.5"
+        fill="none"
+        stroke="#FFFFFF"
+        strokeWidth="4.6"
+      />
+      <path d="M 34 43 L 41 51" fill="none" stroke="#FFFFFF" strokeWidth="4.6" strokeLinecap="butt" />
+      <path d="M 19 41.5 C 29 29 41 19 57 12 C 43 22 33 32 25.5 41.5 Z" fill={`url(#${gradId})`} />
     </svg>
   );
 }

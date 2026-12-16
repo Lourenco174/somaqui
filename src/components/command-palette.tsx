@@ -33,9 +33,11 @@ const STATIC_COMMANDS: QuickItem[] = [
 export function CommandPalette({
   compact = false,
   workspaceId,
+  onDarkBar = false,
 }: {
   compact?: boolean;
   workspaceId?: string;
+  onDarkBar?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -126,9 +128,13 @@ export function CommandPalette({
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Pesquisar no Somaqui"
-          className="h-9 w-9 inline-flex items-center justify-center rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] text-[#5F6368] transition-colors cursor-pointer shrink-0"
+          className={`h-8 w-8 inline-flex items-center justify-center rounded-md border transition-colors cursor-pointer shrink-0 ${
+            onDarkBar
+              ? "border-[#1E2738] bg-[#0C1018] hover:bg-[#161E2E] text-[#94A3B8] hover:text-white"
+              : "border-[#DFE4EC] bg-[#F4F6F9] hover:bg-[#E8EDF4] text-[#525E70]"
+          }`}
         >
-          <Search className="h-4 w-4" aria-hidden="true" />
+          <Search className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       );
     }
@@ -137,15 +143,23 @@ export function CommandPalette({
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Pesquisar no Somaqui (Ctrl+K)"
-        className="w-full max-w-[480px] h-10 flex items-center justify-between gap-3 rounded-full bg-[#F1F3F4] hover:bg-[#E8EAED] px-4 text-sm text-[#5F6368] transition-colors cursor-pointer min-w-0"
+        className={`h-8 w-full max-w-[260px] xl:max-w-[320px] flex items-center justify-between gap-2.5 rounded-md border px-3 text-xs transition-colors cursor-pointer min-w-0 ${
+          onDarkBar
+            ? "border-[#1E2738] bg-[#0C1018] hover:bg-[#141B29] text-[#8B95A5] hover:text-white"
+            : "border-[#DFE4EC] bg-[#F4F6F9] hover:bg-[#E8EDF4] text-[#525E70]"
+        }`}
       >
-        <span className="flex items-center gap-2.5 min-w-0">
-          <Search className="h-4 w-4 text-[#5F6368] shrink-0" aria-hidden="true" />
-          <span className="truncate text-[13.5px] font-normal">
-            Pesquisar no Somaqui
-          </span>
+        <span className="flex items-center gap-2 min-w-0">
+          <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span className="truncate font-normal">Pesquisar...</span>
         </span>
-        <kbd className="hidden md:inline-flex shrink-0 rounded-full bg-white/90 border border-[#DADCE0] px-2 py-0.5 text-[10px] font-mono text-[#5F6368]">
+        <kbd
+          className={`hidden md:inline-flex shrink-0 rounded px-1.5 py-0.5 text-[10px] font-mono border ${
+            onDarkBar
+              ? "bg-[#05070B] border-[#1E2738] text-[#8B95A5]"
+              : "bg-white border-[#DFE4EC] text-[#525E70]"
+          }`}
+        >
           Ctrl K
         </kbd>
       </button>
@@ -154,7 +168,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1F1F1F]/35 backdrop-blur-xs flex items-start justify-center pt-[10vh] px-4"
+      className="fixed inset-0 z-50 bg-[#05070B]/70 backdrop-blur-xs flex items-start justify-center pt-[10vh] px-4"
       onClick={() => setOpen(false)}
     >
       <div
@@ -162,11 +176,11 @@ export function CommandPalette({
         data-somaqui-dialog="true"
         aria-modal="true"
         aria-label="Pesquisa global Somaqui"
-        className="w-full max-w-2xl rounded-[28px] border border-[#E0E3EB] bg-white shadow-[0_8px_28px_rgba(60,64,67,0.22)] overflow-hidden"
+        className="w-full max-w-2xl rounded-xl border border-[#DFE4EC] bg-white shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 border-b border-[#E0E3EB] px-5 py-3.5 bg-[#F8FAFD]">
-          <Command className="h-4 w-4 text-[#0B57D0] shrink-0" aria-hidden="true" />
+        <div className="flex items-center gap-3 border-b border-[#DFE4EC] px-4 py-3 bg-[#F4F6F9]">
+          <Command className="h-4 w-4 text-[#005288] shrink-0" aria-hidden="true" />
           <input
             autoFocus
             value={query}
@@ -188,13 +202,13 @@ export function CommandPalette({
                 router.push(filtered[highlight].href);
               }
             }}
-            placeholder="Escreva uma empresa, conta, relatório ou acção (ex.: DP IVA, Copilot, Balanço)..."
-            className="w-full bg-transparent text-sm text-[#1F1F1F] placeholder:text-[#5F6368] focus:outline-none"
+            placeholder="Escreva uma empresa, conta, relatório ou acção (ex.: DP IVA, Balancete, SAF-T)..."
+            className="w-full bg-transparent text-sm text-[#090D14] placeholder:text-[#525E70] focus:outline-none border-none!"
           />
         </div>
-        <ul className="max-h-96 overflow-y-auto p-2 space-y-0.5">
+        <ul className="max-h-96 overflow-y-auto p-1.5 space-y-0.5">
           {filtered.length === 0 ? (
-            <li className="px-4 py-8 text-center text-sm text-[#5F6368]">
+            <li className="px-4 py-8 text-center text-sm text-[#525E70]">
               Sem resultados para &ldquo;{query}&rdquo;.
             </li>
           ) : (
@@ -208,26 +222,26 @@ export function CommandPalette({
                     setQuery("");
                     router.push(item.href);
                   }}
-                  className={`w-full px-4 py-2.5 rounded-full text-left flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                    idx === highlight ? "bg-[#C2E7FF]/60 text-[#001D35]" : "hover:bg-[#F0F4F9]"
+                  className={`w-full px-3.5 py-2 rounded-md text-left flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                    idx === highlight ? "bg-[#E6F0F8] text-[#005288]" : "hover:bg-[#F4F6F9]"
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     {item.group === "Empresas" ? (
-                      <Building2 className="h-4 w-4 text-[#0B57D0] shrink-0" aria-hidden="true" />
+                      <Building2 className="h-4 w-4 text-[#005288] shrink-0" aria-hidden="true" />
                     ) : (
-                      <Sparkles className="h-4 w-4 text-[#0B57D0] shrink-0" aria-hidden="true" />
+                      <Sparkles className="h-4 w-4 text-[#005288] shrink-0" aria-hidden="true" />
                     )}
                     <div className="min-w-0">
-                      <div className="text-[13px] font-medium text-[#1F1F1F] truncate">
+                      <div className="text-[13px] font-medium text-[#090D14] truncate">
                         {item.label}
                       </div>
-                      <div className="text-[11px] text-[#5F6368]">
+                      <div className="text-[11px] text-[#525E70] font-mono">
                         {item.group} · {item.hint}
                       </div>
                     </div>
                   </div>
-                  <ArrowRight className="h-3.5 w-3.5 text-[#5F6368] shrink-0" aria-hidden="true" />
+                  <ArrowRight className="h-3.5 w-3.5 text-[#525E70] shrink-0" aria-hidden="true" />
                 </button>
               </li>
             ))

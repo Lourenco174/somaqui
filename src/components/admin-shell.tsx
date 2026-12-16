@@ -75,32 +75,35 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8F9FA] text-[#202124]">
-      <header className="sticky top-0 z-30 h-14 border-b border-[#E8EAED] bg-white/95 backdrop-blur-xs">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-full flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+    <div className="min-h-screen flex flex-col bg-[#F5F7FA] text-[#090D14]">
+      <header
+        data-somaqui-command-bar="true"
+        className="sticky top-0 z-30 h-14 border-b border-[#1B2332] bg-[#05070B] text-white"
+      >
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 h-full flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Link
               href="/admin"
-              className="inline-flex items-center gap-2 focus-visible:outline-2 rounded-full"
+              className="inline-flex items-center gap-2.5 focus-visible:outline-2 rounded"
             >
-              <SomaquiWordmark className="h-5 sm:h-6 w-auto" />
-              <span className="rounded-full bg-[#E8F0FE] text-[#1967D2] px-2.5 py-0.5 text-[11px] font-medium">
+              <SomaquiWordmark variant="inverse" className="h-5 sm:h-[22px] w-auto" />
+              <span className="rounded border border-[#1D9BF0]/40 bg-[#1D9BF0]/15 text-[#7DD3FC] px-2 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-widest">
                 Admin
               </span>
             </Link>
-            <span className="hidden md:inline-flex items-center gap-1 rounded-full bg-[#E6F4EA] text-[#137333] px-2.5 py-0.5 text-[11px] font-medium">
+            <span className="hidden md:inline-flex items-center gap-1.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 px-2.5 py-0.5 text-[11px] font-mono">
               <ShieldCheck className="h-3 w-3" aria-hidden="true" />
               {storage.isPersistent ? "Produção activa" : storage.label}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <div className="hidden sm:flex flex-col items-end leading-tight mr-1">
-              <span className="text-xs font-medium text-[#202124]">{displayUser.name}</span>
-              <span className="text-[11px] text-[#5F6368]">{displayUser.email}</span>
+              <span className="text-xs font-medium text-white">{displayUser.name}</span>
+              <span className="text-[11px] font-mono text-[#8B95A5]">{displayUser.email}</span>
             </div>
 
-            <ThemeToggle />
+            <ThemeToggle onDarkBar />
 
             <button
               type="button"
@@ -109,9 +112,9 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
                 setSaveOk(null);
                 setAccountOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-3 py-1.5 min-h-[36px] text-xs font-medium text-[#3C4043] cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#1E2738] bg-[#0C1018] hover:bg-[#161E2E] px-2.5 py-1.5 h-8 text-xs font-medium text-[#E2E8F0] cursor-pointer transition-colors"
             >
-              <Settings className="h-3.5 w-3.5 text-[#5F6368]" aria-hidden="true" />
+              <Settings className="h-3.5 w-3.5 text-[#8B95A5]" aria-hidden="true" />
               <span className="hidden sm:inline">Minha conta</span>
               <span className="sm:hidden">Conta</span>
             </button>
@@ -121,30 +124,31 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
               disabled={loggingOut}
               onClick={handleLogout}
               aria-label="Terminar sessão"
-              className="inline-flex items-center gap-1.5 rounded-full hover:bg-[#F1F3F4] px-2.5 sm:px-3 py-1.5 min-h-[36px] text-xs text-[#5F6368] hover:text-[#202124] cursor-pointer disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-md border border-transparent hover:border-[#1E2738] hover:bg-[#161E2E] px-2.5 py-1.5 h-8 text-xs text-[#94A3B8] hover:text-white cursor-pointer disabled:opacity-50 transition-colors"
             >
-              <LogOut className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">{loggingOut ? "A sair..." : "Sair"}</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="google-workspace-canvas flex-1 max-w-7xl w-full mx-auto px-2 sm:px-6 py-4 sm:py-6 safe-pb">
-        <div className="rounded-2xl sm:rounded-3xl bg-white border border-[#E8EAED] p-4 sm:p-8">{children}</div>
+      <main className="google-workspace-canvas flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 safe-pb">
+        <div className="rounded-lg bg-white border border-[#DFE4EC] p-4 sm:p-6">{children}</div>
       </main>
 
-      {/* Modal leve estilo Google para alterar e-mail e palavra-passe do Admin */}
+      {/* Modal para alterar e-mail e palavra-passe do Admin */}
       {accountOpen ? (
         <div
-          className="fixed inset-0 z-50 bg-[#202124]/35 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#05070B]/70 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setAccountOpen(false)}
         >
           <div
             role="dialog"
+            data-somaqui-dialog="true"
             aria-modal="true"
             aria-label="Conta do Administrador"
-            className="w-full max-w-md rounded-[28px] bg-white p-6 sm:p-7 shadow-xl space-y-4"
+            className="w-full max-w-md rounded-xl border border-[#DFE4EC] bg-white p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-2">

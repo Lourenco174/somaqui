@@ -262,35 +262,40 @@ export function LoginClient({
       : "Use a sua conta Somaqui. O acesso ao escritório ou ao painel de administração é automático.";
 
   return (
-    <main className="relative min-h-screen bg-[#F0F4F9] text-[#202124] flex flex-col justify-center items-center px-4 py-8">
+    <main className="relative min-h-screen bg-[#F5F7FA] dark:bg-[#05070B] text-[#090D14] dark:text-white flex flex-col justify-center items-center px-4 py-8">
       <div className="fixed top-4 right-4 z-20">
         <ThemeToggle />
       </div>
-      {/* Cartão leve estilo Conta Google (2 colunas, muito espaço em branco) */}
-      <div className="w-full max-w-[840px] rounded-[28px] bg-white px-7 py-9 sm:px-11 sm:py-11 shadow-[0_1px_2px_rgba(60,64,67,0.08)]">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-          {/* Coluna Esquerda: leve e minimalista exactamente como accounts.google.com */}
+      {/* Cartão arquitectónico estilo SpaceX / Mission Control */}
+      <div className="w-full max-w-[860px] rounded-xl border border-[#DFE4EC] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] px-6 py-8 sm:px-10 sm:py-10 shadow-xl">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+          {/* Coluna Esquerda: identidade SOMAQUI Orbital Q */}
           <section className="lg:col-span-5 space-y-4">
-            <SomaquiWordmark className="h-7 w-auto" />
-            <div className="space-y-2 pt-1">
-              <h1 className="text-[28px] font-normal tracking-[-0.015em] text-[#202124] leading-snug">
+            <SomaquiWordmark className="h-6 sm:h-7 w-auto" />
+            <div className="space-y-2 pt-2">
+              <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#005288] dark:text-[#1D9BF0]">
+                Acesso Seguro · Contabilidade AO
+              </p>
+              <h1 className="text-[26px] font-semibold tracking-tight text-[#090D14] dark:text-white leading-snug">
                 {headingText}
               </h1>
-              <p className="text-sm font-normal text-[#5F6368] leading-relaxed">
+              <p className="text-sm font-normal text-[#525E70] dark:text-[#8B95A5] leading-relaxed">
                 {subtitleText}
               </p>
             </div>
 
             {demoMode ? (
               <div className="pt-2 space-y-1.5">
-                <p className="text-[11px] font-medium text-[#5F6368]">Contas de demonstração</p>
+                <p className="text-[10px] font-mono uppercase tracking-wider text-[#525E70] dark:text-[#8B95A5]">
+                  Contas de demonstração
+                </p>
                 <div className="flex flex-wrap gap-1.5">
                   {DEMO_PROFILES.map((p) => (
                     <button
                       key={p.email}
                       type="button"
                       onClick={() => fillDemo(p)}
-                      className="rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-3 py-1 text-xs font-normal text-[#3C4043] transition-colors cursor-pointer"
+                      className="rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#080B12] hover:border-[#005288] dark:hover:border-[#1D9BF0] px-3 py-1 text-xs font-medium text-[#2C3645] dark:text-[#CBD5E1] transition-colors cursor-pointer"
                     >
                       {p.role}
                     </button>
@@ -300,11 +305,13 @@ export function LoginClient({
             ) : null}
 
             {ephemeralLabel ? (
-              <p className="text-xs text-[#5F6368] pt-2">{ephemeralLabel}</p>
+              <p className="text-xs font-mono text-[#525E70] dark:text-[#8B95A5] pt-2">
+                {ephemeralLabel}
+              </p>
             ) : null}
           </section>
 
-          {/* Coluna Direita: formulário limpo Material 3 */}
+          {/* Coluna Direita: formulário de autenticação */}
           <section className="lg:col-span-7 space-y-5">
             {tabs.length > 1 ? (
               <div className="flex flex-wrap gap-1.5" role="tablist">
@@ -319,10 +326,10 @@ export function LoginClient({
                       setError(null);
                       setInfoMsg(null);
                     }}
-                    className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer border ${
                       mode === t.id
-                        ? "bg-[#E8F0FE] text-[#1967D2]"
-                        : "text-[#5F6368] hover:bg-[#F1F3F4]"
+                        ? "border-[#005288]/40 dark:border-[#1D9BF0]/40 bg-[#E6F0F8] dark:bg-[#1D9BF0]/15 text-[#005288] dark:text-[#7DD3FC]"
+                        : "border-transparent text-[#525E70] dark:text-[#8B95A5] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B]"
                     }`}
                   >
                     {t.label}
@@ -589,7 +596,7 @@ export function LoginClient({
                       setError(null);
                       setInfoMsg(null);
                     }}
-                    className="text-xs font-medium text-[#1A73E8] hover:bg-[#E8F0FE] rounded-full px-3 py-2 -ml-3 transition-colors cursor-pointer"
+                    className="text-xs font-medium text-[#005288] dark:text-[#38BDF8] hover:bg-[#E6F0F8] dark:hover:bg-[#1D9BF0]/15 rounded-md px-3 py-2 -ml-3 transition-colors cursor-pointer"
                   >
                     Esqueci a palavra-passe
                   </button>
@@ -601,7 +608,7 @@ export function LoginClient({
                       setError(null);
                       setInfoMsg(null);
                     }}
-                    className="text-xs font-medium text-[#1A73E8] hover:bg-[#E8F0FE] rounded-full px-3 py-2 -ml-3 transition-colors cursor-pointer"
+                    className="text-xs font-medium text-[#005288] dark:text-[#38BDF8] hover:bg-[#E6F0F8] dark:hover:bg-[#1D9BF0]/15 rounded-md px-3 py-2 -ml-3 transition-colors cursor-pointer"
                   >
                     Voltar ao início de sessão
                   </button>
@@ -610,7 +617,7 @@ export function LoginClient({
                 <button
                   type="submit"
                   disabled={loading || Boolean(configError)}
-                  className="inline-flex items-center justify-center rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-7 py-2.5 text-sm font-medium text-white transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-md bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] disabled:opacity-50 px-6 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
                   {loading
                     ? "A processar..."
@@ -634,10 +641,10 @@ export function LoginClient({
         </div>
       </div>
 
-      {/* Rodapé minimalista estilo Google (sem expor link de reposição Admin publicamente; acessível via ?mode=reset-admin) */}
-      <footer className="w-full max-w-[840px] mt-4 px-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#5F6368]">
-        <span>Português (Angola)</span>
-        <span>Somaqui</span>
+      {/* Rodapé minimalista (sem expor link de reposição Admin publicamente; acessível via ?mode=reset-admin) */}
+      <footer className="w-full max-w-[860px] mt-4 px-1 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono uppercase tracking-wider text-[#525E70] dark:text-[#64748B]">
+        <span>Português (Angola) · PGCA</span>
+        <span>SOMAQUI</span>
       </footer>
     </main>
   );

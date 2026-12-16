@@ -1,39 +1,41 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme inline {
+  --font-sans: var(--font-sans), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
 :root {
-  /* Google Workspace Light — ultra-leve, calmo e arejado */
-  --g-bg: #f8f9fa;
-  --g-bg-login: #f0f4f9;
-  --g-bg-paper: #f9fbfd;
-  --g-surface: #ffffff;
-  --g-hover: #f1f3f4;
-  --g-blue: #1a73e8;
-  --g-blue-hover: #1557b0;
-  --g-blue-tint: #e8f0fe;
-  --g-blue-ink: #1967d2;
-  --g-ink: #202124;
-  --g-ink-soft: #3c4043;
-  --g-muted: #5f6368;
-  --g-border: #e8eaed;
-  --g-border-strong: #dadce0;
+  /* SOMAQUI Orbital Blue — Branco Cirúrgico (Modo Claro) */
+  --sq-bg: #f5f7fa;
+  --sq-surface: #ffffff;
+  --sq-panel: #f4f6f9;
+  --sq-hover: #eaeef5;
+  --sq-accent: #005288;
+  --sq-accent-hover: #003e68;
+  --sq-accent-tint: #e6f0f8;
+  --sq-ink: #090d14;
+  --sq-ink-soft: #2c3645;
+  --sq-muted: #525e70;
+  --sq-border: #dfe4ec;
+  --sq-border-strong: #c8d1df;
 }
 
 html.dark {
-  --g-bg: #0b1220;
-  --g-bg-login: #0b1220;
-  --g-bg-paper: #0f172a;
-  --g-surface: #111c2e;
-  --g-hover: #1e293b;
-  --g-blue: #60a5fa;
-  --g-blue-hover: #3b82f6;
-  --g-blue-tint: rgba(59, 130, 246, 0.2);
-  --g-blue-ink: #93c5fd;
-  --g-ink: #f1f5f9;
-  --g-ink-soft: #cbd5e1;
-  --g-muted: #94a3b8;
-  --g-border: #1e293b;
-  --g-border-strong: #334155;
+  /* SOMAQUI Orbital Blue — Cockpit Espacial SpaceX (Modo Escuro Padrão) */
+  --sq-bg: #05070b;
+  --sq-surface: #0c1018;
+  --sq-panel: #111622;
+  --sq-hover: #161e2e;
+  --sq-accent: #1d9bf0;
+  --sq-accent-hover: #1484d1;
+  --sq-accent-tint: rgba(29, 155, 240, 0.16);
+  --sq-ink: #ffffff;
+  --sq-ink-soft: #cbd5e1;
+  --sq-muted: #8b95a5;
+  --sq-border: #1b2332;
+  --sq-border-strong: #28354b;
 }
 
 * {
@@ -42,8 +44,8 @@ html.dark {
 
 html,
 body {
-  background-color: var(--g-bg);
-  color: var(--g-ink);
+  background-color: var(--sq-bg);
+  color: var(--sq-ink);
   font-weight: 400;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -53,133 +55,126 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Foco acessível discreto estilo Google */
+/* Foco acessível cirúrgico em Azul Orbital */
 :focus-visible {
-  outline: 2px solid var(--g-blue);
+  outline: 2px solid var(--sq-accent);
   outline-offset: 2px;
 }
 
-/* Harmonização global ultra-leve para todas as páginas internas e Portal Admin */
+/* ============================================================================
+   Harmonização Global — Geometria SpaceX / Mission Control (Modo Claro)
+   ============================================================================ */
 .google-workspace-canvas {
-  color: var(--g-ink);
+  color: var(--sq-ink);
   font-weight: 400;
 }
 
-/* Títulos leves ao estilo Google (nunca carregados ou pesados) */
 .google-workspace-canvas h1 {
-  font-weight: 400;
-  letter-spacing: -0.015em;
-  color: #202124;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--sq-ink);
 }
 .google-workspace-canvas h2,
 .google-workspace-canvas h3 {
-  font-weight: 500;
-  color: #202124;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--sq-ink);
 }
 
-/* Suavizar negritos excessivos em páginas legadas para manter leveza visual Google */
-.google-workspace-canvas .font-bold {
-  font-weight: 500;
-}
-.google-workspace-canvas .font-semibold {
-  font-weight: 500;
-}
-
-/* Superfícies e contornos finos (#E8EAED) */
+/* Superfícies neutras cirúrgicas (remove tons bege legados) */
 .google-workspace-canvas .bg-\[\#FAF8F2\],
-.google-workspace-canvas .bg-\[\#F8FAFD\] {
-  background-color: #f8f9fa;
-}
+.google-workspace-canvas .bg-\[\#F8FAFD\],
 .google-workspace-canvas .bg-\[\#FAF8F2\]\/70,
+.google-workspace-canvas .bg-\[\#FAF8F2\]\/60,
 .google-workspace-canvas .bg-\[\#FAF8F2\]\/50 {
-  background-color: #f8f9fa;
+  background-color: var(--sq-panel);
 }
+
 .google-workspace-canvas .border-\[\#E5E1D7\],
 .google-workspace-canvas .border-\[\#ECE8DF\],
 .google-workspace-canvas .border-\[\#DCD6C8\],
 .google-workspace-canvas .border-\[\#D8D3C8\],
-.google-workspace-canvas .border-\[\#E0E3EB\] {
-  border-color: #e8eaed;
+.google-workspace-canvas .border-\[\#E0E3EB\],
+.google-workspace-canvas .border-\[\#E8EAED\] {
+  border-color: var(--sq-border);
 }
-.google-workspace-canvas .border-\[\#C4C7C5\] {
-  border-color: #dadce0;
+.google-workspace-canvas .border-\[\#C4C7C5\],
+.google-workspace-canvas .border-\[\#DADCE0\] {
+  border-color: var(--sq-border-strong);
 }
 .google-workspace-canvas .divide-\[\#ECE8DF\] > :not(:last-child),
-.google-workspace-canvas .divide-\[\#EDF0F5\] > :not(:last-child) {
-  border-color: #f1f3f4;
+.google-workspace-canvas .divide-\[\#EDF0F5\] > :not(:last-child),
+.google-workspace-canvas .divide-\[\#F1F3F4\] > :not(:last-child) {
+  border-color: var(--sq-border);
 }
 
-/* Cores de texto e acentos Google Blue */
+/* Cores de texto e acentos SpaceX Blue no modo claro */
 .google-workspace-canvas .text-\[\#17243A\],
-.google-workspace-canvas .text-\[\#1F1F1F\] {
-  color: #202124;
+.google-workspace-canvas .text-\[\#1F1F1F\],
+.google-workspace-canvas .text-\[\#202124\] {
+  color: var(--sq-ink);
 }
 .google-workspace-canvas .text-\[\#5A6578\],
 .google-workspace-canvas .text-\[\#4A576B\],
-.google-workspace-canvas .text-\[\#444746\] {
-  color: #5f6368;
+.google-workspace-canvas .text-\[\#444746\],
+.google-workspace-canvas .text-\[\#5F6368\] {
+  color: var(--sq-muted);
 }
 .google-workspace-canvas .bg-\[\#17243A\]:not(:disabled),
-.google-workspace-canvas .bg-\[\#0B57D0\]:not(:disabled) {
-  background-color: #1a73e8;
+.google-workspace-canvas .bg-\[\#0B57D0\]:not(:disabled),
+.google-workspace-canvas .bg-\[\#1A73E8\]:not(:disabled) {
+  background-color: var(--sq-accent);
+  color: #ffffff;
 }
 .google-workspace-canvas .bg-\[\#17243A\]:not(:disabled):hover,
 .google-workspace-canvas .bg-\[\#0B57D0\]:not(:disabled):hover,
+.google-workspace-canvas .bg-\[\#1A73E8\]:not(:disabled):hover,
 .google-workspace-canvas .hover\:bg-\[\#233554\]:not(:disabled):hover,
 .google-workspace-canvas .hover\:bg-\[\#223454\]:not(:disabled):hover,
-.google-workspace-canvas .hover\:bg-\[\#0842A0\]:not(:disabled):hover {
-  background-color: #1557b0;
+.google-workspace-canvas .hover\:bg-\[\#0842A0\]:not(:disabled):hover,
+.google-workspace-canvas .hover\:bg-\[\#1557B0\]:not(:disabled):hover {
+  background-color: var(--sq-accent-hover);
 }
 .google-workspace-canvas button:disabled {
   cursor: not-allowed;
 }
-.google-workspace-canvas .bg-\[\#E9F8F5\] {
-  background-color: #e8f0fe;
+.google-workspace-canvas .bg-\[\#E9F8F5\],
+.google-workspace-canvas .bg-\[\#E8F0FE\] {
+  background-color: var(--sq-accent-tint);
 }
 .google-workspace-canvas .text-\[\#0F967D\],
 .google-workspace-canvas .text-\[\#0E8A73\],
-.google-workspace-canvas .text-\[\#0B57D0\] {
-  color: #1a73e8;
+.google-workspace-canvas .text-\[\#0B57D0\],
+.google-workspace-canvas .text-\[\#1A73E8\],
+.google-workspace-canvas .text-\[\#1967D2\] {
+  color: var(--sq-accent);
 }
 .google-workspace-canvas .border-\[\#16B89A\] {
-  border-color: #1a73e8;
+  border-color: var(--sq-accent);
 }
 
-/* Inputs e selects leves estilo Google */
+/* Inputs e selects precisos */
 .google-workspace-canvas input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 .google-workspace-canvas select,
 .google-workspace-canvas textarea {
-  border-color: #dadce0;
-  color: #202124;
+  border-color: var(--sq-border-strong);
+  color: var(--sq-ink);
   font-weight: 400;
 }
 .google-workspace-canvas input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
 .google-workspace-canvas select:focus,
 .google-workspace-canvas textarea:focus {
-  border-color: #1a73e8;
+  border-color: var(--sq-accent);
 }
 
-/* Botão FAB elevado ultra-leve estilo Google Drive */
-.md3-fab {
-  background: #ffffff;
-  color: #202124;
-  border: 1px solid #e8eaed;
-  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.16), 0 1px 3px 1px rgba(60, 64, 67, 0.08);
-  transition: background-color 150ms ease, box-shadow 150ms ease;
-}
-.md3-fab:hover {
-  background: #f1f3f4;
-  box-shadow: 0 2px 6px 2px rgba(60, 64, 67, 0.12), 0 1px 2px rgba(60, 64, 67, 0.16);
-}
-
-/* Folha A4 limpa estilo Google Docs */
+/* Folha A4 de demonstrações financeiras */
 .google-docs-sheet {
   background: #ffffff;
-  border: 1px solid #dadce0;
-  box-shadow: 0 1px 3px rgba(60, 64, 67, 0.1), 0 4px 10px rgba(60, 64, 67, 0.04);
+  border: 1px solid #dfe4ec;
+  box-shadow: 0 1px 3px rgba(9, 13, 20, 0.08);
 }
 
-/* Ergonomia mobile (evita zoom automático no iOS/Android ao tocar em inputs e facilita o toque) */
+/* Ergonomia mobile (evita zoom automático no iOS/Android ao tocar em inputs) */
 @media (max-width: 640px) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
   select,
@@ -193,74 +188,73 @@ body {
 }
 
 /* ============================================================================
-   Modo Escuro Global (ativado pela classe .dark em <html>, contraste WCAG >= 4.5)
+   Cockpit Espacial SpaceX — Modo Escuro (.dark, contraste WCAG >= 4.5 / AAA)
    ============================================================================ */
 html.dark,
 html.dark body {
-  background-color: #0b1220;
-  color: #f1f5f9;
+  background-color: #05070b;
+  color: #ffffff;
 }
 
 html.dark .somaqui-wordmark-ink {
-  fill: #f1f5f9;
+  stroke: #ffffff;
 }
-html.dark .somaqui-wordmark-tail {
-  fill: #60a5fa;
+html.dark .somaqui-orbit-start {
+  stop-color: #1d9bf0;
 }
-
-html.dark aside {
-  background-color: #0f172a;
-}
-html.dark header {
-  background-color: rgba(11, 18, 32, 0.94);
-  border-color: #1e293b;
+html.dark .somaqui-orbit-end {
+  stop-color: #bae6fd;
 }
 
-/* Superfícies principais e cartões */
+/* Superfícies principais e cartões do Cockpit */
 html.dark .bg-\[\#F8F9FA\],
 html.dark .bg-\[\#F8F9FA\]\/95,
+html.dark .bg-\[\#F5F7FA\],
 html.dark .bg-\[\#F0F4F9\],
 html.dark .bg-\[\#F9FBFD\] {
-  background-color: #0b1220;
+  background-color: #05070b;
 }
 html.dark .bg-white,
 html.dark .bg-white\/95,
 html.dark .bg-white\/90 {
-  background-color: #111c2e;
+  background-color: #0c1018;
 }
 html.dark .bg-\[\#FAF8F2\],
 html.dark .bg-\[\#FAF8F2\]\/70,
 html.dark .bg-\[\#FAF8F2\]\/60,
 html.dark .bg-\[\#FAF8F2\]\/50,
 html.dark .bg-\[\#F8FAFD\],
+html.dark .bg-\[\#F4F6F9\],
 html.dark .bg-slate-50,
 html.dark .bg-slate-50\/70,
 html.dark .bg-gray-50 {
-  background-color: #162235;
+  background-color: #101521;
 }
 html.dark .bg-\[\#F1F3F4\],
 html.dark .bg-\[\#E8EAED\],
 html.dark .bg-\[\#E9EEF6\],
 html.dark .bg-slate-100,
 html.dark .bg-slate-200 {
-  background-color: #1e293b;
+  background-color: #151c2b;
 }
 
-/* Estados hover em modo escuro */
+/* Hovers em Cockpit Escuro */
 html.dark .hover\:bg-\[\#F1F3F4\]:hover,
 html.dark .hover\:bg-\[\#F8F9FA\]:hover,
+html.dark .hover\:bg-\[\#F4F6F9\]:hover,
 html.dark .hover\:bg-\[\#FAF8F2\]:hover,
 html.dark .hover\:bg-\[\#FAF8F2\]\/60:hover,
 html.dark .hover\:bg-\[\#E8EAED\]:hover,
 html.dark .hover\:bg-\[\#F0F4F9\]:hover,
 html.dark .hover\:bg-slate-50:hover,
 html.dark .hover\:bg-slate-100:hover {
-  background-color: #1e293b;
+  background-color: #161e2e;
 }
 
-/* Contornos e divisórias */
+/* Contornos e divisórias de 1px estilo telemetria */
 html.dark .border-\[\#E8EAED\],
 html.dark .border-\[\#DADCE0\],
+html.dark .border-\[\#DFE4EC\],
 html.dark .border-\[\#E5E1D7\],
 html.dark .border-\[\#ECE8DF\],
 html.dark .border-\[\#DCD6C8\],
@@ -270,29 +264,31 @@ html.dark .border-\[\#C4C7C5\],
 html.dark .border-slate-200,
 html.dark .border-slate-300,
 html.dark .border-gray-200 {
-  border-color: #334155;
+  border-color: #1b2332;
 }
 html.dark .divide-\[\#F1F3F4\] > :not(:last-child),
 html.dark .divide-\[\#ECE8DF\] > :not(:last-child),
 html.dark .divide-\[\#EDF0F5\] > :not(:last-child),
+html.dark .divide-\[\#EEF1F6\] > :not(:last-child),
 html.dark .divide-slate-100 > :not(:last-child),
 html.dark .divide-slate-200 > :not(:last-child) {
-  border-color: #1e293b;
+  border-color: #161e2e;
 }
 
-/* Hierarquia tipográfica (WCAG >= 4.5) */
+/* Hierarquia tipográfica de altíssimo contraste */
 html.dark .google-workspace-canvas,
 html.dark .google-workspace-canvas h1,
 html.dark .google-workspace-canvas h2,
 html.dark .google-workspace-canvas h3,
 html.dark .text-\[\#202124\],
+html.dark .text-\[\#090D14\],
 html.dark .text-\[\#17243A\],
 html.dark .text-\[\#1F1F1F\],
 html.dark .text-\[\#001D35\],
 html.dark .text-slate-900,
 html.dark .text-slate-800,
 html.dark .text-gray-900 {
-  color: #f1f5f9;
+  color: #ffffff;
 }
 html.dark .text-\[\#3C4043\],
 html.dark .text-\[\#4A576B\],
@@ -302,49 +298,55 @@ html.dark .text-gray-700 {
   color: #cbd5e1;
 }
 html.dark .text-\[\#5F6368\],
+html.dark .text-\[\#525E70\],
 html.dark .text-\[\#5A6578\],
 html.dark .text-\[\#6D7A8E\],
 html.dark .text-slate-600,
 html.dark .text-slate-500,
 html.dark .text-gray-600,
 html.dark .text-gray-500 {
-  color: #94a3b8;
+  color: #8b95a5;
 }
 html.dark .text-\[\#1A73E8\],
 html.dark .text-\[\#1967D2\],
 html.dark .text-\[\#0B57D0\],
+html.dark .text-\[\#005288\],
 html.dark .text-\[\#0F967D\],
 html.dark .text-\[\#0E8A73\] {
-  color: #60a5fa;
+  color: #38bdf8;
 }
-html.dark .hover\:text-\[\#202124\]:hover {
-  color: #f8fafc;
+html.dark .hover\:text-\[\#202124\]:hover,
+html.dark .hover\:text-\[\#090D14\]:hover {
+  color: #ffffff;
 }
 
-/* Destaque azul / seleccionado */
+/* Destaque Azul Orbital / seleccionado */
 html.dark .bg-\[\#E8F0FE\],
+html.dark .bg-\[\#E6F0F8\],
 html.dark .bg-\[\#E9F8F5\],
 html.dark .bg-\[\#C2E7FF\]\/60,
 html.dark .bg-blue-50,
 html.dark .bg-sky-50 {
-  background-color: rgba(59, 130, 246, 0.2);
+  background-color: rgba(29, 155, 240, 0.16);
 }
 html.dark .border-sky-200,
+html.dark .border-sky-300,
 html.dark .border-blue-200 {
-  border-color: rgba(96, 165, 250, 0.35);
+  border-color: rgba(29, 155, 240, 0.35);
 }
 html.dark .text-sky-900,
 html.dark .text-sky-800,
 html.dark .text-blue-900,
 html.dark .text-blue-800,
 html.dark .text-blue-700 {
-  color: #bae6fd;
+  color: #7dd3fc;
 }
 
-/* Badges e alertas semânticos em modo escuro */
+/* Badges e alertas semânticos no Cockpit Escuro */
 html.dark .bg-emerald-50,
-html.dark .bg-emerald-100 {
-  background-color: rgba(16, 185, 129, 0.16);
+html.dark .bg-emerald-100,
+html.dark .bg-\[\#E6F4EA\] {
+  background-color: rgba(16, 185, 129, 0.14);
 }
 html.dark .border-emerald-200,
 html.dark .border-emerald-300 {
@@ -353,14 +355,15 @@ html.dark .border-emerald-300 {
 html.dark .text-emerald-950,
 html.dark .text-emerald-900,
 html.dark .text-emerald-800,
-html.dark .text-emerald-700 {
-  color: #a7f3d0;
+html.dark .text-emerald-700,
+html.dark .text-\[\#137333\] {
+  color: #6ee7b7;
 }
 
 html.dark .bg-amber-50,
 html.dark .bg-amber-100,
 html.dark .bg-\[\#FEF7E0\] {
-  background-color: rgba(245, 158, 11, 0.16);
+  background-color: rgba(245, 158, 11, 0.14);
 }
 html.dark .border-amber-200,
 html.dark .border-amber-300 {
@@ -369,14 +372,16 @@ html.dark .border-amber-300 {
 html.dark .text-amber-950,
 html.dark .text-amber-900,
 html.dark .text-amber-800,
+html.dark .text-\[\#B06000\],
 html.dark .text-\[\#7A4F01\] {
   color: #fde68a;
 }
 
 html.dark .bg-rose-50,
 html.dark .bg-rose-100,
-html.dark .bg-red-50 {
-  background-color: rgba(244, 63, 94, 0.16);
+html.dark .bg-red-50,
+html.dark .bg-\[\#FCE8E6\] {
+  background-color: rgba(244, 63, 94, 0.15);
 }
 html.dark .border-rose-200,
 html.dark .border-rose-300,
@@ -387,13 +392,14 @@ html.dark .text-rose-950,
 html.dark .text-rose-900,
 html.dark .text-rose-800,
 html.dark .text-rose-700,
-html.dark .text-red-700 {
-  color: #fecdd3;
+html.dark .text-red-700,
+html.dark .text-\[\#C5221F\] {
+  color: #fda4af;
 }
 
 html.dark .bg-indigo-50,
 html.dark .bg-violet-50 {
-  background-color: rgba(99, 102, 241, 0.18);
+  background-color: rgba(99, 102, 241, 0.16);
 }
 html.dark .border-indigo-200,
 html.dark .border-violet-200 {
@@ -405,85 +411,84 @@ html.dark .text-indigo-700 {
   color: #c7d2fe;
 }
 
-/* Botões primários e desactivados em modo escuro */
+/* Botões primários (Azul Orbital) e desactivados em Cockpit Escuro */
 html.dark .google-workspace-canvas .bg-\[\#17243A\]:not(:disabled),
 html.dark .google-workspace-canvas .bg-\[\#0B57D0\]:not(:disabled),
-html.dark .bg-\[\#1A73E8\]:not(:disabled) {
-  background-color: #2563eb;
+html.dark .google-workspace-canvas .bg-\[\#1A73E8\]:not(:disabled),
+html.dark .bg-\[\#1A73E8\]:not(:disabled),
+html.dark .bg-\[\#005288\]:not(:disabled) {
+  background-color: #1d9bf0;
   color: #ffffff;
 }
 html.dark .google-workspace-canvas .bg-\[\#17243A\]:not(:disabled):hover,
 html.dark .google-workspace-canvas .bg-\[\#0B57D0\]:not(:disabled):hover,
-html.dark .bg-\[\#1A73E8\]:not(:disabled):hover {
-  background-color: #1d4ed8;
+html.dark .google-workspace-canvas .bg-\[\#1A73E8\]:not(:disabled):hover,
+html.dark .bg-\[\#1A73E8\]:not(:disabled):hover,
+html.dark .bg-\[\#005288\]:not(:disabled):hover {
+  background-color: #1484d1;
 }
 html.dark button:disabled {
-  background-color: #1e293b;
-  color: #94a3b8;
-  border-color: #334155;
+  background-color: #141b29;
+  color: #64748b;
+  border-color: #1e2738;
 }
 
-/* Inputs, selects, textareas e dropdowns nativos */
+/* Inputs, selects, textareas e opções nativas */
 html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 html.dark select,
 html.dark textarea {
-  background-color: #0f172a;
-  border-color: #334155;
-  color: #f1f5f9;
+  background-color: #080b12;
+  border-color: #232f44;
+  color: #ffffff;
 }
 html.dark input::placeholder,
 html.dark textarea::placeholder {
-  color: #64748b;
+  color: #5b677a;
 }
 html.dark option {
-  background-color: #0f172a;
-  color: #f1f5f9;
+  background-color: #080b12;
+  color: #ffffff;
 }
 html.dark input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
 html.dark select:focus,
 html.dark textarea:focus {
-  border-color: #60a5fa;
+  border-color: #1d9bf0;
 }
 
-html.dark [data-somaqui-theme-toggle] {
-  background-color: #1e293b;
-  border-color: #334155;
+/* Botão alternar tema */
+html.dark [data-somaqui-theme-toggle="true"],
+html.dark [data-somaqui-theme-toggle="darkbar"] {
+  background-color: #0c1018;
+  border-color: #1e2738;
   color: #fcd34d;
 }
-html.dark [data-somaqui-theme-toggle]:hover {
-  background-color: #273449;
+html.dark [data-somaqui-theme-toggle="true"]:hover,
+html.dark [data-somaqui-theme-toggle="darkbar"]:hover {
+  background-color: #161e2e;
 }
 
-/* FAB, popovers, combobox flutuante (Portal), diálogo Ctrl+K e folhas A4 */
-html.dark .md3-fab {
-  background: #1e293b;
-  color: #f1f5f9;
-  border-color: #334155;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
-}
-html.dark .md3-fab:hover {
-  background: #273449;
-}
+/* Popovers, combobox flutuante (Portal), diálogo Ctrl+K e folhas A4 */
 html.dark .somaqui-popover,
 html.dark [data-somaqui-combobox-menu],
 html.dark [data-somaqui-dialog] {
-  background-color: #0f172a;
-  border-color: #334155;
-  color: #f1f5f9;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  background-color: #0c1018;
+  border-color: #1e2738;
+  color: #ffffff;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.72);
 }
 html.dark .google-docs-sheet {
-  background: #111c2e;
-  border-color: #334155;
-  color: #f1f5f9;
+  background: #0c1018;
+  border-color: #1b2332;
+  color: #ffffff;
 }
 
+/* Impressão A4 sempre limpa em papel branco com tinta preta */
 @media print {
   html.dark,
   html.dark body,
   body {
     background: #ffffff !important;
-    color: #202124 !important;
+    color: #090d14 !important;
   }
   aside,
   header,
@@ -492,7 +497,7 @@ html.dark .google-docs-sheet {
   }
   .google-docs-sheet {
     background: #ffffff !important;
-    color: #202124 !important;
+    color: #090d14 !important;
     box-shadow: none !important;
     border: none !important;
     padding: 0 !important;

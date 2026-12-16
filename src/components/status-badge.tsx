@@ -20,107 +20,128 @@ type BadgeConfig = {
 const MAP: Record<string, BadgeConfig> = {
   TO_PROCESS: {
     label: "Por tratar",
-    className: "bg-[#FEF7E0] text-[#B06000]",
+    className:
+      "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300",
     Icon: Clock,
   },
   IN_REVIEW: {
     label: "Em análise",
-    className: "bg-[#E8F0FE] text-[#1967D2]",
+    className:
+      "border-sky-300 bg-sky-50 text-sky-900 dark:border-[#1D9BF0]/40 dark:bg-[#1D9BF0]/15 dark:text-[#7DD3FC]",
     Icon: Eye,
   },
   PENDING: {
     label: "Pendente",
-    className: "bg-[#FEF7E0] text-[#B06000]",
+    className:
+      "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300",
     Icon: AlertTriangle,
   },
   POSTED: {
     label: "Publicado",
-    className: "bg-[#E6F4EA] text-[#137333]",
+    className:
+      "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300",
     Icon: CheckCircle2,
   },
   DRAFT: {
     label: "Rascunho",
-    className: "bg-[#F1F3F4] text-[#5F6368]",
+    className:
+      "border-slate-300 bg-slate-100 text-slate-700 dark:border-[#2A3447] dark:bg-[#141B29] dark:text-[#94A3B8]",
     Icon: FileEdit,
   },
   SUBMITTED: {
     label: "Para revisão",
-    className: "bg-[#E8F0FE] text-[#1967D2]",
+    className:
+      "border-sky-300 bg-sky-50 text-sky-900 dark:border-[#1D9BF0]/40 dark:bg-[#1D9BF0]/15 dark:text-[#7DD3FC]",
     Icon: Eye,
   },
   REVERSED: {
     label: "Estornado",
-    className: "bg-[#FCE8E6] text-[#C5221F]",
+    className:
+      "border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300",
     Icon: RotateCcw,
   },
   OPEN: {
     label: "Aberto",
-    className: "bg-[#E6F4EA] text-[#137333]",
+    className:
+      "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300",
     Icon: Unlock,
   },
   CLOSED: {
     label: "Fechado",
-    className: "bg-[#F1F3F4] text-[#5F6368]",
+    className:
+      "border-slate-300 bg-slate-100 text-slate-700 dark:border-[#2A3447] dark:bg-[#141B29] dark:text-[#94A3B8]",
     Icon: Lock,
   },
   TODO: {
     label: "Por fazer",
-    className: "bg-[#F1F3F4] text-[#5F6368]",
+    className:
+      "border-slate-300 bg-slate-100 text-slate-700 dark:border-[#2A3447] dark:bg-[#141B29] dark:text-[#94A3B8]",
     Icon: Clock,
   },
   IN_PROGRESS: {
     label: "Em curso",
-    className: "bg-[#E8F0FE] text-[#1967D2]",
+    className:
+      "border-sky-300 bg-sky-50 text-sky-900 dark:border-[#1D9BF0]/40 dark:bg-[#1D9BF0]/15 dark:text-[#7DD3FC]",
     Icon: Eye,
   },
   WAITING: {
     label: "A aguardar",
-    className: "bg-[#FEF7E0] text-[#B06000]",
+    className:
+      "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300",
     Icon: AlertTriangle,
   },
   DONE: {
     label: "Concluída",
-    className: "bg-[#E6F4EA] text-[#137333]",
+    className:
+      "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300",
     Icon: CheckCircle2,
   },
   ACTIVE: {
     label: "Activa",
-    className: "bg-[#E6F4EA] text-[#137333]",
+    className:
+      "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300",
     Icon: CheckCircle2,
   },
   ARCHIVED: {
     label: "Arquivada",
-    className: "bg-[#F1F3F4] text-[#5F6368]",
+    className:
+      "border-slate-300 bg-slate-100 text-slate-700 dark:border-[#2A3447] dark:bg-[#141B29] dark:text-[#94A3B8]",
     Icon: Archive,
   },
   BLOCKED: {
     label: "Com pendências",
-    className: "bg-[#FEF7E0] text-[#B06000]",
+    className:
+      "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300",
     Icon: AlertTriangle,
   },
   READY: {
     label: "Pronto",
-    className: "bg-[#E6F4EA] text-[#137333]",
+    className:
+      "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300",
     Icon: CheckCircle2,
   },
   PENDING_VALIDATION: {
     label: "Por validar",
-    className: "bg-[#FEF7E0] text-[#B06000]",
+    className:
+      "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-300",
     Icon: AlertTriangle,
   },
   VALIDATED: {
     label: "Validada",
-    className: "bg-[#E6F4EA] text-[#137333]",
+    className:
+      "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300",
     Icon: CheckCircle2,
   },
   APPLIED: {
     label: "Aplicado",
-    className: "bg-[#E6F4EA] text-[#137333]",
+    className:
+      "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-500/15 dark:text-emerald-300",
     Icon: CheckCircle2,
   },
   ROLLED_BACK: {
     label: "Revertido",
-    className: "bg-[#F1F3F4] text-[#5F6368]",
+    className:
+      "border-slate-300 bg-slate-100 text-slate-700 dark:border-[#2A3447] dark:bg-[#141B29] dark:text-[#94A3B8]",
     Icon: RotateCcw,
   },
 };
@@ -134,13 +155,14 @@ export function StatusBadge({
 }) {
   const cfg = MAP[status] ?? {
     label: status,
-    className: "bg-[#F1F3F4] text-[#5F6368]",
+    className:
+      "border-slate-300 bg-slate-100 text-slate-700 dark:border-[#2A3447] dark:bg-[#141B29] dark:text-[#94A3B8]",
     Icon: Clock,
   };
   const Icon = cfg.Icon;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${cfg.className}`}
+      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-mono font-medium whitespace-nowrap ${cfg.className}`}
     >
       <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span>{overrideLabel ?? cfg.label}</span>

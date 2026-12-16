@@ -1,17 +1,17 @@
 import type { Metadata, Viewport } from "next";
-import { Roboto, Roboto_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
-const roboto = Roboto({
+const inter = Inter({
   subsets: ["latin"],
-  weight: ["300", "400", "500", "700"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-sans",
   display: "swap",
 });
 
-const robotoMono = Roboto_Mono({
+const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
-  weight: ["400", "500"],
+  weight: ["400", "500", "600"],
   variable: "--font-mono",
   display: "swap",
 });
@@ -20,33 +20,34 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#F8F9FA",
+  themeColor: "#05070B",
 };
 
 export const metadata: Metadata = {
-  title: "Somaqui — Contabilidade Simples para Escritórios em Angola",
+  title: "SOMAQUI — Contabilidade de Precisão para Escritórios em Angola",
   description:
-    "Contabilidade multiempresa simples e leve para escritórios em Angola. PGCA oficial, documentos OCR, SAF-T (AO) e fecho mensal rápido.",
+    "Plataforma contabilística multiempresa de precisão para escritórios em Angola. PGCA oficial, documentos OCR, SAF-T (AO), Fiscalidade AO e fecho mensal rápido.",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
-    title: "Somaqui",
+    statusBarStyle: "black-translucent",
+    title: "SOMAQUI",
   },
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("somaqui:theme");var d=t==="dark";document.documentElement.classList.toggle("dark",d);document.documentElement.style.colorScheme=d?"dark":"light";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",d?"#0F172A":"#F8F9FA");}catch(e){}})();`;
+// Inicia em Cockpit Escuro (estilo SpaceX Layout 3) por defeito, respeitando sempre a escolha salva pelo utilizador
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem("somaqui:theme");var d=t?t==="dark":true;document.documentElement.classList.toggle("dark",d);document.documentElement.style.colorScheme=d?"dark":"light";var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content","#05070B");}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="pt-AO"
       suppressHydrationWarning
-      className={`${roboto.variable} ${robotoMono.variable}`}
+      className={`dark ${inter.variable} ${jetbrainsMono.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-screen bg-[#F8F9FA] text-[#202124] font-sans font-normal antialiased selection:bg-[#E8F0FE] selection:text-[#1967D2]">
+      <body className="min-h-screen bg-[#F5F7FA] dark:bg-[#05070B] text-[#090D14] dark:text-white font-sans font-normal antialiased selection:bg-[#1D9BF0]/25 selection:text-[#005288] dark:selection:text-white">
         {children}
       </body>
     </html>
