@@ -530,33 +530,35 @@ export function AppShell({
           className="hidden lg:block bg-white dark:bg-[#0A0E16] border-b border-[#DFE4EC] dark:border-[#1B2332]"
         >
           <div className="max-w-[1440px] mx-auto px-6 lg:px-8 h-11 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1 h-full overflow-x-auto">
-              {TOP_NAV.map((item) => {
-                const active = isNavActive(item.href);
-                const Icon = item.Icon;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`relative h-full inline-flex items-center gap-2 px-3 text-[13px] whitespace-nowrap transition-colors border-b-2 ${
-                      active
-                        ? "border-[#005288] dark:border-[#1D9BF0] text-[#090D14] dark:text-white font-medium"
-                        : "border-transparent text-[#525E70] dark:text-[#8B95A5] hover:text-[#090D14] dark:hover:text-white"
-                    }`}
-                  >
-                    <Icon
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        active ? "text-[#005288] dark:text-[#1D9BF0]" : "opacity-75"
+            <div className="flex items-center gap-1 h-full min-w-0">
+              <div className="flex items-center gap-1 h-full min-w-0 overflow-x-auto">
+                {TOP_NAV.map((item) => {
+                  const active = isNavActive(item.href);
+                  const Icon = item.Icon;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className={`relative h-full inline-flex items-center gap-2 px-3 text-[13px] whitespace-nowrap transition-colors border-b-2 ${
+                        active
+                          ? "border-[#005288] dark:border-[#1D9BF0] text-[#090D14] dark:text-white font-medium"
+                          : "border-transparent text-[#525E70] dark:text-[#8B95A5] hover:text-[#090D14] dark:hover:text-white"
                       }`}
-                      aria-hidden="true"
-                    />
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
+                    >
+                      <Icon
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          active ? "text-[#005288] dark:text-[#1D9BF0]" : "opacity-75"
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
 
-              {/* Menu "Mais" para módulos secundários */}
-              <div ref={moreMenuRef} className="relative h-full flex items-center">
+              {/* Menu "Mais" fora do overflow-x-auto para o dropdown abrir sempre visível */}
+              <div ref={moreMenuRef} className="relative h-full flex items-center shrink-0">
                 <button
                   type="button"
                   aria-expanded={moreMenuOpen}
@@ -578,7 +580,7 @@ export function AppShell({
                 {moreMenuOpen ? (
                   <div
                     role="menu"
-                    className="somaqui-popover absolute left-0 top-full mt-1 w-56 rounded-lg border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] shadow-2xl py-1 z-50"
+                    className="somaqui-popover absolute right-0 xl:left-0 xl:right-auto top-full mt-1 w-56 rounded-lg border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] shadow-2xl py-1 z-50"
                   >
                     {MORE_NAV.map((item) => {
                       const active = isNavActive(item.href);
