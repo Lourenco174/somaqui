@@ -725,6 +725,56 @@ export async function recordTaxWithholdingItem(
   await assertCompanyAccess(db, ctx, input.companyId);
   if (input.grossMinor <= 0) throw new ValidationError("O valor base deve ser positivo.");
 
+  // Validar que o período, terceiro e documento pertencem estritamente à mesma empresa e escritório
+  const [periodRow] = await db
+    .select({ id: accountingPeriods.id })
+    .from(accountingPeriods)
+    .where(
+      and(
+        eq(accountingPeriods.id, input.periodId),
+        eq(accountingPeriods.companyId, input.companyId),
+        eq(accountingPeriods.workspaceId, ctx.workspace.id)
+      )
+    )
+    .limit(1);
+  if (!periodRow) {
+    throw new ValidationError("O período seleccionado não pertence a esta empresa.");
+  }
+
+  if (input.documentId) {
+    const [docRow] = await db
+      .select({ id: documents.id })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.id, input.documentId),
+          eq(documents.companyId, input.companyId),
+          eq(documents.workspaceId, ctx.workspace.id)
+        )
+      )
+      .limit(1);
+    if (!docRow) {
+      throw new ValidationError("O documento indicado não pertence a esta empresa.");
+    }
+  }
+
+  if (input.counterpartyId) {
+    const [cpRow] = await db
+      .select({ id: counterparties.id })
+      .from(counterparties)
+      .where(
+        and(
+          eq(counterparties.id, input.counterpartyId),
+          eq(counterparties.companyId, input.companyId),
+          eq(counterparties.workspaceId, ctx.workspace.id)
+        )
+      )
+      .limit(1);
+    if (!cpRow) {
+      throw new ValidationError("O beneficiário / terceiro indicado não pertence a esta empresa.");
+    }
+  }
+
   const ruleset = await getActiveTaxRuleSet<WithholdingsRuleSet>(db, "WITHHOLDINGS", input.documentDate);
   const rules = ruleset.rules;
   const regime = (input.regime ?? "RESIDENT").toUpperCase();
@@ -1377,9 +1427,26 @@ export async function generatePayrollPdfReport(
   await assertCompanyAccess(db, ctx, run.companyId);
 
   const [[company], [period], items] = await Promise.all([
-    db.select().from(companies).where(eq(companies.id, run.companyId)).limit(1),
-    db.select().from(accountingPeriods).where(eq(accountingPeriods.id, run.periodId)).limit(1),
-    db.select().from(payrollItems).where(eq(payrollItems.runId, run.id)),
+    db
+      .select()
+      .from(companies)
+      .where(and(eq(companies.id, run.companyId), eq(companies.workspaceId, ctx.workspace.id)))
+      .limit(1),
+    db
+      .select()
+      .from(accountingPeriods)
+      .where(
+        and(
+          eq(accountingPeriods.id, run.periodId),
+          eq(accountingPeriods.companyId, run.companyId),
+          eq(accountingPeriods.workspaceId, ctx.workspace.id)
+        )
+      )
+      .limit(1),
+    db
+      .select()
+      .from(payrollItems)
+      .where(eq(payrollItems.runId, run.id)),
   ]);
 
   const title =

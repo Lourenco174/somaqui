@@ -5,7 +5,9 @@ import Link from "next/link";
 import { CheckCircle2, LogOut, Settings, ShieldCheck, X } from "lucide-react";
 import { PasswordInput } from "@/components/password-input";
 import { SomaquiWordmark } from "@/components/somaqui-logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import type { StorageMode } from "@/db";
+import { clearTenantClientStorage } from "@/lib/active-company";
 
 interface AdminShellProps {
   user: { id: string; name: string; email: string };
@@ -32,6 +34,7 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
 
   async function handleLogout() {
     setLoggingOut(true);
+    clearTenantClientStorage();
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {
@@ -96,6 +99,8 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
               <span className="text-xs font-medium text-[#202124]">{displayUser.name}</span>
               <span className="text-[11px] text-[#5F6368]">{displayUser.email}</span>
             </div>
+
+            <ThemeToggle />
 
             <button
               type="button"

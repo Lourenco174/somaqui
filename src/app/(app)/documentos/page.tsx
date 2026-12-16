@@ -17,6 +17,7 @@ import {
 import { DocumentVaultPanel } from "@/components/document-vault-panel";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
+import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 import { formatKz, parseMoneyToMinor } from "@/lib/money";
@@ -120,6 +121,21 @@ function DocumentosInner() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Sincronizar com o selector superior "Trocar empresa"
+  useEffect(() => {
+    const onCompanyChanged = (e: Event) => {
+      const nextId = (e as CustomEvent<{ companyId?: string }>).detail?.companyId;
+      if (!nextId) return;
+      setSelectedDocId(null);
+      setCompanyFilter(nextId);
+      setFCompanyId(nextId);
+      const openPeriod = pickDefaultPeriod(periods, nextId);
+      setFPeriodId(openPeriod?.id ?? "");
+    };
+    window.addEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+    return () => window.removeEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+  }, [periods]);
 
   const companyPeriods = periods.filter((p) => p.companyId === fCompanyId);
 

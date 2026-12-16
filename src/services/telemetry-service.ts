@@ -1,7 +1,7 @@
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import { productivityEvents } from "@/db/schema";
-import type { AuthContext } from "@/lib/auth";
+import { assertCompanyAccess, getAccessibleCompanyIds, type AuthContext } from "@/lib/auth";
 
 export type ProductivityEventType =
   | "DOC_BATCH_IMPORTED"
@@ -84,20 +84,51 @@ function avg(nums: number[]): number | null {
 export async function getPilotTelemetrySummary(
   db: AppDb,
   ctx: AuthContext,
-  opts?: { days?: number }
+  opts?: { days?: number; companyId?: string }
 ) {
   const days = Math.min(Math.max(opts?.days ?? 30, 1), 365);
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
+  const conditions = [
+    eq(productivityEvents.workspaceId, ctx.workspace.id),
+    gte(productivityEvents.createdAt, since),
+  ];
+
+  if (opts?.companyId) {
+    await assertCompanyAccess(db, ctx, opts.companyId);
+    conditions.push(eq(productivityEvents.companyId, opts.companyId));
+  } else if (!ctx.allCompanies && ctx.role !== "ADMIN") {
+    const accessibleIds = await getAccessibleCompanyIds(db, ctx);
+    if (accessibleIds.length === 0) {
+      return {
+        windowDays: days,
+        sinceIso: since.toISOString(),
+        sample: { totalEvents: 0, companiesObserved: 0, activeUsersObserved: 0 },
+        metrics: {
+          batchImportAvgMs: null,
+          batchDocumentsProcessed: 0,
+          bankReconciliationAvgMs: null,
+          bankLinesProcessed: 0,
+          drilldownAvgMs: null,
+          closeBlockersResolved: 0,
+          suggestionsReviewed: 0,
+          suggestionAcceptanceRatePct: null,
+          suggestionRejectionRatePct: null,
+          duplicatesCaught: 0,
+          reversalsRecorded: 0,
+          saftExportsCount: 0,
+        },
+        methodologyNote:
+          "Métricas calculadas exclusivamente a partir de eventos operacionais medidos nas empresas autorizadas.",
+      };
+    }
+    conditions.push(inArray(productivityEvents.companyId, accessibleIds));
+  }
+
   const events = await db
     .select()
     .from(productivityEvents)
-    .where(
-      and(
-        eq(productivityEvents.workspaceId, ctx.workspace.id),
-        gte(productivityEvents.createdAt, since)
-      )
-    )
+    .where(and(...conditions))
     .orderBy(desc(productivityEvents.createdAt))
     .limit(5000);
 

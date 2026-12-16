@@ -4,6 +4,7 @@ import {
   accountingPeriods,
   accounts,
   companies,
+  counterparties,
   documents,
   journalEntries,
   journalEntryLines,
@@ -41,6 +42,7 @@ async function validateEntryCore(
     journalId: string;
     entryDate: string;
     sourceDocumentId?: string | null;
+    counterpartyId?: string | null;
     lines: EntryLineInput[];
   }
 ) {
@@ -92,21 +94,43 @@ async function validateEntryCore(
     throw new ValidationError("O diário seleccionado não está activo nesta empresa.");
   }
 
-  // 3. Validar documento de origem (se indicado) pertence à mesma empresa
-  if (params.sourceDocumentId) {
-    const [doc] = await db
+  // 3. Validar documento de origem (cabeçalho + linhas) e terceiro (SAF-T) pertencem à mesma empresa
+  const docIdsToVerify = new Set<string>();
+  if (params.sourceDocumentId) docIdsToVerify.add(params.sourceDocumentId);
+  for (const line of params.lines ?? []) {
+    if (line.sourceDocumentId) docIdsToVerify.add(line.sourceDocumentId);
+  }
+  if (docIdsToVerify.size > 0) {
+    const idList = [...docIdsToVerify];
+    const foundDocs = await db
       .select({ id: documents.id })
       .from(documents)
       .where(
         and(
-          eq(documents.id, params.sourceDocumentId),
+          inArray(documents.id, idList),
           eq(documents.companyId, params.companyId),
           eq(documents.workspaceId, ctx.workspace.id)
         )
+      );
+    if (foundDocs.length !== idList.length) {
+      throw new ValidationError("O documento de origem indicado não pertence a esta empresa.");
+    }
+  }
+
+  if (params.counterpartyId) {
+    const [cp] = await db
+      .select({ id: counterparties.id })
+      .from(counterparties)
+      .where(
+        and(
+          eq(counterparties.id, params.counterpartyId),
+          eq(counterparties.companyId, params.companyId),
+          eq(counterparties.workspaceId, ctx.workspace.id)
+        )
       )
       .limit(1);
-    if (!doc) {
-      throw new ValidationError("O documento de origem indicado não pertence a esta empresa.");
+    if (!cp) {
+      throw new ValidationError("O cliente ou fornecedor indicado não pertence a esta empresa.");
     }
   }
 
@@ -324,7 +348,13 @@ export async function getJournalEntryDetail(db: AppDb, ctx: AuthContext, entryId
     })
     .from(journalEntryLines)
     .innerJoin(accounts, eq(journalEntryLines.accountId, accounts.id))
-    .where(eq(journalEntryLines.entryId, entry.id))
+    .where(
+      and(
+        eq(journalEntryLines.entryId, entry.id),
+        eq(journalEntryLines.companyId, entry.companyId),
+        eq(journalEntryLines.workspaceId, ctx.workspace.id)
+      )
+    )
     .orderBy(asc(journalEntryLines.lineNumber));
 
   let sourceDocument = null;
@@ -340,7 +370,13 @@ export async function getJournalEntryDetail(db: AppDb, ctx: AuthContext, entryId
         status: documents.status,
       })
       .from(documents)
-      .where(eq(documents.id, entry.sourceDocumentId))
+      .where(
+        and(
+          eq(documents.id, entry.sourceDocumentId),
+          eq(documents.companyId, entry.companyId),
+          eq(documents.workspaceId, ctx.workspace.id)
+        )
+      )
       .limit(1);
     sourceDocument = doc ?? null;
   }
@@ -493,6 +529,7 @@ export async function updateJournalEntry(
     journalId: nextJournalId,
     entryDate: nextDate,
     sourceDocumentId: nextDocId,
+    counterpartyId: nextCounterpartyId,
     lines: nextLines,
   });
 

@@ -246,6 +246,11 @@ export async function adminProvisionClientWorkspace(
       .limit(1);
 
     const hasInitialPassword = Boolean(input.initialPassword?.trim());
+    if (ownerUser?.isPlatformAdmin) {
+      throw new ValidationError(
+        "O e-mail do cliente não pode ser o mesmo do Administrador da Plataforma Somaqui. Indique o e-mail próprio do cliente para garantir o isolamento multi-tenant entre escritórios."
+      );
+    }
     if (!ownerUser) {
       const secretForHash = hasInitialPassword
         ? input.initialPassword!.trim()
@@ -1128,4 +1133,86 @@ export async function adminResetClientUserPassword(
     rawToken,
     expiresAt,
   };
+}
+
+/**
+ * Permite ao Super-Admin eliminar um escritório cliente/de teste indesejado
+ * (protegido contra remoção do próprio escritório activo ou do último escritório operacional).
+ */
+export async function adminDeleteClientWorkspace(
+  db: AppDb,
+  ctx: AuthContext,
+  workspaceId: string
+) {
+  assertPlatformAdmin(ctx);
+
+  if (workspaceId === ctx.workspace.id) {
+    throw new ConflictError(
+      "Não é possível eliminar o escritório actualmente activo na sua sessão."
+    );
+  }
+
+  const [targetWs] = await db
+    .select()
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .limit(1);
+  if (!targetWs) {
+    throw new NotFoundError("Escritório cliente não encontrado.");
+  }
+
+  if (!targetWs.isDemo) {
+    const otherOperational = await db
+      .select({ id: workspaces.id })
+      .from(workspaces)
+      .where(and(eq(workspaces.isDemo, false), ne(workspaces.id, workspaceId)))
+      .limit(1);
+    if (otherOperational.length === 0) {
+      throw new ConflictError(
+        "Não é possível eliminar o único escritório operacional da plataforma."
+      );
+    }
+  }
+
+  const memberUsers = await db
+    .select({ userId: workspaceMembers.userId })
+    .from(workspaceMembers)
+    .where(eq(workspaceMembers.workspaceId, workspaceId));
+
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL somaqui.allow_demo_cleanup = 'on'`);
+    await tx.delete(sessions).where(eq(sessions.activeWorkspaceId, workspaceId));
+    await tx.delete(workspaces).where(eq(workspaces.id, workspaceId));
+
+    // Limpar utilizadores órfãos (não Platform Admin) que só pertenciam a este escritório
+    for (const m of memberUsers) {
+      const [u] = await tx
+        .select({ id: users.id, isPlatformAdmin: users.isPlatformAdmin })
+        .from(users)
+        .where(eq(users.id, m.userId))
+        .limit(1);
+      if (!u || u.isPlatformAdmin) continue;
+      const rem = await tx
+        .select({ id: workspaceMembers.id })
+        .from(workspaceMembers)
+        .where(eq(workspaceMembers.userId, u.id))
+        .limit(1);
+      if (rem.length === 0) {
+        await tx.delete(users).where(eq(users.id, u.id));
+      }
+    }
+  });
+
+  await recordAudit(db, {
+    workspaceId: ctx.workspace.id,
+    actorUserId: ctx.user.id,
+    actorName: ctx.user.name,
+    action: "ADMIN_CLIENT_WORKSPACE_DELETED",
+    entityType: "workspace",
+    entityId: workspaceId,
+    summary: `Portal Admin eliminou o escritório "${targetWs.name}" (${targetWs.slug}).`,
+    before: { id: targetWs.id, name: targetWs.name, slug: targetWs.slug, nif: targetWs.nif },
+  });
+
+  return { deletedId: targetWs.id, deletedName: targetWs.name };
 }

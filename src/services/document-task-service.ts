@@ -1,6 +1,6 @@
 import { and, desc, eq, ilike, inArray, ne, or } from "drizzle-orm";
 import type { AppDb } from "@/db";
-import { accountingPeriods, companies, documents, tasks, users } from "@/db/schema";
+import { accountingPeriods, companies, documents, tasks, users, workspaceMembers } from "@/db/schema";
 import { assertCompanyAccess, getAccessibleCompanyIds, type AuthContext } from "@/lib/auth";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { formatDateAO } from "@/lib/format";
@@ -185,6 +185,22 @@ export async function createDocument(
     throw new ValidationError("O período seleccionado não pertence a esta empresa.");
   }
 
+  if (input.assignedToUserId) {
+    const [member] = await db
+      .select({ id: workspaceMembers.id })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, ctx.workspace.id),
+          eq(workspaceMembers.userId, input.assignedToUserId)
+        )
+      )
+      .limit(1);
+    if (!member) {
+      throw new ValidationError("O utilizador atribuído não pertence a este escritório.");
+    }
+  }
+
   const dup = await detectPossibleDuplicate(db, {
     workspaceId: ctx.workspace.id,
     companyId: company.id,
@@ -272,7 +288,23 @@ export async function updateDocument(
     input.docDate !== undefined ||
     input.amountMinor !== undefined
   ) {
-    const dup = await detectPossibleDuplicate(db, {
+    if (input.assignedToUserId) {
+    const [member] = await db
+      .select({ id: workspaceMembers.id })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, ctx.workspace.id),
+          eq(workspaceMembers.userId, input.assignedToUserId)
+        )
+      )
+      .limit(1);
+    if (!member) {
+      throw new ValidationError("O utilizador atribuído não pertence a este escritório.");
+    }
+  }
+
+  const dup = await detectPossibleDuplicate(db, {
       workspaceId: ctx.workspace.id,
       companyId: existing.companyId,
       docType: nextType,
@@ -287,6 +319,22 @@ export async function updateDocument(
       duplicateReviewedBy: null,
       duplicateReviewedAt: null,
     };
+  }
+
+  if (input.assignedToUserId) {
+    const [member] = await db
+      .select({ id: workspaceMembers.id })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, ctx.workspace.id),
+          eq(workspaceMembers.userId, input.assignedToUserId)
+        )
+      )
+      .limit(1);
+    if (!member) {
+      throw new ValidationError("O utilizador atribuído não pertence a este escritório.");
+    }
   }
 
   const [updated] = await db
@@ -402,6 +450,56 @@ export async function createTask(
 ) {
   await assertCompanyAccess(db, ctx, input.companyId);
 
+  if (input.periodId) {
+    const [period] = await db
+      .select({ id: accountingPeriods.id })
+      .from(accountingPeriods)
+      .where(
+        and(
+          eq(accountingPeriods.id, input.periodId),
+          eq(accountingPeriods.companyId, input.companyId),
+          eq(accountingPeriods.workspaceId, ctx.workspace.id)
+        )
+      )
+      .limit(1);
+    if (!period) {
+      throw new ValidationError("O período seleccionado não pertence a esta empresa.");
+    }
+  }
+
+  if (input.documentId) {
+    const [doc] = await db
+      .select({ id: documents.id })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.id, input.documentId),
+          eq(documents.companyId, input.companyId),
+          eq(documents.workspaceId, ctx.workspace.id)
+        )
+      )
+      .limit(1);
+    if (!doc) {
+      throw new ValidationError("O documento indicado não pertence a esta empresa.");
+    }
+  }
+
+  if (input.assignedToUserId) {
+    const [member] = await db
+      .select({ id: workspaceMembers.id })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, ctx.workspace.id),
+          eq(workspaceMembers.userId, input.assignedToUserId)
+        )
+      )
+      .limit(1);
+    if (!member) {
+      throw new ValidationError("O utilizador atribuído não pertence a este escritório.");
+    }
+  }
+
   const [task] = await db
     .insert(tasks)
     .values({
@@ -455,6 +553,22 @@ export async function updateTask(
 
   if (!existing) throw new NotFoundError("Tarefa não encontrada.");
   await assertCompanyAccess(db, ctx, existing.companyId);
+
+  if (input.assignedToUserId) {
+    const [member] = await db
+      .select({ id: workspaceMembers.id })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, ctx.workspace.id),
+          eq(workspaceMembers.userId, input.assignedToUserId)
+        )
+      )
+      .limit(1);
+    if (!member) {
+      throw new ValidationError("O utilizador atribuído não pertence a este escritório.");
+    }
+  }
 
   const [updated] = await db
     .update(tasks)

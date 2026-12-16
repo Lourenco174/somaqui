@@ -7,6 +7,7 @@ import { Archive, Building2, Plus, RotateCcw, Search, X } from "lucide-react";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
 import { ANGOLA_PROVINCES_21 } from "@/lib/angola-tax";
+import { notifyCompaniesChanged } from "@/lib/active-company";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 
@@ -116,6 +117,7 @@ function EmpresasInner() {
       setContactEmail("");
       setNotes("");
       setShowCreate(false);
+      notifyCompaniesChanged();
       await loadData();
     } finally {
       setSubmitting(false);
@@ -158,6 +160,7 @@ function EmpresasInner() {
             ? `Empresa "${c.name}" arquivada com sucesso.`
             : `Empresa "${c.name}" reactivada com sucesso.`,
       });
+      notifyCompaniesChanged();
       await loadData();
     } finally {
       setBusyIds((prev) => prev.filter((id) => id !== c.id));
@@ -192,6 +195,7 @@ function EmpresasInner() {
             ? `${archivedCount} empresa(s) arquivada(s) com sucesso.`
             : `${archivedCount} empresa(s) arquivada(s); ${failedCount} falhou(aram).`,
       });
+      notifyCompaniesChanged();
       await loadData();
     } finally {
       setBusyIds([]);

@@ -16,6 +16,7 @@ import {
   periodCloseChecks,
   tasks,
   users,
+  workspaceMembers,
 } from "@/db/schema";
 import {
   assertActiveLicense,
@@ -216,14 +217,28 @@ export async function getMonthlyClosePortfolio(db: AppDb, ctx: AuthContext) {
     db
       .select()
       .from(periodCloseChecks)
-      .where(eq(periodCloseChecks.workspaceId, ctx.workspace.id)),
+      .where(
+        and(
+          eq(periodCloseChecks.workspaceId, ctx.workspace.id),
+          inArray(periodCloseChecks.companyId, accessibleIds)
+        )
+      ),
     db
       .select()
       .from(clientReminders)
-      .where(eq(clientReminders.workspaceId, ctx.workspace.id))
+      .where(
+        and(
+          eq(clientReminders.workspaceId, ctx.workspace.id),
+          inArray(clientReminders.companyId, accessibleIds)
+        )
+      )
       .orderBy(desc(clientReminders.createdAt))
       .limit(100),
-    db.select({ id: users.id, name: users.name, email: users.email }).from(users),
+    db
+      .select({ id: users.id, name: users.name, email: users.email })
+      .from(workspaceMembers)
+      .innerJoin(users, eq(workspaceMembers.userId, users.id))
+      .where(eq(workspaceMembers.workspaceId, ctx.workspace.id)),
   ]);
 
   const userMap = new Map(userRows.map((u) => [u.id, u]));
@@ -442,6 +457,20 @@ export async function prepareClientReminder(
 ) {
   assertActiveLicense(ctx);
   const company = await assertCompanyAccess(db, ctx, input.companyId);
+  if (input.periodId) {
+    const [p] = await db
+      .select({ id: accountingPeriods.id })
+      .from(accountingPeriods)
+      .where(
+        and(
+          eq(accountingPeriods.id, input.periodId),
+          eq(accountingPeriods.companyId, company.id),
+          eq(accountingPeriods.workspaceId, ctx.workspace.id)
+        )
+      )
+      .limit(1);
+    if (!p) throw new ValidationError("O período indicado não pertence a esta empresa.");
+  }
   const portfolioData = await getMonthlyClosePortfolio(db, ctx);
   const entry = portfolioData.portfolio.find((p) => p.companyId === company.id);
 
@@ -648,9 +677,25 @@ export async function previewOrApplyLegacyMigration(
     db
       .select()
       .from(accountingPeriods)
-      .where(eq(accountingPeriods.id, input.periodId))
+      .where(
+        and(
+          eq(accountingPeriods.id, input.periodId),
+          eq(accountingPeriods.companyId, input.companyId),
+          eq(accountingPeriods.workspaceId, ctx.workspace.id)
+        )
+      )
       .limit(1),
-    db.select().from(journals).where(eq(journals.id, input.journalId)).limit(1),
+    db
+      .select()
+      .from(journals)
+      .where(
+        and(
+          eq(journals.id, input.journalId),
+          eq(journals.companyId, input.companyId),
+          eq(journals.workspaceId, ctx.workspace.id)
+        )
+      )
+      .limit(1),
   ]);
 
   if (!period || !journal) throw new NotFoundError("Período ou diário inválido.");
@@ -849,6 +894,9 @@ export async function rollbackLegacyMigrationBatch(
     )
     .limit(1);
   if (!batch) throw new NotFoundError("Lote de migração não encontrado.");
+  if (batch.companyId) {
+    await assertCompanyAccess(db, ctx, batch.companyId);
+  }
   if (batch.status === "ROLLED_BACK") {
     throw new ConflictError("Este lote já foi revertido.");
   }
@@ -874,19 +922,25 @@ export async function rollbackLegacyMigrationBatch(
 }
 
 export async function listMigrationBatches(db: AppDb, ctx: AuthContext) {
+  const conditions = [
+    eq(documentImportBatches.workspaceId, ctx.workspace.id),
+    inArray(documentImportBatches.importKind, [
+      "COMPANIES_MIGRATION",
+      "OPENING_BALANCES",
+      "HISTORICAL_ENTRIES",
+    ]),
+  ];
+
+  if (!ctx.allCompanies && ctx.role !== "ADMIN") {
+    const accessibleIds = await getAccessibleCompanyIds(db, ctx);
+    if (accessibleIds.length === 0) return [];
+    conditions.push(inArray(documentImportBatches.companyId, accessibleIds));
+  }
+
   return db
     .select()
     .from(documentImportBatches)
-    .where(
-      and(
-        eq(documentImportBatches.workspaceId, ctx.workspace.id),
-        inArray(documentImportBatches.importKind, [
-          "COMPANIES_MIGRATION",
-          "OPENING_BALANCES",
-          "HISTORICAL_ENTRIES",
-        ])
-      )
-    )
+    .where(and(...conditions))
     .orderBy(desc(documentImportBatches.createdAt))
     .limit(20);
 }

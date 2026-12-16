@@ -1,10 +1,10 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 import { ensureDbReady, getDb } from "@/db";
 import { clientPortalLinks, companies, workspaces } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth";
-import { ForbiddenError, handleApiError, NotFoundError, ValidationError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, handleApiError, NotFoundError, ValidationError } from "@/lib/errors";
 import { uploadDocumentFileToPrivateVault } from "@/services/document-vault-service";
 
 /**
@@ -38,17 +38,39 @@ export async function POST(req: NextRequest) {
       throw new ValidationError("Indique fromPhone e contentBase64 do documento.");
     }
 
-    const [portalLink] = await db
+    const portalMatches = await db
       .select()
       .from(clientPortalLinks)
-      .where(and(eq(clientPortalLinks.whatsappPhone, phone), eq(clientPortalLinks.isActive, true)))
-      .limit(1);
-    if (!portalLink) {
+      .where(
+        and(
+          eq(clientPortalLinks.whatsappPhone, phone),
+          eq(clientPortalLinks.isActive, true),
+          gt(clientPortalLinks.expiresAt, new Date())
+        )
+      );
+    if (portalMatches.length === 0) {
       throw new NotFoundError(`Número WhatsApp ${phone} não associado a nenhum Portal do Cliente activo.`);
     }
+    const distinctCompanyIds = new Set(portalMatches.map((p) => `${p.workspaceId}:${p.companyId}`));
+    if (distinctCompanyIds.size > 1) {
+      throw new ConflictError(
+        `O número WhatsApp ${phone} está associado a mais de uma empresa. Utilize o link individual do Portal do Cliente para evitar cruzamento de dados.`
+      );
+    }
+    const portalLink = portalMatches[0];
 
     const [[company], [workspace]] = await Promise.all([
-      db.select().from(companies).where(eq(companies.id, portalLink.companyId)).limit(1),
+      db
+        .select()
+        .from(companies)
+        .where(
+          and(
+            eq(companies.id, portalLink.companyId),
+            eq(companies.workspaceId, portalLink.workspaceId),
+            eq(companies.status, "ACTIVE")
+          )
+        )
+        .limit(1),
       db.select().from(workspaces).where(eq(workspaces.id, portalLink.workspaceId)).limit(1),
     ]);
     if (!company || !workspace) throw new NotFoundError("Empresa ou escritório não encontrados.");

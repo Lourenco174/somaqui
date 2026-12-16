@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Users,
 } from "lucide-react";
+import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
 import { formatKz } from "@/lib/money";
 import { pickDefaultPeriod } from "@/lib/periods";
 
@@ -175,10 +176,24 @@ export default function FiscalidadePage() {
   }, [companyId, tab]);
 
   useEffect(() => {
+    const onCompanyChanged = (e: Event) => {
+      const nextId = (e as CustomEvent<{ companyId?: string }>).detail?.companyId;
+      if (nextId) setCompanyId(nextId);
+    };
+    window.addEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+    return () => window.removeEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+  }, []);
+
+  useEffect(() => {
     if (!companyId) return;
     setPeriods([]);
     setPeriodId("");
+    setVatData(null);
+    setWithholdingsData(null);
     setPayrollData(null);
+    setIiData(null);
+    setAssetsData(null);
+    setEfaturaData(null);
     fetch(`/api/periods?companyId=${companyId}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {

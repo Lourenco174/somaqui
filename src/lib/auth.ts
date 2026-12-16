@@ -294,20 +294,39 @@ async function buildAuthContext(
     );
   }
 
-  // Ocultar do selector de escritórios ambientes suspensos (salvo se for o escritório activo ou único)
-  const nonSuspendedMemberships = memberships.filter(
-    (m) => licenseByWsId.get(m.workspaceId)?.status !== "SUSPENDED"
-  );
-  const defaultPool = nonSuspendedMemberships.length > 0 ? nonSuspendedMemberships : memberships;
+  const nowMs = Date.now();
+  const isLicenseInactive = (wsId: string): boolean => {
+    const l = licenseByWsId.get(wsId);
+    if (!l) return false;
+    return l.status === "SUSPENDED" || l.status === "EXPIRED" || l.expiresAt.getTime() <= nowMs;
+  };
+  const isClientLicense = (wsId: string): boolean => {
+    const l = licenseByWsId.get(wsId);
+    if (!l) return false;
+    return !l.licenseKey.startsWith("SMQ-OWNER-");
+  };
+
+  // Para o Administrador da Plataforma, não misturar escritórios de clientes (com licença comercial)
+  // no selector do seu escritório pessoal de contabilidade (SMQ-OWNER-* ou sem licença comercial).
+  const ownMemberships = params.isPlatformAdmin
+    ? memberships.filter((m) => !isClientLicense(m.workspaceId))
+    : memberships;
+  const preferredScope = ownMemberships.length > 0 ? ownMemberships : memberships;
+
+  const activeScope = preferredScope.filter((m) => !isLicenseInactive(m.workspaceId));
+  const defaultPool = activeScope.length > 0 ? activeScope : preferredScope;
 
   const active =
-    memberships.find((m) => m.workspaceId === params.activeWorkspaceId) ?? defaultPool[0];
+    preferredScope.find((m) => m.workspaceId === params.activeWorkspaceId) ??
+    defaultPool[0];
 
-  const visibleSwitcherMemberships = memberships
+  const visibleSwitcherMemberships = preferredScope
     .filter(
       (m) =>
-        m.workspaceId === active.workspaceId ||
-        licenseByWsId.get(m.workspaceId)?.status !== "SUSPENDED"
+        m.workspaceId === active.workspaceId || !isLicenseInactive(m.workspaceId)
+    )
+    .concat(
+      preferredScope.some((m) => m.workspaceId === active.workspaceId) ? [] : [active]
     )
     .sort((a, b) => {
       if (a.isDemo !== b.isDemo) return a.isDemo ? 1 : -1;

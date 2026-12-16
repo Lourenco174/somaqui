@@ -12,6 +12,7 @@ import {
   Sparkles,
   Wand2,
 } from "lucide-react";
+import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
 import { pickDefaultPeriod } from "@/lib/periods";
 
 export default function CopilotPage() {
@@ -54,7 +55,19 @@ export default function CopilotPage() {
   }, []);
 
   useEffect(() => {
+    const onCompanyChanged = (e: Event) => {
+      const nextId = (e as CustomEvent<{ companyId?: string }>).detail?.companyId;
+      if (nextId) setCompanyId(nextId);
+    };
+    window.addEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+    return () => window.removeEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+  }, []);
+
+  useEffect(() => {
     if (!companyId) return;
+    setAudit(null);
+    setDraftResult(null);
+    setQaHistory([]);
     try {
       window.localStorage.setItem("somaqui:selectedCompanyId", companyId);
     } catch {

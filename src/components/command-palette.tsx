@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Building2, Command, Search, Sparkles } from "lucide-react";
+import { COMPANIES_CHANGED_EVENT } from "@/lib/active-company";
 
 interface QuickItem {
   id: string;
@@ -29,12 +30,34 @@ const STATIC_COMMANDS: QuickItem[] = [
   { id: "nav-eq", group: "Gestão", label: "Equipa, Permissões & Segregação", hint: "/equipa", href: "/equipa" },
 ];
 
-export function CommandPalette({ compact = false }: { compact?: boolean }) {
+export function CommandPalette({
+  compact = false,
+  workspaceId,
+}: {
+  compact?: boolean;
+  workspaceId?: string;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [companies, setCompanies] = useState<Array<{ id: string; name: string; nif: string }>>([]);
+  const [loadedWorkspaceId, setLoadedWorkspaceId] = useState<string | null>(null);
   const [highlight, setHighlight] = useState(0);
+
+  // Limpa cache de empresas ao trocar de escritório ou quando empresas são criadas/arquivadas
+  useEffect(() => {
+    setCompanies([]);
+    setLoadedWorkspaceId(null);
+  }, [workspaceId]);
+
+  useEffect(() => {
+    const onCompaniesChanged = () => {
+      setCompanies([]);
+      setLoadedWorkspaceId(null);
+    };
+    window.addEventListener(COMPANIES_CHANGED_EVENT, onCompaniesChanged);
+    return () => window.removeEventListener(COMPANIES_CHANGED_EVENT, onCompaniesChanged);
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -51,12 +74,21 @@ export function CommandPalette({ compact = false }: { compact?: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (!open || companies.length > 0) return;
-    fetch("/api/companies", { cache: "no-store" })
+    const currentKey = workspaceId ?? "__default__";
+    if (!open || loadedWorkspaceId === currentKey) return;
+    let active = true;
+    fetch("/api/companies?status=ACTIVE", { cache: "no-store" })
       .then((r) => r.json())
-      .then((d) => setCompanies(d.companies ?? []))
+      .then((d) => {
+        if (!active) return;
+        setCompanies(d.companies ?? []);
+        setLoadedWorkspaceId(currentKey);
+      })
       .catch(() => {});
-  }, [open, companies.length]);
+    return () => {
+      active = false;
+    };
+  }, [open, loadedWorkspaceId, workspaceId]);
 
   const allItems = useMemo<QuickItem[]>(() => {
     const compItems: QuickItem[] = companies.map((c) => ({
@@ -127,6 +159,7 @@ export function CommandPalette({ compact = false }: { compact?: boolean }) {
     >
       <div
         role="dialog"
+        data-somaqui-dialog="true"
         aria-modal="true"
         aria-label="Pesquisa global Somaqui"
         className="w-full max-w-2xl rounded-[28px] border border-[#E0E3EB] bg-white shadow-[0_8px_28px_rgba(60,64,67,0.22)] overflow-hidden"

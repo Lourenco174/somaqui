@@ -14,6 +14,7 @@ import {
   Plus,
   Send,
   Shield,
+  Trash2,
   UserPlus,
   X,
 } from "lucide-react";
@@ -321,6 +322,30 @@ export default function AdminPortalPage() {
         whatsappPhone: client.workspace.phone,
       });
     }
+    await load();
+  }
+
+  async function handleDeleteWorkspace(c: AdminOverview["clients"][number]) {
+    if (
+      !window.confirm(
+        `Eliminar permanentemente o escritório "${c.workspace.name}" (${c.companyCount} empresa(s), ${c.userCount} utilizador(es))? Esta acção não pode ser desfeita.`
+      )
+    ) {
+      return;
+    }
+    setMsg(null);
+    const res = await fetch(`/api/admin/clients/${c.workspace.id}`, {
+      method: "DELETE",
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setMsg({ type: "err", text: json.error ?? "Não foi possível eliminar o escritório." });
+      return;
+    }
+    setMsg({
+      type: "ok",
+      text: `Escritório "${json.deletedName ?? c.workspace.name}" eliminado com sucesso.`,
+    });
     await load();
   }
 
@@ -1064,6 +1089,16 @@ export default function AdminPortalPage() {
                   >
                     <Pencil className="h-3.5 w-3.5 text-[#1A73E8]" />
                     <span>Editar</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteWorkspace(c)}
+                    title="Eliminar escritório cliente / teste"
+                    className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 font-medium text-rose-800 cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Eliminar</span>
                   </button>
 
                   {lic ? (

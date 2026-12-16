@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import { auditLogs } from "@/db/schema";
 
@@ -63,6 +63,8 @@ export async function listAuditLogs(
   workspaceId: string,
   options?: {
     companyId?: string;
+    allowedCompanyIds?: string[];
+    includeWorkspaceLevel?: boolean;
     entityType?: string;
     limit?: number;
   }
@@ -70,6 +72,20 @@ export async function listAuditLogs(
   const conditions = [eq(auditLogs.workspaceId, workspaceId)];
   if (options?.companyId) {
     conditions.push(eq(auditLogs.companyId, options.companyId));
+  } else if (options?.allowedCompanyIds) {
+    if (options.allowedCompanyIds.length === 0) {
+      return [];
+    }
+    if (options.includeWorkspaceLevel) {
+      conditions.push(
+        or(
+          inArray(auditLogs.companyId, options.allowedCompanyIds),
+          isNull(auditLogs.companyId)
+        )!
+      );
+    } else {
+      conditions.push(inArray(auditLogs.companyId, options.allowedCompanyIds));
+    }
   }
   if (options?.entityType) {
     conditions.push(eq(auditLogs.entityType, options.entityType));

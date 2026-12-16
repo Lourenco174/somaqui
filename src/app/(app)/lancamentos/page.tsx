@@ -18,6 +18,7 @@ import { FastEntryGrid } from "@/components/fast-entry-grid";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { RecurringEntriesPanel } from "@/components/recurring-entries-panel";
 import { StatusBadge } from "@/components/status-badge";
+import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 import { formatKz, minorToInputString, parseMoneyToMinor } from "@/lib/money";
@@ -180,10 +181,38 @@ function LancamentosInner() {
     loadList();
   }, [loadList]);
 
+  // Sincronizar com o botão superior "Trocar empresa" sem misturar dados entre empresas
+  useEffect(() => {
+    const onCompanyChanged = (e: Event) => {
+      const nextId = (e as CustomEvent<{ companyId?: string }>).detail?.companyId;
+      if (!nextId) return;
+      setCompanyFilter(nextId);
+      setFCompanyId(nextId);
+      const openP = pickDefaultPeriod(periods, nextId);
+      setFPeriodId(openP?.id ?? "");
+      if (openP) setFDate(openP.startDate);
+      setFJournalId("");
+      setFDocId("");
+      setFCounterpartyId("");
+      setLines([
+        { accountId: "", description: "", debitText: "", creditText: "" },
+        { accountId: "", description: "", debitText: "", creditText: "" },
+      ]);
+    };
+    window.addEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+    return () => window.removeEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+  }, [periods]);
+
   // Carregar plano de contas, diários, modelos e documentos da empresa seleccionada no compositor
   useEffect(() => {
     if (!fCompanyId) return;
     let active = true;
+    // Limpa imediatamente estado dependente da empresa anterior para evitar cruzamento visual
+    setAccounts([]);
+    setCounterparties([]);
+    setJournals([]);
+    setTemplates([]);
+    setCompanyDocs([]);
     (async () => {
       const [aRes, jRes, tRes, dRes, cpRes] = await Promise.all([
         fetch(`/api/accounts?companyId=${fCompanyId}`),
@@ -206,12 +235,15 @@ function LancamentosInner() {
       );
       const js: JournalOption[] = jJson.journals ?? [];
       const docs: DocOption[] = dJson.documents ?? [];
+      const cps: CounterpartyOption[] = cpJson.counterparties ?? [];
       setAccounts(accs);
-      setCounterparties(cpJson.counterparties ?? []);
+      setCounterparties(cps);
       setJournals(js);
       setTemplates(tJson.templates ?? []);
       setCompanyDocs(docs);
-      if (js.length > 0) setFJournalId((prev) => prev || js[0].id);
+      setFJournalId((prev) => (prev && js.some((j) => j.id === prev) ? prev : js[0]?.id ?? ""));
+      setFCounterpartyId((prev) => (prev && cps.some((c) => c.id === prev) ? prev : ""));
+      setFDocId((prev) => (prev && docs.some((d) => d.id === prev) ? prev : ""));
 
       if (fromDocId) {
         const matched = docs.find((d) => d.id === fromDocId);

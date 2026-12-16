@@ -12,6 +12,7 @@ import {
 import { AccountCombobox } from "@/components/account-combobox";
 import { FilePicker } from "@/components/file-picker";
 import { LoadErrorBanner } from "@/components/load-error-banner";
+import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
@@ -79,8 +80,13 @@ export default function ReconciliacaoPage() {
         setCompanies(cs);
         setPeriods(ps);
         if (cs[0]) {
-          setCompanyId(cs[0].id);
-          const openP = pickDefaultPeriod(ps, cs[0].id);
+          const urlCid =
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search).get("companyId") ?? ""
+              : "";
+          const chosen = (urlCid && cs.some((c: any) => c.id === urlCid) && urlCid) || cs[0].id;
+          setCompanyId(chosen);
+          const openP = pickDefaultPeriod(ps, chosen);
           if (openP) setPeriodId(openP.id);
         }
       } catch (err) {
@@ -88,6 +94,28 @@ export default function ReconciliacaoPage() {
       }
     })();
   }, []);
+
+  useEffect(() => {
+    const onCompanyChanged = (e: Event) => {
+      const nextId = (e as CustomEvent<{ companyId?: string }>).detail?.companyId;
+      if (!nextId) return;
+      setCompanyId(nextId);
+      const openP = pickDefaultPeriod(periods, nextId);
+      setPeriodId(openP?.id ?? "");
+      setBankAccountId("");
+      setContraAccountId("");
+      setJournalId("");
+      setStatements([]);
+      setRules([]);
+      setSuggestions([]);
+      setExceptions(null);
+      setRowContraMap({});
+      setSelectedSuggestions([]);
+      setRuleEntryId("");
+    };
+    window.addEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+    return () => window.removeEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+  }, [periods]);
 
   const loadCompanyData = useCallback(async () => {
     if (!companyId) return;

@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Download, FileCode2, Gauge, History } from "lucide-react";
 import { FinancialStatementsPanel } from "@/components/financial-statements-panel";
 import { LoadErrorBanner } from "@/components/load-error-banner";
+import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
@@ -114,10 +115,40 @@ function RelatoriosInner() {
     };
   }, [companyId, periodId, includeArchived]);
 
+  // Sincronizar com o selector superior "Trocar empresa" sem resíduo de outra empresa
+  useEffect(() => {
+    const onCompanyChanged = (e: Event) => {
+      const nextId = (e as CustomEvent<{ companyId?: string }>).detail?.companyId;
+      if (!nextId) return;
+      setCompanyId(nextId);
+      const openP = pickDefaultPeriod(periods, nextId);
+      setPeriodId(openP?.id ?? "");
+      setJournalId("");
+      setLedgerAccountId("");
+      setJournalAccountId("");
+      setTrialData(null);
+      setLedgerData(null);
+      setJournalData(null);
+      setSaftData(null);
+      setTelemetryData(null);
+      setAuditLogs([]);
+    };
+    window.addEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+    return () => window.removeEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+  }, [periods]);
+
   // Carregar contas e diários quando muda a empresa
   useEffect(() => {
     if (!companyId) return;
     let active = true;
+    setTrialData(null);
+    setLedgerData(null);
+    setJournalData(null);
+    setSaftData(null);
+    setTelemetryData(null);
+    setAuditLogs([]);
+    setJournalId("");
+    setJournalAccountId("");
     (async () => {
       try {
         const [aJson, jJson, cpJson] = await Promise.all([
@@ -135,7 +166,9 @@ function RelatoriosInner() {
             return [...others, ...(cpJson.periods ?? [])];
           });
         }
-        if (!ledgerAccountId && accs.length > 0) setLedgerAccountId(accs[0].id);
+        setLedgerAccountId((prev) =>
+          prev && accs.some((a) => a.id === prev) ? prev : accs[0]?.id ?? ""
+        );
       } catch (err) {
         if (active) {
           setLoadError(err instanceof Error ? err.message : "Erro ao carregar contas e diários.");
@@ -145,7 +178,7 @@ function RelatoriosInner() {
     return () => {
       active = false;
     };
-  }, [companyId, ledgerAccountId]);
+  }, [companyId]);
 
   const loadReport = useCallback(async () => {
     setLoadError(null);

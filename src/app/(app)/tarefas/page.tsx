@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Calendar, CheckSquare, Plus, X } from "lucide-react";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
+import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 
@@ -87,6 +88,18 @@ function TarefasInner() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    const onCompanyChanged = (e: Event) => {
+      const nextId = (e as CustomEvent<{ companyId?: string }>).detail?.companyId;
+      if (!nextId) return;
+      setSelectedIds([]);
+      setCompanyFilter(nextId);
+      setFCompany(nextId);
+    };
+    window.addEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+    return () => window.removeEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+  }, []);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();

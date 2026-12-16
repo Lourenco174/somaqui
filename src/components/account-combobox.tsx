@@ -254,6 +254,7 @@ export function AccountCombobox({
       ? createPortal(
           <div
             ref={menuRef}
+            data-somaqui-combobox-menu="true"
             role="dialog"
             aria-label={ariaLabel}
             style={{

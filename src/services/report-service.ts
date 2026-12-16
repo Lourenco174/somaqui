@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lt, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import {
   accountingPeriods,
@@ -36,6 +36,8 @@ export async function getJournalReport(
   const conditions = [
     eq(journalEntries.workspaceId, ctx.workspace.id),
     eq(journalEntries.companyId, params.companyId),
+    eq(journalEntryLines.workspaceId, ctx.workspace.id),
+    eq(journalEntryLines.companyId, params.companyId),
     inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
   ];
   if (params.periodId) conditions.push(eq(journalEntries.periodId, params.periodId));
@@ -70,7 +72,14 @@ export async function getJournalReport(
     .innerJoin(accounts, eq(journalEntryLines.accountId, accounts.id))
     .innerJoin(journals, eq(journalEntries.journalId, journals.id))
     .innerJoin(accountingPeriods, eq(journalEntries.periodId, accountingPeriods.id))
-    .leftJoin(documents, eq(journalEntryLines.sourceDocumentId, documents.id))
+    .leftJoin(
+      documents,
+      and(
+        eq(journalEntryLines.sourceDocumentId, documents.id),
+        eq(documents.workspaceId, ctx.workspace.id),
+        eq(documents.companyId, params.companyId)
+      )
+    )
     .where(and(...conditions))
     .orderBy(
       asc(journalEntries.entryDate),
@@ -158,6 +167,8 @@ export async function getAccountLedger(
         and(
           eq(journalEntries.workspaceId, ctx.workspace.id),
           eq(journalEntries.companyId, params.companyId),
+          eq(journalEntryLines.workspaceId, ctx.workspace.id),
+          eq(journalEntryLines.companyId, params.companyId),
           eq(journalEntryLines.accountId, account.id),
           inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
           lt(journalEntries.entryDate, startDate)
@@ -175,6 +186,8 @@ export async function getAccountLedger(
   const moveConditions = [
     eq(journalEntries.workspaceId, ctx.workspace.id),
     eq(journalEntries.companyId, params.companyId),
+    eq(journalEntryLines.workspaceId, ctx.workspace.id),
+    eq(journalEntryLines.companyId, params.companyId),
     eq(journalEntryLines.accountId, account.id),
     inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
   ];
@@ -205,7 +218,14 @@ export async function getAccountLedger(
     .from(journalEntryLines)
     .innerJoin(journalEntries, eq(journalEntryLines.entryId, journalEntries.id))
     .innerJoin(journals, eq(journalEntries.journalId, journals.id))
-    .leftJoin(documents, eq(journalEntryLines.sourceDocumentId, documents.id))
+    .leftJoin(
+      documents,
+      and(
+        eq(journalEntryLines.sourceDocumentId, documents.id),
+        eq(documents.workspaceId, ctx.workspace.id),
+        eq(documents.companyId, params.companyId)
+      )
+    )
     .where(and(...moveConditions))
     .orderBy(
       asc(journalEntries.entryDate),
@@ -322,6 +342,8 @@ export async function getTrialBalance(
   const lineConditions = [
     eq(journalEntries.workspaceId, ctx.workspace.id),
     eq(journalEntries.companyId, params.companyId),
+    eq(journalEntryLines.workspaceId, ctx.workspace.id),
+    eq(journalEntryLines.companyId, params.companyId),
     inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
   ];
   if (endDate) {
@@ -432,8 +454,18 @@ export async function getTrialBalance(
   };
 }
 
-export async function getDashboardOverview(db: AppDb, ctx: AuthContext) {
-  const accessibleIds = await getAccessibleCompanyIds(db, ctx);
+export async function getDashboardOverview(
+  db: AppDb,
+  ctx: AuthContext,
+  opts?: { companyId?: string }
+) {
+  let accessibleIds: string[];
+  if (opts?.companyId) {
+    await assertCompanyAccess(db, ctx, opts.companyId);
+    accessibleIds = [opts.companyId];
+  } else {
+    accessibleIds = await getAccessibleCompanyIds(db, ctx);
+  }
   if (accessibleIds.length === 0) {
     return {
       counts: {
@@ -451,6 +483,14 @@ export async function getDashboardOverview(db: AppDb, ctx: AuthContext) {
       recentActivity: [],
     };
   }
+
+  const auditFilter =
+    opts?.companyId || (!ctx.allCompanies && ctx.role !== "ADMIN")
+      ? and(eq(auditLogs.workspaceId, ctx.workspace.id), inArray(auditLogs.companyId, accessibleIds))
+      : and(
+          eq(auditLogs.workspaceId, ctx.workspace.id),
+          or(inArray(auditLogs.companyId, accessibleIds), isNull(auditLogs.companyId))!
+        );
 
   const [wsCompanies, wsDocs, wsTasks, wsEntries, wsPeriods, recentAudit] = await Promise.all([
     db
@@ -518,7 +558,7 @@ export async function getDashboardOverview(db: AppDb, ctx: AuthContext) {
     db
       .select()
       .from(auditLogs)
-      .where(eq(auditLogs.workspaceId, ctx.workspace.id))
+      .where(auditFilter)
       .orderBy(desc(auditLogs.createdAt))
       .limit(12),
   ]);

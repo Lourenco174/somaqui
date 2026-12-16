@@ -14,6 +14,7 @@ import {
   Rocket,
   TrendingUp,
 } from "lucide-react";
+import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
 import { formatKz } from "@/lib/money";
 import { pickDefaultPeriod } from "@/lib/periods";
 
@@ -48,14 +49,35 @@ export default function EscritorioPage() {
   const [onbResult, setOnbResult] = useState<any>(null);
 
   useEffect(() => {
+    const urlCid =
+      typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search).get("companyId") ?? ""
+        : "";
     fetch("/api/companies", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
         const list = d.companies ?? [];
         setCompanies(list);
-        if (list.length > 0) setCompanyId(list[0].id);
+        if (list.length > 0) {
+          const chosen = (urlCid && list.some((c: any) => c.id === urlCid) && urlCid) || list[0].id;
+          setCompanyId(chosen);
+        }
       })
       .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const onCompanyChanged = (e: Event) => {
+      const nextId = (e as CustomEvent<{ companyId?: string }>).detail?.companyId;
+      if (!nextId) return;
+      setCompanyId(nextId);
+      setCalData(null);
+      setExecData(null);
+      setPortalLinks([]);
+      setNewPortalUrl(null);
+    };
+    window.addEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+    return () => window.removeEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
   }, []);
 
   useEffect(() => {

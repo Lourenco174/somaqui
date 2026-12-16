@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, KeyRound } from "lucide-react";
 import { PasswordInput } from "@/components/password-input";
 import { SomaquiWordmark } from "@/components/somaqui-logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const DEMO_PROFILES = [
   {
@@ -261,7 +262,10 @@ export function LoginClient({
       : "Use a sua conta Somaqui. O acesso ao escritório ou ao painel de administração é automático.";
 
   return (
-    <main className="min-h-screen bg-[#F0F4F9] text-[#202124] flex flex-col justify-center items-center px-4 py-8">
+    <main className="relative min-h-screen bg-[#F0F4F9] text-[#202124] flex flex-col justify-center items-center px-4 py-8">
+      <div className="fixed top-4 right-4 z-20">
+        <ThemeToggle />
+      </div>
       {/* Cartão leve estilo Conta Google (2 colunas, muito espaço em branco) */}
       <div className="w-full max-w-[840px] rounded-[28px] bg-white px-7 py-9 sm:px-11 sm:py-11 shadow-[0_1px_2px_rgba(60,64,67,0.08)]">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">

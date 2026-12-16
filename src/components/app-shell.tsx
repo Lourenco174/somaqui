@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowLeftRight,
   BarChart3,
@@ -10,6 +10,7 @@ import {
   Briefcase,
   Building2,
   CalendarCheck2,
+  Check,
   CheckSquare,
   ChevronDown,
   ChevronLeft,
@@ -30,7 +31,16 @@ import {
 } from "lucide-react";
 import { CommandPalette } from "./command-palette";
 import { SomaquiWordmark } from "./somaqui-logo";
+import { ThemeToggle } from "./theme-toggle";
 import type { StorageMode } from "@/db";
+import {
+  ACTIVE_COMPANY_EVENT,
+  COMPANIES_CHANGED_EVENT,
+  clearTenantClientStorage,
+  getStoredCompanyId,
+  notifyCompanyChanged,
+  setStoredCompanyId,
+} from "@/lib/active-company";
 import type { AuthLicenseSummary } from "@/lib/auth";
 import type { Role } from "@/lib/validation";
 
@@ -97,6 +107,7 @@ export function AppShell({
   children,
 }: NavSessionProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const isMoreRoute = MORE_NAV.some((item) => pathname.startsWith(item.href));
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [moreOpen, setMoreOpen] = useState(isMoreRoute);
@@ -105,8 +116,133 @@ export function AppShell({
   const [loggingOut, setLoggingOut] = useState(false);
   const [resettingDemo, setResettingDemo] = useState(false);
 
+  // Selector superior "Trocar empresa" (mostra apenas empresas activas autorizadas deste escritório)
+  const [activeCompanies, setActiveCompanies] = useState<
+    Array<{ id: string; name: string; nif: string }>
+  >([]);
+  const [activeCompanyId, setActiveCompanyId] = useState<string>("");
+  const [companyMenuOpen, setCompanyMenuOpen] = useState(false);
+  const companyMenuRef = useRef<HTMLDivElement>(null);
+
+  const loadAuthorizedCompanies = useCallback(async () => {
+    try {
+      const res = await fetch("/api/companies?status=ACTIVE", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = await res.json().catch(() => ({}));
+      const list: Array<{ id: string; name: string; nif: string }> = (json.companies ?? []).map(
+        (c: any) => ({
+          id: String(c.id),
+          name: String(c.name),
+          nif: String(c.nif ?? ""),
+        })
+      );
+      setActiveCompanies(list);
+
+      const urlCompanyId =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("companyId") ?? ""
+          : "";
+      const pathMatch = pathname.match(/^\/empresas\/([0-9a-f-]{36})$/i);
+      const pathCompanyId = pathMatch?.[1] ?? "";
+      const stored = getStoredCompanyId(workspace.id);
+
+      const chosen =
+        (pathCompanyId && list.some((c) => c.id === pathCompanyId) && pathCompanyId) ||
+        (urlCompanyId && list.some((c) => c.id === urlCompanyId) && urlCompanyId) ||
+        (stored && list.some((c) => c.id === stored) && stored) ||
+        list[0]?.id ||
+        "";
+
+      setActiveCompanyId(chosen);
+      if (chosen) {
+        setStoredCompanyId(workspace.id, chosen);
+      } else {
+        setStoredCompanyId(workspace.id, "");
+      }
+    } catch {
+      // ignora erro de rede transitório
+    }
+  }, [pathname, workspace.id]);
+
+  useEffect(() => {
+    loadAuthorizedCompanies();
+  }, [loadAuthorizedCompanies]);
+
+  useEffect(() => {
+    const onCompaniesChanged = () => {
+      loadAuthorizedCompanies();
+    };
+    const onCompanyChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ companyId?: string; workspaceId?: string }>).detail;
+      if (detail?.workspaceId && detail.workspaceId !== workspace.id) return;
+      if (detail?.companyId) {
+        setActiveCompanyId(detail.companyId);
+      }
+    };
+    window.addEventListener(COMPANIES_CHANGED_EVENT, onCompaniesChanged);
+    window.addEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+    return () => {
+      window.removeEventListener(COMPANIES_CHANGED_EVENT, onCompaniesChanged);
+      window.removeEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+    };
+  }, [loadAuthorizedCompanies, workspace.id]);
+
+  useEffect(() => {
+    if (!companyMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (companyMenuRef.current && !companyMenuRef.current.contains(e.target as Node)) {
+        setCompanyMenuOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCompanyMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onEsc);
+    };
+  }, [companyMenuOpen]);
+
+  function handleSelectCompany(companyId: string) {
+    setActiveCompanyId(companyId);
+    setStoredCompanyId(workspace.id, companyId);
+    setCompanyMenuOpen(false);
+    notifyCompanyChanged(companyId, workspace.id);
+
+    if (/^\/empresas\/[0-9a-f-]{36}$/i.test(pathname)) {
+      router.push(`/empresas/${companyId}`);
+      return;
+    }
+
+    if (typeof window !== "undefined") {
+      const scopedPages = [
+        "/lancamentos",
+        "/documentos",
+        "/relatorios",
+        "/fiscalidade",
+        "/reconciliacao",
+        "/migracao",
+        "/escritorio",
+        "/copilot",
+        "/tarefas",
+      ];
+      if (scopedPages.some((p) => pathname === p)) {
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set("companyId", companyId);
+          window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
   async function handleLogout() {
     setLoggingOut(true);
+    clearTenantClientStorage();
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {
@@ -117,6 +253,8 @@ export function AppShell({
   async function handleSwitchWorkspace(workspaceId: string) {
     if (workspaceId === workspace.id) return;
     setSwitching(true);
+    setCompanyMenuOpen(false);
+    clearTenantClientStorage();
     try {
       const res = await fetch("/api/workspaces/switch", {
         method: "POST",
@@ -132,6 +270,9 @@ export function AppShell({
       setSwitching(false);
     }
   }
+
+  const selectedCompany =
+    activeCompanies.find((c) => c.id === activeCompanyId) ?? activeCompanies[0] ?? null;
 
   async function handleResetDemo() {
     if (
@@ -301,36 +442,11 @@ export function AppShell({
             )}
           </div>
         </nav>
-
-        {!sidebarCollapsed && workspaces.length > 1 ? (
-          <div className="px-3 py-3 border-t border-[#E8EAED] space-y-1">
-            <label
-              htmlFor="desktop-workspace-switcher"
-              className="block px-1 text-[11px] font-medium text-slate-600"
-            >
-              Escritório activo
-            </label>
-            <select
-              id="desktop-workspace-switcher"
-              aria-label="Mudar de escritório"
-              disabled={switching}
-              value={workspace.id}
-              onChange={(e) => handleSwitchWorkspace(e.target.value)}
-              className="w-full rounded-xl border border-[#DADCE0] bg-white px-3 py-1.5 text-xs text-[#202124] cursor-pointer"
-            >
-              {workspaces.map((ws) => (
-                <option key={ws.id} value={ws.id}>
-                  {formatWorkspaceOption(ws)}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : null}
       </aside>
 
       {/* Coluna principal */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 h-14 bg-[#F8F9FA]/95 backdrop-blur-xs">
+        <header className="sticky top-0 z-30 h-14 bg-[#F8F9FA]/95 backdrop-blur-xs border-b border-transparent">
           <div className="h-full px-3 sm:px-5 flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 flex-1 min-w-0">
               <button
@@ -347,19 +463,128 @@ export function AppShell({
               </Link>
 
               <div className="hidden sm:flex flex-1 min-w-0">
-                <CommandPalette />
+                <CommandPalette workspaceId={workspace.id} />
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <div className="sm:hidden">
-                <CommandPalette compact />
+                <CommandPalette compact workspaceId={workspace.id} />
               </div>
 
-              <span className="hidden md:inline-flex items-center gap-1.5 rounded-full bg-white border border-[#E8EAED] px-3 py-1 text-xs font-normal text-[#5F6368] max-w-[180px] truncate">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#137333] shrink-0" aria-hidden="true" />
-                <span className="truncate">{workspace.name}</span>
-              </span>
+              {/* Botão superior "Trocar empresa" (isolado ao escritório activo) */}
+              <div ref={companyMenuRef} className="relative">
+                <button
+                  type="button"
+                  aria-label="Trocar empresa"
+                  aria-expanded={companyMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setCompanyMenuOpen((v) => !v)}
+                  className="h-9 inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-[#F1F3F4] border border-[#DADCE0] px-2.5 sm:px-3 text-xs font-medium text-[#202124] max-w-[175px] sm:max-w-[240px] cursor-pointer transition-colors"
+                >
+                  <Building2 className="h-3.5 w-3.5 text-[#1A73E8] shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {selectedCompany ? selectedCompany.name : workspace.name}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-[#5F6368] shrink-0 transition-transform ${
+                      companyMenuOpen ? "rotate-180" : ""
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {companyMenuOpen ? (
+                  <div
+                    role="menu"
+                    aria-label="Trocar empresa"
+                    className="somaqui-popover absolute right-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#DADCE0] bg-white shadow-xl overflow-hidden z-50"
+                  >
+                    <div className="px-3.5 py-2.5 bg-[#F8F9FA] border-b border-[#E8EAED]">
+                      <div className="text-[11px] font-medium uppercase tracking-wider text-slate-600">
+                        Empresa activa
+                      </div>
+                      <div className="text-xs text-[#5F6368] truncate mt-0.5">
+                        {workspace.name}
+                      </div>
+                    </div>
+
+                    <div className="max-h-64 overflow-y-auto divide-y divide-[#F1F3F4]">
+                      {activeCompanies.length === 0 ? (
+                        <div className="px-3.5 py-3 text-xs text-[#5F6368]">
+                          Nenhuma empresa activa neste escritório.
+                        </div>
+                      ) : (
+                        activeCompanies.map((c) => {
+                          const isCurrent = selectedCompany?.id === c.id;
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={isCurrent}
+                              onClick={() => handleSelectCompany(c.id)}
+                              className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 text-xs cursor-pointer transition-colors ${
+                                isCurrent
+                                  ? "bg-[#E8F0FE] text-[#1967D2] font-medium"
+                                  : "text-[#202124] hover:bg-[#F8F9FA]"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate">{c.name}</div>
+                                <div className="text-[11px] font-mono text-[#5F6368]">
+                                  NIF {c.nif}
+                                </div>
+                              </div>
+                              {isCurrent ? (
+                                <Check className="h-4 w-4 text-[#1A73E8] shrink-0" aria-hidden="true" />
+                              ) : null}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="border-t border-[#E8EAED] bg-[#F8F9FA] p-2 space-y-2">
+                      <Link
+                        href="/empresas"
+                        onClick={() => setCompanyMenuOpen(false)}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-3 py-1.5 text-xs font-medium text-[#202124] transition-colors"
+                      >
+                        <Building2 className="h-3.5 w-3.5 text-[#1A73E8]" aria-hidden="true" />
+                        Gerir empresas ({activeCompanies.length})
+                      </Link>
+
+                      {workspaces.length > 1 ? (
+                        <div className="pt-1.5 border-t border-[#E8EAED] space-y-1">
+                          <label
+                            htmlFor="header-workspace-switcher"
+                            className="block px-1 text-[11px] font-medium text-slate-600"
+                          >
+                            Trocar de escritório
+                          </label>
+                          <select
+                            id="header-workspace-switcher"
+                            aria-label="Mudar de escritório"
+                            disabled={switching}
+                            value={workspace.id}
+                            onChange={(e) => handleSwitchWorkspace(e.target.value)}
+                            className="w-full rounded-xl border border-[#DADCE0] bg-white px-2.5 py-1.5 text-xs text-[#202124] cursor-pointer"
+                          >
+                            {workspaces.map((ws) => (
+                              <option key={ws.id} value={ws.id}>
+                                {formatWorkspaceOption(ws)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
+              <ThemeToggle />
 
               <div
                 title={`${user.name} (${user.email})`}

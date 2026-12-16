@@ -1,10 +1,10 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { eq, or } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { ensureDbReady, getDb } from "@/db";
 import { companies, workspaces } from "@/db/schema";
 import type { AuthContext } from "@/lib/auth";
-import { ForbiddenError, handleApiError, NotFoundError, ValidationError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, handleApiError, NotFoundError, ValidationError } from "@/lib/errors";
 import { uploadDocumentFileToPrivateVault } from "@/services/document-vault-service";
 
 function verifyWebhookSecret(req: NextRequest, envKey: string): void {
@@ -44,19 +44,41 @@ export async function POST(req: NextRequest) {
     const nifMatch = toAddress.match(/empresa-([a-z0-9]+)@/i);
     const extractedNif = nifMatch?.[1]?.toUpperCase() ?? "";
 
-    const [company] = await db
+    // 1. Preferir correspondência exacta por inboxEmailAlias (única por empresa activa)
+    let matches = await db
       .select()
       .from(companies)
-      .where(
-        extractedNif
-          ? or(eq(companies.inboxEmailAlias, toAddress), eq(companies.nif, extractedNif))
-          : eq(companies.inboxEmailAlias, toAddress)
-      )
-      .limit(1);
+      .where(and(eq(companies.inboxEmailAlias, toAddress), eq(companies.status, "ACTIVE")));
 
-    if (!company) {
-      throw new NotFoundError(`Nenhuma empresa associada ao endereço ${toAddress}.`);
+    // 2. Fallback por NIF apenas se não houver ambiguidade entre escritórios distintos
+    if (matches.length === 0 && extractedNif) {
+      matches = await db
+        .select()
+        .from(companies)
+        .where(
+          and(
+            eq(companies.nif, extractedNif),
+            eq(companies.status, "ACTIVE"),
+            eq(companies.isDemo, false)
+          )
+        );
+      if (matches.length === 0) {
+        matches = await db
+          .select()
+          .from(companies)
+          .where(and(eq(companies.nif, extractedNif), eq(companies.status, "ACTIVE")));
+      }
     }
+
+    if (matches.length === 0) {
+      throw new NotFoundError(`Nenhuma empresa activa associada ao endereço ${toAddress}.`);
+    }
+    if (matches.length > 1) {
+      throw new ConflictError(
+        `Endereço ${toAddress} corresponde a múltiplas empresas. Configure um inboxEmailAlias único na ficha da empresa para garantir o isolamento multi-tenant.`
+      );
+    }
+    const company = matches[0];
     const [workspace] = await db
       .select()
       .from(workspaces)

@@ -8,6 +8,7 @@ import {
   fiscalObligations,
   payrollRuns,
   users,
+  workspaceMembers,
   workspaces,
 } from "@/db/schema";
 import { assertCompanyAccess, assertRole, getAccessibleCompanyIds, type AuthContext } from "@/lib/auth";
@@ -134,15 +135,30 @@ export async function resolveClientPortalByToken(db: AppDb, rawToken: string) {
     .where(eq(clientPortalLinks.id, link.id));
 
   const [[company], [workspace], periods] = await Promise.all([
-    db.select().from(companies).where(eq(companies.id, link.companyId)).limit(1),
+    db
+      .select()
+      .from(companies)
+      .where(
+        and(
+          eq(companies.id, link.companyId),
+          eq(companies.workspaceId, link.workspaceId),
+          eq(companies.status, "ACTIVE")
+        )
+      )
+      .limit(1),
     db.select().from(workspaces).where(eq(workspaces.id, link.workspaceId)).limit(1),
     db
       .select()
       .from(accountingPeriods)
-      .where(eq(accountingPeriods.companyId, link.companyId))
+      .where(
+        and(
+          eq(accountingPeriods.companyId, link.companyId),
+          eq(accountingPeriods.workspaceId, link.workspaceId)
+        )
+      )
       .orderBy(desc(accountingPeriods.startDate)),
   ]);
-  if (!company || !workspace) throw new NotFoundError("Empresa não encontrada.");
+  if (!company || !workspace) throw new NotFoundError("Empresa não encontrada ou inactiva.");
 
   // Contexto interno somente-leitura estritamente isolado a ESTA empresa
   const portalCtx: AuthContext = {
@@ -178,7 +194,13 @@ export async function resolveClientPortalByToken(db: AppDb, rawToken: string) {
       ? db
           .select()
           .from(payrollRuns)
-          .where(and(eq(payrollRuns.companyId, company.id), eq(payrollRuns.periodId, activePeriod.id)))
+          .where(
+            and(
+              eq(payrollRuns.workspaceId, workspace.id),
+              eq(payrollRuns.companyId, company.id),
+              eq(payrollRuns.periodId, activePeriod.id)
+            )
+          )
           .orderBy(desc(payrollRuns.createdAt))
           .limit(1)
           .then((r) => r[0] ?? null)
@@ -188,6 +210,7 @@ export async function resolveClientPortalByToken(db: AppDb, rawToken: string) {
       .from(fiscalObligations)
       .where(
         and(
+          eq(fiscalObligations.workspaceId, workspace.id),
           eq(fiscalObligations.companyId, company.id),
           gte(fiscalObligations.dueDate, new Date().toISOString().slice(0, 10))
         )
@@ -420,7 +443,11 @@ export async function getOfficeFiscalCalendarAndProfitability(
       .select()
       .from(companies)
       .where(and(eq(companies.workspaceId, ctx.workspace.id), inArray(companies.id, targetIds))),
-    db.select({ id: users.id, name: users.name }).from(users),
+    db
+      .select({ id: users.id, name: users.name })
+      .from(workspaceMembers)
+      .innerJoin(users, eq(workspaceMembers.userId, users.id))
+      .where(eq(workspaceMembers.workspaceId, ctx.workspace.id)),
   ]);
 
   const coMap = new Map(coRows.map((c) => [c.id, c]));

@@ -1295,6 +1295,38 @@ export async function createEntryTemplate(
   assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "criar modelos de lançamento");
   await assertCompanyAccess(db, ctx, input.companyId);
 
+  const [journal] = await db
+    .select({ id: journals.id })
+    .from(journals)
+    .where(
+      and(
+        eq(journals.id, input.journalId),
+        eq(journals.companyId, input.companyId),
+        eq(journals.workspaceId, ctx.workspace.id)
+      )
+    )
+    .limit(1);
+  if (!journal) {
+    throw new ValidationError("O diário seleccionado não pertence a esta empresa.");
+  }
+
+  const uniqueAccIds = [...new Set(input.lines.map((l) => l.accountId))];
+  if (uniqueAccIds.length > 0) {
+    const accRows = await db
+      .select({ id: accounts.id })
+      .from(accounts)
+      .where(
+        and(
+          eq(accounts.workspaceId, ctx.workspace.id),
+          eq(accounts.companyId, input.companyId),
+          inArray(accounts.id, uniqueAccIds)
+        )
+      );
+    if (accRows.length !== uniqueAccIds.length) {
+      throw new ValidationError("Uma ou mais contas do modelo não pertencem a esta empresa.");
+    }
+  }
+
   const [tpl] = await db
     .insert(entryTemplates)
     .values({

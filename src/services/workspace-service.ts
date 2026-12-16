@@ -1,10 +1,11 @@
 import crypto from "crypto";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import {
   companies,
   companyAccess,
   users,
+  workspaceLicenses,
   workspaceMembers,
   workspaces,
 } from "@/db/schema";
@@ -134,7 +135,36 @@ export async function loginWithEmailPassword(
     );
   }
 
-  const chosen = allowedMemberships[0];
+  const wsIds = allowedMemberships.map((m) => m.workspaceId);
+  const licenses = await db
+    .select({
+      workspaceId: workspaceLicenses.workspaceId,
+      licenseKey: workspaceLicenses.licenseKey,
+      status: workspaceLicenses.status,
+      expiresAt: workspaceLicenses.expiresAt,
+    })
+    .from(workspaceLicenses)
+    .where(inArray(workspaceLicenses.workspaceId, wsIds));
+  const licMap = new Map(licenses.map((l) => [l.workspaceId, l]));
+  const nowMs = Date.now();
+  const isLicActive = (wsId: string) => {
+    const l = licMap.get(wsId);
+    if (!l) return true;
+    return l.status !== "SUSPENDED" && l.status !== "EXPIRED" && l.expiresAt.getTime() > nowMs;
+  };
+  const isClientLic = (wsId: string) => {
+    const l = licMap.get(wsId);
+    if (!l) return false;
+    return !l.licenseKey.startsWith("SMQ-OWNER-");
+  };
+
+  // Para o Administrador da Plataforma, dar prioridade ao seu escritório próprio (SMQ-OWNER-* ou interno)
+  const ownPool = user.isPlatformAdmin
+    ? allowedMemberships.filter((m) => !isClientLic(m.workspaceId))
+    : allowedMemberships;
+  const candidatePool = ownPool.length > 0 ? ownPool : allowedMemberships;
+  const activePool = candidatePool.filter((m) => isLicActive(m.workspaceId));
+  const chosen = (activePool.length > 0 ? activePool : candidatePool)[0];
   const session = await createSessionRecord(db, user.id, chosen.workspaceId, {
     email: user.email,
     isDemoWorkspace: chosen.isDemo,
@@ -424,10 +454,27 @@ export async function updateWorkspaceMember(
     .where(eq(workspaceMembers.id, existing.id));
 
   if (input.isActive !== undefined && existing.userId !== ctx.user.id) {
-    await db
-      .update(users)
-      .set({ isActive: input.isActive })
-      .where(eq(users.id, existing.userId));
+    // Isolamento multi-tenant: só desactivar a conta globalmente se o utilizador pertencer exclusivamente a este escritório
+    const memberships = await db
+      .select({ workspaceId: workspaceMembers.workspaceId })
+      .from(workspaceMembers)
+      .where(eq(workspaceMembers.userId, existing.userId));
+    const belongsElsewhere = memberships.some((m) => m.workspaceId !== ctx.workspace.id);
+    if (belongsElsewhere && input.isActive === false) {
+      await db
+        .delete(workspaceMembers)
+        .where(
+          and(
+            eq(workspaceMembers.id, existing.id),
+            eq(workspaceMembers.workspaceId, ctx.workspace.id)
+          )
+        );
+    } else if (!belongsElsewhere) {
+      await db
+        .update(users)
+        .set({ isActive: input.isActive })
+        .where(eq(users.id, existing.userId));
+    }
   }
 
   if (input.companyIds !== undefined || nextAll) {

@@ -477,7 +477,13 @@ export async function resolveBankStatementLine(
   const [imp] = await db
     .select()
     .from(bankStatementImports)
-    .where(eq(bankStatementImports.id, line.importId))
+    .where(
+      and(
+        eq(bankStatementImports.id, line.importId),
+        eq(bankStatementImports.workspaceId, ctx.workspace.id),
+        eq(bankStatementImports.companyId, line.companyId)
+      )
+    )
     .limit(1);
   if (!imp) throw new NotFoundError("Importação de extracto não encontrada.");
 
@@ -499,11 +505,25 @@ export async function resolveBankStatementLine(
     if (!targetEntryId) {
       throw new ValidationError("Indique o lançamento contabilístico para associar.");
     }
+    const [targetEntry] = await db
+      .select({ id: journalEntries.id })
+      .from(journalEntries)
+      .where(
+        and(
+          eq(journalEntries.id, targetEntryId),
+          eq(journalEntries.workspaceId, ctx.workspace.id),
+          eq(journalEntries.companyId, line.companyId)
+        )
+      )
+      .limit(1);
+    if (!targetEntry) {
+      throw new ValidationError("O lançamento indicado não pertence a esta empresa.");
+    }
     const [updated] = await db
       .update(bankStatementLines)
       .set({
         matchStatus: "MATCHED",
-        matchedEntryId: targetEntryId,
+        matchedEntryId: targetEntry.id,
         discrepancyMinor: 0,
         matchExplanation: `Associação confirmada manualmente por ${ctx.user.name}.`,
         reviewedBy: ctx.user.id,

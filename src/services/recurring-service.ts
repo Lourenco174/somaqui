@@ -1,6 +1,6 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { AppDb } from "@/db";
-import { accountingPeriods, recurringEntryTemplates } from "@/db/schema";
+import { accountingPeriods, accounts, journals, recurringEntryTemplates } from "@/db/schema";
 import { assertCompanyAccess, assertRole, type AuthContext } from "@/lib/auth";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { createJournalEntry } from "./ledger-service";
@@ -52,6 +52,37 @@ export async function createRecurringTemplate(
   const sumC = input.lines.reduce((s, l) => s + l.creditMinor, 0);
   if (sumD <= 0 || sumD !== sumC) {
     throw new ValidationError("As linhas do modelo recorrente devem estar equilibradas e ter valor positivo.");
+  }
+
+  // Garantir que o diário e todas as contas pertencem estritamente à mesma empresa e escritório
+  const [journal] = await db
+    .select({ id: journals.id })
+    .from(journals)
+    .where(
+      and(
+        eq(journals.id, input.journalId),
+        eq(journals.companyId, input.companyId),
+        eq(journals.workspaceId, ctx.workspace.id)
+      )
+    )
+    .limit(1);
+  if (!journal) {
+    throw new ValidationError("O diário seleccionado não pertence a esta empresa.");
+  }
+
+  const uniqueAccIds = [...new Set(input.lines.map((l) => l.accountId))];
+  const accRows = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(
+      and(
+        eq(accounts.workspaceId, ctx.workspace.id),
+        eq(accounts.companyId, input.companyId),
+        inArray(accounts.id, uniqueAccIds)
+      )
+    );
+  if (accRows.length !== uniqueAccIds.length) {
+    throw new ValidationError("Uma ou mais contas do modelo recorrente não pertencem a esta empresa.");
   }
 
   const [tpl] = await db

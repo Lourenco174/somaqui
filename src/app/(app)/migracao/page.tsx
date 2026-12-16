@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Download, FolderSync, RotateCcw, Upload } from "lucide-react";
 import { FilePicker } from "@/components/file-picker";
 import { SaftBillingImporter } from "@/components/saft-billing-importer";
+import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
@@ -64,8 +65,13 @@ export default function MigracaoELotesPage() {
     setPeriods(ps);
     setMigBatches(mJson.batches ?? []);
     if (cs[0] && !companyId) {
-      setCompanyId(cs[0].id);
-      const openP = pickDefaultPeriod(ps, cs[0].id);
+      const urlCid =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("companyId") ?? ""
+          : "";
+      const chosen = (urlCid && cs.some((c: any) => c.id === urlCid) && urlCid) || cs[0].id;
+      setCompanyId(chosen);
+      const openP = pickDefaultPeriod(ps, chosen);
       if (openP) setPeriodId(openP.id);
     }
   }, [companyId]);
@@ -73,6 +79,22 @@ export default function MigracaoELotesPage() {
   useEffect(() => {
     loadMeta();
   }, [loadMeta]);
+
+  useEffect(() => {
+    const onCompanyChanged = (e: Event) => {
+      const nextId = (e as CustomEvent<{ companyId?: string }>).detail?.companyId;
+      if (!nextId) return;
+      setCompanyId(nextId);
+      const openP = pickDefaultPeriod(periods, nextId);
+      setPeriodId(openP?.id ?? "");
+      setJournalId("");
+      setDocPreview(null);
+      setMigPreview(null);
+      setDocBatches([]);
+    };
+    window.addEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+    return () => window.removeEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
+  }, [periods]);
 
   useEffect(() => {
     if (!companyId) return;

@@ -211,6 +211,23 @@ export async function uploadDocumentFileToPrivateVault(
   assertRole(ctx, ["ADMIN", "ACCOUNTANT", "TECHNICIAN"], "carregar ficheiros para o arquivo digital");
   await assertCompanyAccess(db, ctx, input.companyId);
 
+  if (input.documentId) {
+    const [doc] = await db
+      .select({ id: documents.id })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.id, input.documentId),
+          eq(documents.companyId, input.companyId),
+          eq(documents.workspaceId, ctx.workspace.id)
+        )
+      )
+      .limit(1);
+    if (!doc) {
+      throw new ValidationError("O documento associado não pertence a esta empresa.");
+    }
+  }
+
   if (input.buffer.length === 0) throw new ValidationError("Ficheiro vazio.");
   if (input.buffer.length > MAX_UPLOAD_BYTES) {
     throw new ValidationError("Ficheiro excede o limite de 10 MB.");
