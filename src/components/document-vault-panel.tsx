@@ -35,6 +35,36 @@ const METHOD_LABELS: Record<string, string> = {
   FILENAME_HEURISTIC: "Nome do ficheiro",
 };
 
+export function getVaultOcrBadgeState(
+  ocrConfidence: number | null | undefined,
+  arithmeticMismatch?: boolean
+) {
+  const conf = Number(ocrConfidence ?? 0);
+  const hasMismatch = Boolean(arithmeticMismatch);
+  if (hasMismatch) {
+    return {
+      tone: "amber" as const,
+      needsReview: true,
+      hasMismatch: true,
+      label: `Rever · ${conf}%`,
+    };
+  }
+  if (conf < 80) {
+    return {
+      tone: "amber" as const,
+      needsReview: true,
+      hasMismatch: false,
+      label: `${conf}%`,
+    };
+  }
+  return {
+    tone: "emerald" as const,
+    needsReview: false,
+    hasMismatch: false,
+    label: `${conf}%`,
+  };
+}
+
 function getFileVisual(filename: string) {
   const lower = filename.toLowerCase();
   if (lower.endsWith(".pdf")) {
@@ -143,17 +173,18 @@ export function DocumentVaultPanel({ companyId }: Props) {
   const filteredFiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return files.filter((f) => {
-      if (filter === "HIGH_OCR" && (f.ocrConfidence ?? 0) < 80) return false;
-      if (filter === "NEEDS_REVIEW" && (f.ocrConfidence ?? 0) >= 80 && !f.ocrExtractedJson?.arithmeticMismatch)
-        return false;
+      const ex = f.ocrExtractedJson ?? f.ocrExtracted ?? null;
+      const badge = getVaultOcrBadgeState(f.ocrConfidence, ex?.arithmeticMismatch);
+      if (filter === "HIGH_OCR" && badge.needsReview) return false;
+      if (filter === "NEEDS_REVIEW" && !badge.needsReview) return false;
       if (filter === "DUPLICATES" && !f.semanticDuplicateReason) return false;
 
       if (!q) return true;
       const hay = [
         f.filename,
-        f.ocrExtractedJson?.supplierNif?.value,
-        f.ocrExtractedJson?.invoiceNumber?.value,
-        f.ocrExtractedJson?.issueDate?.value,
+        ex?.supplierNif?.value,
+        ex?.invoiceNumber?.value,
+        ex?.issueDate?.value,
       ]
         .filter(Boolean)
         .join(" ")
@@ -165,8 +196,14 @@ export function DocumentVaultPanel({ companyId }: Props) {
   const counts = useMemo(
     () => ({
       all: files.length,
-      highOcr: files.filter((f) => (f.ocrConfidence ?? 0) >= 80).length,
-      review: files.filter((f) => (f.ocrConfidence ?? 0) < 80 || f.ocrExtractedJson?.arithmeticMismatch).length,
+      highOcr: files.filter((f) => {
+        const ex = f.ocrExtractedJson ?? f.ocrExtracted ?? null;
+        return !getVaultOcrBadgeState(f.ocrConfidence, ex?.arithmeticMismatch).needsReview;
+      }).length,
+      review: files.filter((f) => {
+        const ex = f.ocrExtractedJson ?? f.ocrExtracted ?? null;
+        return getVaultOcrBadgeState(f.ocrConfidence, ex?.arithmeticMismatch).needsReview;
+      }).length,
       duplicates: files.filter((f) => Boolean(f.semanticDuplicateReason)).length,
     }),
     [files]
@@ -346,7 +383,8 @@ export function DocumentVaultPanel({ companyId }: Props) {
                     const vis = getFileVisual(f.filename || "");
                     const Icon = vis.icon;
                     const isSelected = selectedFile?.id === f.id;
-                    const conf = Number(f.ocrConfidence ?? 0);
+                    const ex = f.ocrExtractedJson ?? f.ocrExtracted ?? null;
+                    const badge = getVaultOcrBadgeState(f.ocrConfidence, ex?.arithmeticMismatch);
                     return (
                       <button
                         key={f.id}
@@ -371,8 +409,8 @@ export function DocumentVaultPanel({ companyId }: Props) {
                               </span>
                             ) : (
                               <span className="text-[10px] text-[#444746]">
-                                {f.ocrExtractedJson?.totalMinor?.value != null
-                                  ? formatKz(f.ocrExtractedJson.totalMinor.value)
+                                {ex?.totalMinor?.value != null
+                                  ? formatKz(ex.totalMinor.value)
                                   : "Valor por rever"}
                               </span>
                             )}
@@ -381,22 +419,30 @@ export function DocumentVaultPanel({ companyId }: Props) {
 
                         <div className="col-span-3 min-w-0 text-[11px] text-[#444746]">
                           <p className="font-mono truncate">
-                            {f.ocrExtractedJson?.invoiceNumber?.value ?? "—"}
+                            {ex?.invoiceNumber?.value ?? "—"}
                           </p>
                           <p className="text-[10px] text-[#5F6368] truncate">
-                            {f.ocrExtractedJson?.supplierNif?.value ?? "Sem NIF"}
+                            {ex?.supplierNif?.value ?? "Sem NIF"}
                           </p>
                         </div>
 
                         <div className="col-span-3 flex justify-end">
                           <span
-                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                              conf >= 80
+                            title={
+                              badge.hasMismatch
+                                ? ex?.arithmeticNote || "Divergência aritmética Base+IVA≠Total"
+                                : undefined
+                            }
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${
+                              badge.tone === "emerald"
                                 ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                                 : "bg-amber-50 text-amber-800 border border-amber-200"
                             }`}
                           >
-                            {conf}%
+                            {badge.hasMismatch ? (
+                              <AlertTriangle className="h-3 w-3 shrink-0 text-amber-700" aria-hidden="true" />
+                            ) : null}
+                            <span>{badge.label}</span>
                           </span>
                         </div>
                       </button>
@@ -419,8 +465,14 @@ export function DocumentVaultPanel({ companyId }: Props) {
                     </span>
                     <div className="min-w-0">
                       <h3 className="font-medium text-sm text-[#1F1F1F] truncate">{selectedFile.filename}</h3>
-                      <p className="text-[11px] text-[#444746]">
-                        {methodLabel} · {selectedFile.ocrConfidence ?? 0}% confiança
+                      <p className="text-[11px] text-[#444746] flex flex-wrap items-center gap-1.5">
+                        <span>{methodLabel} · {selectedFile.ocrConfidence ?? 0}% confiança</span>
+                        {ex?.arithmeticMismatch ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                            <AlertTriangle className="h-3 w-3 shrink-0 text-amber-700" aria-hidden="true" />
+                            Rever
+                          </span>
+                        ) : null}
                       </p>
                     </div>
                   </div>

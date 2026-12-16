@@ -1,14 +1,21 @@
 import fs from "fs";
 import path from "path";
+import zlib from "zlib";
 import { describe, expect, it } from "vitest";
 import { createIsolatedTestDb } from "@/db";
 import { resolveAuthContextFromToken } from "@/lib/auth";
 import { generatePdfBuffer } from "@/lib/pdf-generator";
+import { getVaultOcrBadgeState } from "@/components/document-vault-panel";
 import { resolveAccountByPriority } from "@/components/fast-entry-grid";
 import { bootstrapOwnerAccount, createOwnerBootstrapToken } from "@/services/bootstrap-service";
 import { createCompany, createPeriod, listCompanies, listPeriods, updateCompany } from "@/services/company-service";
 import { createDocument, createTask, listDocuments, listTasks } from "@/services/document-task-service";
-import { extractInvoiceMetadataAsync, extractTextWithTesseract } from "@/services/document-vault-ocr";
+import {
+  extractInvoiceMetadataAsync,
+  extractTextWithTesseract,
+  parseInvoiceFieldsFromText,
+  parseKzNumberToMinor,
+} from "@/services/document-vault-ocr";
 import { createJournalEntry, listJournalEntries } from "@/services/ledger-service";
 import {
   generateAngolaFiscalCalendarForCompany,
@@ -109,9 +116,15 @@ describe("Auditoria Produção — OCR Real (PNG/PDF), Split 34.5.2.3, SAF-T e C
       expect(saft.xml).toContain("<ProductCompanyTaxID>Desconhecido</ProductCompanyTaxID>");
       expect(saft.xml).not.toContain("<ProductCompanyTaxID>5417888888</ProductCompanyTaxID>");
 
-      // TaxTable: nenhuma entrada ('ISE', '0.00') duplicada!
+      // TaxTable: nenhuma entrada ('ISE', '0.00') duplicada nem no modo validate nem no XML bruto download!
       const iseMatches = saft.xml.match(/<TaxCode>ISE<\/TaxCode>/g) ?? [];
       expect(iseMatches.length).toBe(1);
+
+      const saftDownload = await buildAndValidateSaftAo(db, ctx, { companyId: company.id, mode: "download" });
+      expect(saftDownload.ok).toBe(true);
+      const dlTaxTable = saftDownload.xml.match(/<TaxTable>[\s\S]*?<\/TaxTable>/)?.[0] ?? "";
+      expect((dlTaxTable.match(/<TaxCode>ISE<\/TaxCode>/g) ?? []).length).toBe(1);
+      expect((dlTaxTable.match(/<TaxTableEntry>/g) ?? []).length).toBe(7);
     } finally {
       await isolated.close();
     }
@@ -268,5 +281,110 @@ describe("Auditoria Produção — OCR Real (PNG/PDF), Split 34.5.2.3, SAF-T e C
     } finally {
       await isolated.close();
     }
+  });
+
+  it("9. PDF com linha longa que ultrapassa a margem MediaBox (não comprimido e FlateDecode) não trunca Total 114000.00 para 114,00", async () => {
+    const buildSingleLinePdf = (streamBody: string, compress: boolean): Buffer => {
+      const payload = compress ? zlib.deflateSync(Buffer.from(streamBody, "latin1")) : Buffer.from(streamBody, "latin1");
+      const filter = compress ? "/Filter /FlateDecode " : "";
+      const head = [
+        "%PDF-1.4\n",
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
+      ];
+      const parts: Buffer[] = [];
+      const offsets: number[] = [];
+      let len = 0;
+      const pushStr = (s: string, recordObj = false) => {
+        if (recordObj) offsets.push(len);
+        const b = Buffer.from(s, "latin1");
+        parts.push(b);
+        len += b.length;
+      };
+      pushStr(head[0]);
+      pushStr(head[1], true);
+      pushStr(head[2], true);
+      pushStr(head[3], true);
+      offsets.push(len);
+      const obj4Head = Buffer.from(`4 0 obj\n<< ${filter}/Length ${payload.length} >>\nstream\n`, "latin1");
+      const obj4Tail = Buffer.from("\nendstream\nendobj\n", "latin1");
+      parts.push(obj4Head, payload, obj4Tail);
+      len += obj4Head.length + payload.length + obj4Tail.length;
+      pushStr("5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n", true);
+      const xrefPos = len;
+      let xref = `xref\n0 6\n0000000000 65535 f \n`;
+      for (const off of offsets) xref += `${String(off).padStart(10, "0")} 00000 n \n`;
+      xref += `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+      pushStr(xref);
+      return Buffer.concat(parts);
+    };
+
+    // x=56 em A4 (595pt) faz pdf.js cortar exactamente após "Total 114" se não recompusermos do stream!
+    const stream =
+      "BT /F1 12 Tf 56 750 Td (ENDE NIF 5401234567 FT 2026/0010 Data 10/12/2026 Base 100000.00 IVA 14% 14000.00 Total 114000.00 Kz) Tj ET";
+
+    for (const compress of [false, true]) {
+      const pdfBuf = buildSingleLinePdf(stream, compress);
+      const res = await extractInvoiceMetadataAsync(
+        pdfBuf,
+        compress ? "fatura_clipped_flate.pdf" : "fatura_clipped_raw.pdf",
+        "application/pdf"
+      );
+      expect(res.extractionMethod).toBe("PDF_TEXT");
+      expect(res.supplierNif.value).toBe("5401234567");
+      expect(res.invoiceNumber.value).toBe("FT 2026/0010");
+      expect(res.issueDate.value).toBe("2026-12-10");
+      expect(res.baseMinor.value).toBe(10_000_000);
+      expect(res.vatMinor.value).toBe(1_400_000);
+      expect(res.totalMinor.value).toBe(11_400_000);
+      expect(res.arithmeticMismatch).toBe(false);
+    }
+  });
+
+  it("10. Parser monetário suporta narrow NBSP (\\u202F), espaços duplos, quebra de linha em 000 e preserva detecção de divergência real", () => {
+    const validVariants = [
+      "NIF 5401234567 FT 2026/0010 Data 10/12/2026 Base 100 000,00 IVA 14% 14 000,00 Total 114\u202F000,00 Kz",
+      "NIF 5401234567 FT 2026/0010 Data 10/12/2026 Base 100000.00 IVA 14% 14000.00 Total 114  000,00 Kz",
+      "NIF 5401234567 FT 2026/0010 Data 10/12/2026 Base 100000.00 IVA 14% 14000.00 Total 114. 000,00 Kz",
+      "NIF 5401234567 FT 2026/0010 Data 10/12/2026 Base 100000.00 IVA 14% 14000.00 Total 114\n000,00 Kz",
+      "NIF 5401234567 FT 2026/0010 Data 10/12/2026 Base 100000.00 IVA 14% 14000.00 Total (Kz): 114,000,00",
+    ];
+    for (const txt of validVariants) {
+      const r = parseInvoiceFieldsFromText(txt, "ende.pdf", "PDF_TEXT");
+      expect(r.totalMinor.value).toBe(11_400_000);
+      expect(r.arithmeticMismatch).toBe(false);
+    }
+
+    expect(parseKzNumberToMinor("114000.000")).toBe(11_400_000);
+    expect(parseKzNumberToMinor("0.500")).toBe(50);
+
+    // Divergência aritmética genuína continua a ser apanhada (nunca silenciada!)
+    const bad = parseInvoiceFieldsFromText(
+      "NIF 5401234567 FT 2026/0010 Data 10/12/2026 Base 100000.00 IVA 14% 14000.00 Total 120000.00 Kz",
+      "divergencia.pdf",
+      "PDF_TEXT"
+    );
+    expect(bad.totalMinor.value).toBe(12_000_000);
+    expect(bad.arithmeticMismatch).toBe(true);
+    expect(bad.fieldsNeedingReview).toContain("Divergência aritmética Base+IVA≠Total");
+  });
+
+  it("11. Selo de confiança da tabela muda para âmbar (Rever) quando arithmeticMismatch === true mesmo com 90%", () => {
+    const mismatchBadge = getVaultOcrBadgeState(90, true);
+    expect(mismatchBadge.tone).toBe("amber");
+    expect(mismatchBadge.needsReview).toBe(true);
+    expect(mismatchBadge.hasMismatch).toBe(true);
+    expect(mismatchBadge.label).toBe("Rever · 90%");
+
+    const okBadge = getVaultOcrBadgeState(90, false);
+    expect(okBadge.tone).toBe("emerald");
+    expect(okBadge.needsReview).toBe(false);
+    expect(okBadge.label).toBe("90%");
+
+    const lowBadge = getVaultOcrBadgeState(65, false);
+    expect(lowBadge.tone).toBe("amber");
+    expect(lowBadge.needsReview).toBe(true);
+    expect(lowBadge.label).toBe("65%");
   });
 });
