@@ -11,6 +11,7 @@ import {
   createEmployee,
   generatePayrollPdfReport,
   generateVatSettlementDraft,
+  getIndustrialTaxWithholdingCreditSuggestion,
   getVatPeriodSummary,
   processPayrollRunWithDraftEntry,
   reconcileAgtVatPrefill,
@@ -38,7 +39,7 @@ import {
   saveFinancialStatementNote,
 } from "@/services/financial-statements-service";
 import { convertToAoaWithFxDifference, upsertExchangeRate } from "@/services/fx-service";
-import { createJournalEntry, postJournalEntry } from "@/services/ledger-service";
+import { createJournalEntry, getJournalEntryDetail, postJournalEntry } from "@/services/ledger-service";
 import {
   getActiveTaxRuleSet,
   type InssRuleSet,
@@ -473,5 +474,109 @@ describe("Fase 1 — Conformidade Fiscal Angola (2026–2027) e Demonstrações 
       format: "xml",
     });
     expect("buffer" in invXml && invXml.buffer && invXml.buffer.toString("utf-8")).toContain("<ProductCode>ART-01</ProductCode>");
+  });
+
+  it("5. Folha Salarial PGCA (Empregado 72.2/72.5.2/36.1.2/34.9.1/34.3 vs Órgão Social 72.1/72.5.1/36.1.1) e pré-preenchimento 6,5% (34.1.1/34.1.3) no Mod. 1", async () => {
+    // Empresa criada SEM provisionFiscalSubaccounts para validar criação automática de 34.9.1 sob 34.9
+    const co2 = await createCompany(db, adminCtx, {
+      name: "Benguela Indústria PGCA, Lda.",
+      nif: "5408005678",
+      province: "Benguela",
+      municipality: "Benguela",
+      regimeIva: "GERAL",
+      regimeImpostoIndustrial: "GERAL",
+      provisionFiscalSubaccounts: false,
+    });
+    const [p2] = await listPeriods(db, adminCtx, co2.id);
+    const [j2] = await listJournals(db, adminCtx, co2.id);
+
+    const accsBefore = await listAccounts(db, adminCtx, co2.id);
+    expect(accsBefore.some((a) => a.code === "34.9.1")).toBe(false);
+
+    // 1. Apenas colaborador normal (padrão roleType = "EMPLOYEE")
+    await createEmployee(db, adminCtx, {
+      companyId: co2.id,
+      code: "EMP-100",
+      fullName: "Carla Empregada",
+      baseSalaryMinor: 30_000_000, // 300.000 Kz
+    });
+
+    const runEmpOnly = await processPayrollRunWithDraftEntry(db, adminCtx, {
+      companyId: co2.id,
+      periodId: p2.id,
+      createAccountingDraft: true,
+    });
+    expect(runEmpOnly.journalEntryId).toBeTruthy();
+
+    const detailEmpOnly = await getJournalEntryDetail(db, adminCtx, runEmpOnly.journalEntryId!);
+    const byCodeEmp = new Map(detailEmpOnly.lines.map((l) => [l.accountCode, l]));
+
+    expect(byCodeEmp.get("72.2")?.debitMinor).toBe(30_000_000);
+    expect(byCodeEmp.get("72.5.2")?.debitMinor).toBe(2_400_000);
+    expect(byCodeEmp.get("36.1.2")?.creditMinor).toBe(24_337_000);
+    expect(byCodeEmp.get("34.9.1")?.creditMinor).toBe(3_300_000); // 3% (9k) + 8% (24k) = 33k
+    expect(byCodeEmp.get("34.3")?.creditMinor).toBe(4_763_000);
+    expect(byCodeEmp.has("72.1")).toBe(false);
+    expect(byCodeEmp.has("72.5.1")).toBe(false);
+    expect(byCodeEmp.has("36.1.1")).toBe(false);
+    expect(byCodeEmp.has("34.9")).toBe(false);
+
+    // Confirmar que 34.9.1 foi criada automaticamente sob parentCode "34.9"
+    const accsAfter = await listAccounts(db, adminCtx, co2.id);
+    const acc3491 = accsAfter.find((a) => a.code === "34.9.1");
+    expect(acc3491?.parentCode).toBe("34.9");
+
+    // 2. Adicionar membro de Órgão Social (roleType = "BOARD_MEMBER") -> folha mista separa 72.2 vs 72.1
+    await createEmployee(db, adminCtx, {
+      companyId: co2.id,
+      code: "GER-001",
+      fullName: "António Administrador",
+      roleType: "BOARD_MEMBER",
+      baseSalaryMinor: 50_000_000, // 500.000 Kz
+    });
+
+    const runMixed = await processPayrollRunWithDraftEntry(db, adminCtx, {
+      companyId: co2.id,
+      periodId: p2.id,
+      createAccountingDraft: true,
+    });
+    const detailMixed = await getJournalEntryDetail(db, adminCtx, runMixed.journalEntryId!);
+    const byCodeMixed = new Map(detailMixed.lines.map((l) => [l.accountCode, l]));
+
+    expect(byCodeMixed.get("72.2")?.debitMinor).toBe(30_000_000);
+    expect(byCodeMixed.get("72.1")?.debitMinor).toBe(50_000_000);
+    expect(byCodeMixed.get("72.5.2")?.debitMinor).toBe(2_400_000);
+    expect(byCodeMixed.get("72.5.1")?.debitMinor).toBe(4_000_000);
+    expect(byCodeMixed.get("36.1.2")?.creditMinor).toBe(24_337_000);
+    expect(byCodeMixed.get("36.1.1")?.creditMinor).toBeGreaterThan(0);
+    expect(byCodeMixed.get("34.9.1")?.creditMinor).toBe(8_800_000); // 11% de 800k = 88k
+    expect(byCodeMixed.get("34.3")?.creditMinor).toBeGreaterThan(4_763_000);
+
+    // 3. Pré-preenchimento do Crédito Retenções 6,5% suportadas (34.1.1 + 34.1.3, excluindo 34.1.2 e 34.1.4)
+    const co2Map = new Map(accsAfter.map((a) => [a.code, a.id]));
+    const fy = Number(p2.startDate.slice(0, 4));
+
+    const retEntry = await createJournalEntry(db, adminCtx, {
+      companyId: co2.id,
+      periodId: p2.id,
+      journalId: j2.id,
+      entryDate: p2.startDate,
+      description: "Retenção 6,5% suportada em serviços + pagamento provisório",
+      lines: [
+        { accountId: co2Map.get("34.1.1")!, description: "Retenção 6,5% suportada (34.1.1)", debitMinor: 6_500_000, creditMinor: 0 },
+        { accountId: co2Map.get("34.1.3")!, description: "Retenção 6,5% suportada (34.1.3)", debitMinor: 3_250_000, creditMinor: 0 },
+        { accountId: co2Map.get("34.1.2")!, description: "Pagamento provisório 2% (não é 6,5%)", debitMinor: 2_000_000, creditMinor: 0 },
+        { accountId: co2Map.get("34.1.4")!, description: "Retenção a entregar (passivo)", debitMinor: 0, creditMinor: 1_500_000 },
+        { accountId: co2Map.get("43.1.1")!, description: "Contrapartida bancária", debitMinor: 0, creditMinor: 10_250_000 },
+      ],
+    });
+    await postJournalEntry(db, adminCtx, retEntry.id);
+
+    const suggestion = await getIndustrialTaxWithholdingCreditSuggestion(db, adminCtx, {
+      companyId: co2.id,
+      fiscalYear: fy,
+    });
+    expect(suggestion.suggestedWithholdingsCreditMinor).toBe(9_750_000); // 65.000 + 32.500 = 97.500 Kz
+    expect(suggestion.accounts.map((a) => a.code)).toEqual(["34.1.1", "34.1.3"]);
   });
 });

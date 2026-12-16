@@ -53,6 +53,7 @@ export async function POST(req: NextRequest) {
         nif: body.nif,
         inssNumber: body.inssNumber,
         roleTitle: body.roleTitle,
+        roleType: body.roleType === "BOARD_MEMBER" ? "BOARD_MEMBER" : "EMPLOYEE",
         admissionDate: body.admissionDate,
         birthDate: body.birthDate,
         baseSalaryMinor: Number(body.baseSalaryMinor),

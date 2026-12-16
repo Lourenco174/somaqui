@@ -10,6 +10,7 @@ import {
   fixedAssetDepreciations,
   industrialTaxFilings,
   journalEntries,
+  journalEntryLines,
   journals,
   payrollItems,
   payrollRuns,
@@ -401,8 +402,15 @@ export async function generateVatSettlementDraft(
     .from(accounts)
     .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, params.companyId)));
 
-  const findAcc = (codes: string[]) =>
-    coAccounts.find((a) => a.isActive && a.postingPolicy !== "AGGREGATION" && codes.includes(a.code));
+  const findAcc = (codes: string[]) => {
+    for (const code of codes) {
+      const hit = coAccounts.find(
+        (a) => a.isActive && a.postingPolicy !== "AGGREGATION" && a.code === code
+      );
+      if (hit) return hit;
+    }
+    return undefined;
+  };
 
   const acc3451 = findAcc(["34.5.1.1", "34.5.1.2", "34.5.1.3", "34.5.1"]);
   const acc3452 = findAcc(["34.5.2.1", "34.5.2.2", "34.5.2.3", "34.5.2"]);
@@ -992,6 +1000,8 @@ export function calculateEmployeePayrollLine(
   };
 }
 
+export type EmployeeRoleType = "EMPLOYEE" | "BOARD_MEMBER";
+
 export async function createEmployee(
   db: AppDb,
   ctx: AuthContext,
@@ -1002,6 +1012,7 @@ export async function createEmployee(
     nif?: string;
     inssNumber?: string;
     roleTitle?: string;
+    roleType?: EmployeeRoleType;
     admissionDate?: string;
     birthDate?: string;
     baseSalaryMinor: number;
@@ -1015,6 +1026,8 @@ export async function createEmployee(
   assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "cadastrar colaboradores na folha salarial");
   await assertCompanyAccess(db, ctx, input.companyId);
   if (input.baseSalaryMinor < 0) throw new ValidationError("Salário base inválido.");
+  const roleType: EmployeeRoleType =
+    input.roleType === "BOARD_MEMBER" ? "BOARD_MEMBER" : "EMPLOYEE";
 
   const [emp] = await db
     .insert(employees)
@@ -1026,6 +1039,7 @@ export async function createEmployee(
       nif: input.nif?.trim() ?? "",
       inssNumber: input.inssNumber?.trim() ?? "",
       roleTitle: input.roleTitle?.trim() ?? "",
+      roleType,
       admissionDate: input.admissionDate?.trim() ?? "",
       birthDate: input.birthDate?.trim() ?? "",
       baseSalaryMinor: input.baseSalaryMinor,
@@ -1156,14 +1170,41 @@ export async function processPayrollRunWithDraftEntry(
       .from(accounts)
       .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, params.companyId)));
 
-    const findPostable = (codes: string[]) =>
-      coAccounts.find((a) => a.isActive && a.postingPolicy !== "AGGREGATION" && codes.includes(a.code));
+    const findPostable = (codes: string[]) => {
+      for (const code of codes) {
+        const hit = coAccounts.find(
+          (a) => a.isActive && a.postingPolicy !== "AGGREGATION" && a.code === code
+        );
+        if (hit) return hit;
+      }
+      return undefined;
+    };
 
-    const acc722 = findPostable(["72.2.1", "72.2", "72.1.1", "72.1"]);
-    const acc7252 = findPostable(["72.5.2", "72.5.1", "72.5"]);
-    const acc343 = findPostable(["34.3.1", "34.3"]);
+    // Classificação PGCA Dec. 82/01 respeitando ordem de prioridade exacta:
+    // - Empregados (EMPLOYEE, padrão): D 72.2, D 72.5.2, C 36.1.2
+    // - Órgãos Sociais (BOARD_MEMBER): D 72.1, D 72.5.1, C 36.1.1
+    // - IRT: C 34.3 | INSS (3% + 8%): C 34.9.1 (subconta INSS a Pagar sob 34.9)
+    const acc722 = findPostable(["72.2", "72.2.1", "72.1"]);
+    const acc7252 = findPostable(["72.5.2", "72.5", "72.5.1"]);
+    const acc3612 = findPostable(["36.1.2", "36.1", "36.1.1"]);
+
+    const acc721 = findPostable(["72.1", "72.1.1", "72.2"]);
+    const acc7251 = findPostable(["72.5.1", "72.5", "72.5.2"]);
+    const acc3611 = findPostable(["36.1.1", "36.1", "36.1.2"]);
+
+    const acc343 = findPostable(["34.3", "34.3.1"]);
     const acc3491 = findPostable(["34.9.1", "34.9"]);
-    const acc3612 = findPostable(["36.1.2", "36.1.1", "36.1"]);
+
+    const employeeGroup = computed.filter((c) => c.emp.roleType !== "BOARD_MEMBER");
+    const boardGroup = computed.filter((c) => c.emp.roleType === "BOARD_MEMBER");
+
+    const empGrossMinor = employeeGroup.reduce((s, c) => s + c.calc.grossMinor, 0);
+    const empInssEmployerMinor = employeeGroup.reduce((s, c) => s + c.calc.inssEmployerMinor, 0);
+    const empNetMinor = employeeGroup.reduce((s, c) => s + c.calc.netSalaryMinor, 0);
+
+    const boardGrossMinor = boardGroup.reduce((s, c) => s + c.calc.grossMinor, 0);
+    const boardInssEmployerMinor = boardGroup.reduce((s, c) => s + c.calc.inssEmployerMinor, 0);
+    const boardNetMinor = boardGroup.reduce((s, c) => s + c.calc.netSalaryMinor, 0);
 
     const [journal] = await db
       .select()
@@ -1172,20 +1213,43 @@ export async function processPayrollRunWithDraftEntry(
       .orderBy(asc(journals.code))
       .limit(1);
 
-    if (journal && acc722 && acc7252 && acc343 && acc3491 && acc3612) {
-      const entryLines: Array<{ accountId: string; description: string; debitMinor: number; creditMinor: number }> = [
-        {
+    const hasEmployeeAccounts =
+      employeeGroup.length === 0 || Boolean(acc722 && acc7252 && acc3612);
+    const hasBoardAccounts =
+      boardGroup.length === 0 || Boolean(acc721 && acc7251 && acc3611);
+
+    if (journal && acc343 && acc3491 && hasEmployeeAccounts && hasBoardAccounts) {
+      const entryLines: Array<{ accountId: string; description: string; debitMinor: number; creditMinor: number }> = [];
+
+      if (empGrossMinor > 0 && acc722) {
+        entryLines.push({
           accountId: acc722.id,
-          description: `Remunerações do pessoal — ${period.name} (${activeEmps.length} colaboradores)`,
-          debitMinor: totalGrossMinor,
+          description: `Remunerações — Pessoal (${period.name}, ${employeeGroup.length} empregado(s))`,
+          debitMinor: empGrossMinor,
           creditMinor: 0,
-        },
-      ];
-      if (totalInssEmployerMinor > 0) {
+        });
+      }
+      if (boardGrossMinor > 0 && acc721) {
+        entryLines.push({
+          accountId: acc721.id,
+          description: `Remunerações — Órgãos sociais (${period.name}, ${boardGroup.length} membro(s))`,
+          debitMinor: boardGrossMinor,
+          creditMinor: 0,
+        });
+      }
+      if (empInssEmployerMinor > 0 && acc7252) {
         entryLines.push({
           accountId: acc7252.id,
-          description: `Encargos patronais Segurança Social INSS (${(inssSet.rules.employerRateBps / 100).toFixed(1)}%)`,
-          debitMinor: totalInssEmployerMinor,
+          description: `Encargos sobre remunerações — Pessoal (INSS patronal ${(inssSet.rules.employerRateBps / 100).toFixed(1)}%)`,
+          debitMinor: empInssEmployerMinor,
+          creditMinor: 0,
+        });
+      }
+      if (boardInssEmployerMinor > 0 && acc7251) {
+        entryLines.push({
+          accountId: acc7251.id,
+          description: `Encargos sobre remunerações — Órgãos sociais (INSS patronal ${(inssSet.rules.employerRateBps / 100).toFixed(1)}%)`,
+          debitMinor: boardInssEmployerMinor,
           creditMinor: 0,
         });
       }
@@ -1200,29 +1264,39 @@ export async function processPayrollRunWithDraftEntry(
       if (totalInssEmployeeMinor + totalInssEmployerMinor > 0) {
         entryLines.push({
           accountId: acc3491.id,
-          description: `Contribuições INSS a entregar (${(inssSet.rules.employeeRateBps / 100).toFixed(0)}% trab. + ${(inssSet.rules.employerRateBps / 100).toFixed(0)}% emp.)`,
+          description: `INSS a Pagar (${(inssSet.rules.employeeRateBps / 100).toFixed(0)}% trab. + ${(inssSet.rules.employerRateBps / 100).toFixed(0)}% emp.)`,
           debitMinor: 0,
           creditMinor: totalInssEmployeeMinor + totalInssEmployerMinor,
         });
       }
-      if (totalNetMinor > 0) {
+      if (empNetMinor > 0 && acc3612) {
         entryLines.push({
           accountId: acc3612.id,
-          description: `Remunerações líquidas a pagar ao pessoal — ${period.name}`,
+          description: `Remunerações líquidas a pagar — Pessoal / Empregados (${period.name})`,
           debitMinor: 0,
-          creditMinor: totalNetMinor,
+          creditMinor: empNetMinor,
+        });
+      }
+      if (boardNetMinor > 0 && acc3611) {
+        entryLines.push({
+          accountId: acc3611.id,
+          description: `Remunerações líquidas a pagar — Órgãos sociais (${period.name})`,
+          debitMinor: 0,
+          creditMinor: boardNetMinor,
         });
       }
 
-      const draft = await createJournalEntry(db, ctx, {
-        companyId: params.companyId,
-        periodId: params.periodId,
-        journalId: journal.id,
-        entryDate: period.endDate,
-        description: `[FOLHA_SALARIAL] Processamento salarial ${period.name} (${irtSet.code} / ${inssSet.code})`,
-        lines: entryLines,
-      });
-      journalEntryId = draft.id;
+      if (entryLines.length >= 2) {
+        const draft = await createJournalEntry(db, ctx, {
+          companyId: params.companyId,
+          periodId: params.periodId,
+          journalId: journal.id,
+          entryDate: period.endDate,
+          description: `[FOLHA_SALARIAL] Processamento salarial ${period.name} (${irtSet.code} / ${inssSet.code})`,
+          lines: entryLines,
+        });
+        journalEntryId = draft.id;
+      }
     }
   }
 
@@ -1499,8 +1573,17 @@ export async function calculateAndSaveIndustrialTax(
       .select()
       .from(accounts)
       .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, input.companyId)));
-    const acc871 = coAccounts.find((a) => a.isActive && a.postingPolicy !== "AGGREGATION" && ["87.1", "87"].includes(a.code));
-    const acc3411 = coAccounts.find((a) => a.isActive && a.postingPolicy !== "AGGREGATION" && ["34.1.1", "34.1"].includes(a.code));
+    const findIiAcc = (codes: string[]) => {
+      for (const code of codes) {
+        const hit = coAccounts.find(
+          (a) => a.isActive && a.postingPolicy !== "AGGREGATION" && a.code === code
+        );
+        if (hit) return hit;
+      }
+      return undefined;
+    };
+    const acc871 = findIiAcc(["87.1", "87"]);
+    const acc3411 = findIiAcc(["34.1.1", "34.1"]);
     const [period] = await db
       .select()
       .from(accountingPeriods)
@@ -1602,6 +1685,88 @@ export async function calculateAndSaveIndustrialTax(
       company.regimeImpostoIndustrial === "SIMPLIFICADO"
         ? `Declaração Regime Simplificado até 30 de Abril de ${input.fiscalYear + 1}.`
         : `Declaração Modelo 1 até 31 de Maio de ${input.fiscalYear + 1}.`,
+  };
+}
+
+/**
+ * Apura automaticamente o saldo devedor acumulado no exercício `fiscalYear` nas contas de
+ * crédito de retenções de 6,5% suportadas (34.1.1, 34.1.3 e subcontas 34.1.* de retenção suportada)
+ * para pré-preencher o Modelo 1 de Imposto Industrial (mantendo o campo editável no formulário).
+ */
+export async function getIndustrialTaxWithholdingCreditSuggestion(
+  db: AppDb,
+  ctx: AuthContext,
+  params: { companyId: string; fiscalYear: number }
+): Promise<{
+  suggestedWithholdingsCreditMinor: number;
+  accounts: Array<{ code: string; name: string; debitBalanceMinor: number }>;
+}> {
+  await assertCompanyAccess(db, ctx, params.companyId);
+
+  const startDate = `${params.fiscalYear}-01-01`;
+  const endDate = `${params.fiscalYear}-12-31`;
+
+  const rows = await db
+    .select({
+      accountCode: accounts.code,
+      accountName: accounts.name,
+      debitMinor: journalEntryLines.debitMinor,
+      creditMinor: journalEntryLines.creditMinor,
+    })
+    .from(journalEntryLines)
+    .innerJoin(journalEntries, eq(journalEntryLines.entryId, journalEntries.id))
+    .innerJoin(accounts, eq(journalEntryLines.accountId, accounts.id))
+    .where(
+      and(
+        eq(journalEntries.workspaceId, ctx.workspace.id),
+        eq(journalEntries.companyId, params.companyId),
+        inArray(journalEntries.status, ["POSTED", "REVERSED"]),
+        gte(journalEntries.entryDate, startDate),
+        lte(journalEntries.entryDate, endDate)
+      )
+    );
+
+  const isWithholdingCreditAccount = (code: string, name: string): boolean => {
+    if (code === "34.1.1" || code === "34.1.3") return true;
+    if (!code.startsWith("34.1.")) return false;
+    // Excluir Pagamento Provisório 2% (34.1.2) e Retenção a Entregar (34.1.4)
+    if (code === "34.1.2" || code === "34.1.4") return false;
+    const norm = name
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+    return /reten|6[.,]5|suportad/.test(norm) && !/entregar|pagar|provis/.test(norm);
+  };
+
+  const byCode = new Map<string, { code: string; name: string; netDebitMinor: number }>();
+  for (const r of rows) {
+    if (!isWithholdingCreditAccount(r.accountCode, r.accountName)) continue;
+    const cur = byCode.get(r.accountCode) ?? {
+      code: r.accountCode,
+      name: r.accountName,
+      netDebitMinor: 0,
+    };
+    cur.netDebitMinor += r.debitMinor - r.creditMinor;
+    byCode.set(r.accountCode, cur);
+  }
+
+  const positiveAccounts = Array.from(byCode.values())
+    .filter((a) => a.netDebitMinor > 0)
+    .sort((a, b) => a.code.localeCompare(b.code))
+    .map((a) => ({
+      code: a.code,
+      name: a.name,
+      debitBalanceMinor: a.netDebitMinor,
+    }));
+
+  const suggestedWithholdingsCreditMinor = positiveAccounts.reduce(
+    (s, a) => s + a.debitBalanceMinor,
+    0
+  );
+
+  return {
+    suggestedWithholdingsCreditMinor,
+    accounts: positiveAccounts,
   };
 }
 

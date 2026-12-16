@@ -79,6 +79,7 @@ export default function FiscalidadePage() {
     nif: "",
     inssNumber: "",
     roleTitle: "",
+    roleType: "EMPLOYEE" as "EMPLOYEE" | "BOARD_MEMBER",
     baseSalaryKz: "",
     foodKz: "",
     transportKz: "",
@@ -208,7 +209,27 @@ export default function FiscalidadePage() {
       } else if (tab === "industrial") {
         const r = await fetch(`/api/fiscal/industrial-tax?companyId=${companyId}&fiscalYear=${fiscalYear}`, { cache: "no-store" });
         const d = await r.json();
-        if (r.ok) setIiData(d);
+        if (r.ok) {
+          setIiData(d);
+          const toKzInput = (minor?: number | null) => {
+            const val = Number(minor ?? 0);
+            if (!Number.isFinite(val) || val <= 0) return "0";
+            return (val / 100).toFixed(2).replace(/\.00$/, "");
+          };
+          const savedAdj = d.filing?.adjustmentsJson ?? {};
+          const suggestedMinor = Number(d.suggestedWithholdingsCreditMinor ?? 0);
+          const savedWithholdingMinor = Number(d.filing?.withholdingsCreditMinor ?? 0);
+          const prefillWithholdingMinor =
+            savedWithholdingMinor > 0 ? savedWithholdingMinor : suggestedMinor;
+          setIiAdj({
+            finesKz: toKzInput(savedAdj.finesAndPenaltiesMinor),
+            representationKz: toKzInput(savedAdj.representationExpensesMinor),
+            improperDocKz: toKzInput(savedAdj.improperlyDocumentedExpensesMinor),
+            undocumentedKz: toKzInput(savedAdj.undocumentedExpensesMinor),
+            provisionalPaidKz: toKzInput(d.filing?.provisionalPaidMinor),
+            withholdingsCreditKz: toKzInput(prefillWithholdingMinor),
+          });
+        }
       } else if (tab === "activos") {
         const r = await fetch(`/api/fiscal/fixed-assets?companyId=${companyId}`, { cache: "no-store" });
         const d = await r.json();
@@ -373,6 +394,7 @@ export default function FiscalidadePage() {
           nif: empForm.nif.trim(),
           inssNumber: empForm.inssNumber.trim(),
           roleTitle: empForm.roleTitle.trim(),
+          roleType: empForm.roleType,
           baseSalaryMinor: toMinor(empForm.baseSalaryKz),
           foodAllowanceMinor: toMinor(empForm.foodKz),
           transportAllowanceMinor: toMinor(empForm.transportKz),
@@ -393,6 +415,7 @@ export default function FiscalidadePage() {
         nif: "",
         inssNumber: "",
         roleTitle: "",
+        roleType: "EMPLOYEE",
         baseSalaryKz: "",
         foodKz: "",
         transportKz: "",
@@ -1067,6 +1090,20 @@ export default function FiscalidadePage() {
                 className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
               />
               <select
+                aria-label="Categoria PGCA do colaborador"
+                value={empForm.roleType}
+                onChange={(e) =>
+                  setEmpForm({
+                    ...empForm,
+                    roleType: e.target.value === "BOARD_MEMBER" ? "BOARD_MEMBER" : "EMPLOYEE",
+                  })
+                }
+                className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
+              >
+                <option value="EMPLOYEE">Empregado (72.2 / 36.1.2)</option>
+                <option value="BOARD_MEMBER">Órgão Social (72.1 / 36.1.1)</option>
+              </select>
+              <select
                 value={empForm.irtExemptReason}
                 onChange={(e) => setEmpForm({ ...empForm, irtExemptReason: e.target.value })}
                 className="rounded-lg border border-[#DADCE0] px-2.5 py-2"
@@ -1107,6 +1144,7 @@ export default function FiscalidadePage() {
                     <tr>
                       <th className="px-3 py-2 text-left font-medium">Código</th>
                       <th className="px-3 py-2 text-left font-medium">Colaborador</th>
+                      <th className="px-3 py-2 text-left font-medium">Categoria</th>
                       <th className="px-3 py-2 text-left font-medium">NIF / BI</th>
                       <th className="px-3 py-2 text-right font-medium">Salário Base</th>
                       <th className="px-3 py-2 text-right font-medium">Sub. Alim.</th>
@@ -1120,6 +1158,17 @@ export default function FiscalidadePage() {
                       <tr key={emp.id} className="hover:bg-[#F8F9FA]">
                         <td className="px-3 py-2.5 font-mono text-[#5F6368] whitespace-nowrap">{emp.code}</td>
                         <td className="px-3 py-2.5 font-medium text-[#202124]">{emp.fullName}</td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              emp.roleType === "BOARD_MEMBER"
+                                ? "bg-[#E8F0FE] text-[#1967D2]"
+                                : "bg-[#F1F3F4] text-[#3C4043]"
+                            }`}
+                          >
+                            {emp.roleType === "BOARD_MEMBER" ? "Órgão Social" : "Empregado"}
+                          </span>
+                        </td>
                         <td className="px-3 py-2.5 font-mono text-[#5F6368] whitespace-nowrap">{emp.nif || "—"}</td>
                         <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                           {formatKz(emp.baseSalaryMinor)}
@@ -1338,6 +1387,31 @@ export default function FiscalidadePage() {
                   onChange={(e) => setIiAdj({ ...iiAdj, withholdingsCreditKz: e.target.value })}
                   className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
                 />
+                {(iiData?.suggestedWithholdingsCreditMinor ?? 0) > 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#0E8A73]">
+                    <span>
+                      Saldo devedor{" "}
+                      {(iiData?.withholdingCreditAccounts ?? [])
+                        .map((a: any) => a.code)
+                        .join(" + ") || "34.1.*"}
+                      : {formatKz(iiData.suggestedWithholdingsCreditMinor)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setIiAdj({
+                          ...iiAdj,
+                          withholdingsCreditKz: (iiData.suggestedWithholdingsCreditMinor / 100)
+                            .toFixed(2)
+                            .replace(/\.00$/, ""),
+                        })
+                      }
+                      className="underline hover:text-[#17243A] cursor-pointer"
+                    >
+                      Repor saldo
+                    </button>
+                  </div>
+                ) : null}
               </label>
             </div>
             <div className="flex flex-wrap gap-2">

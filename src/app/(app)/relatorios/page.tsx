@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Download, FileCode2, Gauge, History } from "lucide-react";
@@ -63,6 +63,19 @@ function RelatoriosInner() {
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const reportTopRef = useRef<HTMLDivElement | null>(null);
+
+  function openAccountLedger(accountId: string) {
+    setLedgerData(null);
+    setLedgerAccountId(accountId);
+    setTab("ledger");
+    if (typeof window !== "undefined") {
+      if (reportTopRef.current) {
+        reportTopRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
 
   // Carregar empresas e períodos inicialmente
   useEffect(() => {
@@ -223,7 +236,7 @@ function RelatoriosInner() {
   const csvHref = buildCsvHref();
 
   return (
-    <div className="space-y-6">
+    <div ref={reportTopRef} className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[#17243A]">
@@ -405,45 +418,49 @@ function RelatoriosInner() {
                   <thead className="bg-[#FAF8F2] text-[11px] uppercase text-[#5A6578] border-b border-[#ECE8DF]">
                     <tr>
                       <th className="px-4 py-3">Conta</th>
-                      <th className="px-3 py-3 text-right">Abertura Déb.</th>
-                      <th className="px-3 py-3 text-right">Abertura Créd.</th>
-                      <th className="px-3 py-3 text-right">Mov. Débito</th>
-                      <th className="px-3 py-3 text-right">Mov. Crédito</th>
-                      <th className="px-3 py-3 text-right">Saldo Devedor</th>
-                      <th className="px-4 py-3 text-right">Saldo Credor</th>
+                      <th className="px-3 py-3 text-right whitespace-nowrap">Abertura Déb.</th>
+                      <th className="px-3 py-3 text-right whitespace-nowrap">Abertura Créd.</th>
+                      <th className="px-3 py-3 text-right whitespace-nowrap">Mov. Débito</th>
+                      <th className="px-3 py-3 text-right whitespace-nowrap">Mov. Crédito</th>
+                      <th className="px-3 py-3 text-right whitespace-nowrap">Saldo Devedor</th>
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Saldo Credor</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ECE8DF]">
                     {trialData.rows.map((r: any) => (
-                      <tr key={r.accountId} className="hover:bg-[#FAF8F2]/70">
+                      <tr
+                        key={r.accountId}
+                        onClick={() => openAccountLedger(r.accountId)}
+                        className="hover:bg-[#FAF8F2]/70 cursor-pointer"
+                      >
                         <td className="px-4 py-2.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              setLedgerAccountId(r.accountId);
-                              setTab("ledger");
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openAccountLedger(r.accountId);
                             }}
                             className="text-left font-medium text-[#17243A] hover:text-[#0E8A73] cursor-pointer"
                           >
                             <span className="font-mono font-semibold">{r.code}</span> — {r.name}
                           </button>
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums text-[#5A6578]">
+                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap text-[#5A6578]">
                           {r.openingDebitMinor > 0 ? formatKz(r.openingDebitMinor, { showCurrency: false }) : "—"}
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums text-[#5A6578]">
+                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap text-[#5A6578]">
                           {r.openingCreditMinor > 0 ? formatKz(r.openingCreditMinor, { showCurrency: false }) : "—"}
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">
+                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
                           {r.periodDebitMinor > 0 ? formatKz(r.periodDebitMinor, { showCurrency: false }) : "—"}
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">
+                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
                           {r.periodCreditMinor > 0 ? formatKz(r.periodCreditMinor, { showCurrency: false }) : "—"}
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums font-semibold">
+                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap font-semibold">
                           {r.closingDebitMinor > 0 ? formatKz(r.closingDebitMinor, { showCurrency: false }) : "—"}
                         </td>
-                        <td className="px-4 py-2.5 text-right tabular-nums font-semibold">
+                        <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap font-semibold">
                           {r.closingCreditMinor > 0 ? formatKz(r.closingCreditMinor, { showCurrency: false }) : "—"}
                         </td>
                       </tr>
@@ -451,23 +468,25 @@ function RelatoriosInner() {
                   </tbody>
                   <tfoot className="bg-[#FAF8F2] border-t border-[#E5E1D7] font-semibold">
                     <tr>
-                      <td className="px-4 py-3 text-xs uppercase text-[#5A6578]">Totais (AOA / Kz)</td>
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="px-4 py-3 text-xs uppercase text-[#5A6578] whitespace-nowrap">
+                        Totais (AOA / Kz)
+                      </td>
+                      <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.openingDebitMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.openingCreditMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.periodDebitMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.periodCreditMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums">
+                      <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.closingDebitMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums">
+                      <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.closingCreditMinor, { showCurrency: false })}
                       </td>
                     </tr>
@@ -518,13 +537,13 @@ function RelatoriosInner() {
                       <td colSpan={4} className="px-5 py-2.5">
                         Saldo de abertura
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">
+                      <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
                         {ledgerData.opening.debitMinor > 0 ? formatKz(ledgerData.opening.debitMinor) : "—"}
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">
+                      <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
                         {ledgerData.opening.creditMinor > 0 ? formatKz(ledgerData.opening.creditMinor) : "—"}
                       </td>
-                      <td className="px-5 py-2.5 text-right tabular-nums font-semibold">
+                      <td className="px-5 py-2.5 text-right tabular-nums whitespace-nowrap font-semibold">
                         {formatKz(ledgerData.opening.netMinor)}
                       </td>
                     </tr>
@@ -554,13 +573,13 @@ function RelatoriosInner() {
                             "—"
                           )}
                         </td>
-                        <td className="px-4 py-2.5 text-right tabular-nums">
+                        <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
                           {m.debitMinor > 0 ? formatKz(m.debitMinor) : "—"}
                         </td>
-                        <td className="px-4 py-2.5 text-right tabular-nums">
+                        <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
                           {m.creditMinor > 0 ? formatKz(m.creditMinor) : "—"}
                         </td>
-                        <td className="px-5 py-2.5 text-right tabular-nums font-semibold">
+                        <td className="px-5 py-2.5 text-right tabular-nums whitespace-nowrap font-semibold">
                           {formatKz(m.runningBalanceMinor)}
                         </td>
                       </tr>

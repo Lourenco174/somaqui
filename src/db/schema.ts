@@ -1096,6 +1096,7 @@ export const employees = pgTable(
     nif: text("nif").notNull().default(""),
     inssNumber: text("inss_number").notNull().default(""),
     roleTitle: text("role_title").notNull().default(""),
+    roleType: text("role_type").notNull().default("EMPLOYEE"), // EMPLOYEE | BOARD_MEMBER
     admissionDate: text("admission_date").notNull().default(""),
     birthDate: text("birth_date").notNull().default(""),
     baseSalaryMinor: bigint("base_salary_minor", { mode: "number" }).notNull().default(0),

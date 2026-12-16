@@ -6,6 +6,7 @@ import { handleApiError, ValidationError } from "@/lib/errors";
 import {
   addTaxLossCarryforward,
   calculateAndSaveIndustrialTax,
+  getIndustrialTaxWithholdingCreditSuggestion,
 } from "@/services/angola-fiscal-engine";
 
 export async function GET(req: NextRequest) {
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
     if (!companyId) throw new ValidationError("Indique companyId.");
     await assertCompanyAccess(db, ctx, companyId);
 
-    const [filing, carryforwards] = await Promise.all([
+    const [filing, carryforwards, withholdingCredit] = await Promise.all([
       db
         .select()
         .from(industrialTaxFilings)
@@ -39,9 +40,16 @@ export async function GET(req: NextRequest) {
           )
         )
         .orderBy(asc(taxLossCarryforwards.originYear)),
+      getIndustrialTaxWithholdingCreditSuggestion(db, ctx, { companyId, fiscalYear }),
     ]);
 
-    return NextResponse.json({ filing, carryforwards, fiscalYear });
+    return NextResponse.json({
+      filing,
+      carryforwards,
+      fiscalYear,
+      suggestedWithholdingsCreditMinor: withholdingCredit.suggestedWithholdingsCreditMinor,
+      withholdingCreditAccounts: withholdingCredit.accounts,
+    });
   } catch (err) {
     return handleApiError(err);
   }
