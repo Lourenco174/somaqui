@@ -6,6 +6,14 @@ import { Check } from "lucide-react";
 import { SomaquiWordmark } from "@/components/somaqui-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 
+const DISRUPTA_WHATSAPP_NUMBER = "244949776797";
+const DISRUPTA_WHATSAPP_DISPLAY = "+244 949 776 797";
+const DISRUPTA_EMAIL = "geral@disrupta.net";
+
+function buildCommercialWhatsAppUrl(message: string): string {
+  return `https://wa.me/${DISRUPTA_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+}
+
 interface PlanItem {
   id: string;
   name: string;
@@ -13,8 +21,12 @@ interface PlanItem {
   badge?: string;
   featured?: boolean;
   cycleLabel: string;
+  priceMain: string;
+  priceUnit: string;
+  savingsNote?: string;
   limits: string;
   features: string[];
+  whatsappMessage: string;
 }
 
 const MONTHLY_PLANS: PlanItem[] = [
@@ -22,16 +34,20 @@ const MONTHLY_PLANS: PlanItem[] = [
     id: "mensal-essencial",
     name: "Essencial",
     subtitle: "Para contabilistas independentes e pequenas empresas.",
-    cycleLabel: "Subscrição mensal · 1 a 11 meses",
-    limits: "Até 5 empresas activas · 3 utilizadores",
+    cycleLabel: "Mensal · 1 a 11 meses",
+    priceMain: "25 000 Kz",
+    priceUnit: "/ mês",
+    limits: "Até 5 empresas activas · Até 3 utilizadores",
     features: [
+      "Até 5 empresas activas com dados isolados",
+      "Até 3 utilizadores com controlo de permissões",
       "PGCA oficial (Decreto n.º 82/01) por empresa",
       "Diários, lançamentos rápidos, balancete e razão",
-      "Declaração Periódica de IVA e mapas de retenções",
-      "Folha salarial (IRT 2026 e INSS 3% / 8%)",
+      "DP IVA, folha salarial (IRT 2026 / INSS) e retenções",
       "Exportação SAF-T (AO) validada contra XSD oficial",
-      "Suporte técnico por e-mail e WhatsApp",
     ],
+    whatsappMessage:
+      "Olá DISRUPTA! Gostaria de activar o Plano Essencial Mensal (25 000 Kz/mês) do SOMAQUI.",
   },
   {
     id: "mensal-escritorio",
@@ -39,31 +55,39 @@ const MONTHLY_PLANS: PlanItem[] = [
     subtitle: "Para escritórios de contabilidade com carteira em crescimento.",
     badge: "Mais procurado",
     featured: true,
-    cycleLabel: "Subscrição mensal · 1 a 11 meses",
-    limits: "Até 25 empresas activas · 10 utilizadores",
+    cycleLabel: "Mensal · 1 a 11 meses",
+    priceMain: "69 000 Kz",
+    priceUnit: "/ mês",
+    limits: "Até 25 empresas activas · Até 10 utilizadores",
     features: [
+      "Até 25 empresas activas · Até 10 utilizadores",
       "Tudo o que está incluído no plano Essencial",
       "Reconciliação bancária nativa (9 bancos angolanos)",
       "Fecho mensal multiempresa e calendário fiscal AGT",
       "Activos Fixos (DP 207/15) e Imposto Industrial Mod. 1",
       "Demonstrações financeiras (Balanço, DR, DFC e Notas)",
-      "Suporte técnico prioritário",
     ],
+    whatsappMessage:
+      "Olá DISRUPTA! Gostaria de activar o Plano Escritório Mensal (69 000 Kz/mês) do SOMAQUI.",
   },
   {
     id: "mensal-corporativo",
     name: "Corporativo",
     subtitle: "Para grandes gabinetes contabilísticos e grupos empresariais.",
-    cycleLabel: "Subscrição mensal · 1 a 11 meses",
-    limits: "Até 100 empresas activas · 30 utilizadores",
+    cycleLabel: "Mensal · 1 a 11 meses",
+    priceMain: "179 000 Kz",
+    priceUnit: "/ mês",
+    limits: "Empresas ilimitadas · Utilizadores ilimitados",
     features: [
+      "Empresas activas ilimitadas",
+      "Utilizadores ilimitados com segregação por equipa",
       "Tudo o que está incluído no plano Escritório",
-      "Isolamento rigoroso de acessos por equipa e empresa",
       "Portal do Cliente e partilha organizada de documentos",
       "Importação em lote e migração de saldos anteriores",
-      "Relatório executivo mensal em PDF e Excel",
       "Acompanhamento técnico dedicado",
     ],
+    whatsappMessage:
+      "Olá DISRUPTA! Gostaria de activar o Plano Corporativo Mensal (179 000 Kz/mês) do SOMAQUI.",
   },
 ];
 
@@ -71,57 +95,74 @@ const ANNUAL_PLANS: PlanItem[] = [
   {
     id: "anual-essencial",
     name: "Essencial Anual",
-    subtitle: "12 meses contínuos para contabilistas e pequenas empresas.",
-    cycleLabel: "Subscrição anual · 12 meses completos",
-    limits: "Até 5 empresas activas · 3 utilizadores",
+    subtitle: "12 meses completos (2 meses grátis) para contabilistas e PMEs.",
+    cycleLabel: "Anual · 12 meses (2 meses grátis)",
+    priceMain: "250 000 Kz",
+    priceUnit: "/ ano",
+    savingsNote: "Poupe 50 000 Kz · equiv. 20 833 Kz/mês",
+    limits: "Até 5 empresas activas · Até 3 utilizadores",
     features: [
-      "Todas as funcionalidades do plano Essencial Mensal",
-      "Condição anual preferencial com economia garantida",
+      "Até 5 empresas activas · Até 3 utilizadores",
+      "Todas as funcionalidades do Essencial Mensal",
+      "2 meses gratuitos na subscrição de 12 meses",
       "Actualizações fiscais Angola 2026/2027 incluídas",
-      "Exportação SAF-T (AO) ilimitada durante todo o exercício",
-      "Trilho de auditoria imutável e arquivo digital seguro",
+      "Exportação SAF-T (AO) ilimitada durante o exercício",
       "Suporte técnico por e-mail e WhatsApp",
     ],
+    whatsappMessage:
+      "Olá DISRUPTA! Gostaria de activar o Plano Essencial Anual (250 000 Kz/ano) do SOMAQUI.",
   },
   {
     id: "anual-escritorio",
     name: "Escritório Anual",
-    subtitle: "A escolha mais vantajosa para escritórios de contabilidade.",
+    subtitle: "12 meses completos (2 meses grátis) para escritórios de contabilidade.",
     badge: "Mais vantajoso",
     featured: true,
-    cycleLabel: "Subscrição anual · 12 meses completos",
-    limits: "Até 25 empresas activas · 10 utilizadores",
+    cycleLabel: "Anual · 12 meses (2 meses grátis)",
+    priceMain: "690 000 Kz",
+    priceUnit: "/ ano",
+    savingsNote: "Poupe 138 000 Kz · equiv. 57 500 Kz/mês",
+    limits: "Até 25 empresas activas · Até 10 utilizadores",
     features: [
-      "Todas as funcionalidades do plano Escritório Mensal",
-      "Poupança anual face à contratação mês a mês",
-      "Sessão inicial de formação para a equipa do escritório",
+      "Até 25 empresas activas · Até 10 utilizadores",
+      "Todas as funcionalidades do Escritório Mensal",
+      "2 meses gratuitos na subscrição de 12 meses",
+      "Formação inicial incluída para a equipa do escritório",
       "Reconciliação bancária dos 9 bancos angolanos",
-      "Fecho mensal multiempresa e alertas de prazos AGT",
       "Suporte técnico prioritário durante todo o ano",
     ],
+    whatsappMessage:
+      "Olá DISRUPTA! Gostaria de activar o Plano Escritório Anual (690 000 Kz/ano) do SOMAQUI.",
   },
   {
     id: "anual-corporativo",
     name: "Corporativo Anual",
-    subtitle: "Estrutura anual completa para gabinetes de elevada escala.",
-    cycleLabel: "Subscrição anual · 12 meses completos",
-    limits: "Até 100 empresas activas · 30 utilizadores",
+    subtitle: "12 meses completos (2 meses grátis) para gabinetes de elevada escala.",
+    cycleLabel: "Anual · 12 meses (2 meses grátis)",
+    priceMain: "1 790 000 Kz",
+    priceUnit: "/ ano",
+    savingsNote: "Poupe 358 000 Kz · equiv. 149 167 Kz/mês",
+    limits: "Empresas ilimitadas · Utilizadores ilimitados",
     features: [
-      "Todas as funcionalidades do plano Corporativo Mensal",
+      "Empresas activas ilimitadas · Utilizadores ilimitados",
+      "Todas as funcionalidades do Corporativo Mensal",
+      "2 meses gratuitos na subscrição de 12 meses",
       "Migração assistida de empresas, contas e saldos iniciais",
       "Formação dedicada para contabilistas e técnicos",
-      "Isolamento multi-tenant completo com auditoria integral",
-      "Portal do Cliente e relatórios executivos ilimitados",
       "Gestor de suporte dedicado durante os 12 meses",
     ],
+    whatsappMessage:
+      "Olá DISRUPTA! Gostaria de activar o Plano Corporativo Anual (1 790 000 Kz/ano) do SOMAQUI.",
   },
 ];
 
 export function LandingPage() {
   const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("monthly");
-  const [selectedPlan, setSelectedPlan] = useState<PlanItem | null>(null);
-
   const visiblePlans = billingCycle === "monthly" ? MONTHLY_PLANS : ANNUAL_PLANS;
+
+  const trialWhatsAppUrl = buildCommercialWhatsAppUrl(
+    "Olá DISRUPTA! Gostaria de solicitar o teste gratuito de 7 dias do SOMAQUI para o meu escritório."
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-[#05070B] text-[#090D14] dark:text-white">
@@ -145,6 +186,9 @@ export function LandingPage() {
             <a href="#planos" className="hover:text-[#090D14] dark:hover:text-white transition-colors">
               Planos
             </a>
+            <a href="#contactos" className="hover:text-[#090D14] dark:hover:text-white transition-colors">
+              Contactos
+            </a>
           </nav>
 
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
@@ -156,17 +200,19 @@ export function LandingPage() {
               Entrar
             </Link>
             <a
-              href="#planos"
+              href={trialWhatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
               className="hidden sm:inline-flex h-9 items-center justify-center rounded-full bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] px-5 text-sm font-medium text-white transition-colors"
             >
-              Ver planos
+              Teste 7 dias
             </a>
           </div>
         </div>
       </header>
 
       <main className="flex-1">
-        {/* Hero limpo estilo Google — sem imagem de software nem elementos decorativos */}
+        {/* Hero limpo estilo Google — sem imagem de software nem elementos artificiais */}
         <section className="max-w-4xl mx-auto px-4 sm:px-6 pt-16 sm:pt-24 pb-16 sm:pb-20 text-center space-y-6">
           <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#005288] dark:text-[#38BDF8]">
             Software de Contabilidade Multiempresa · Angola
@@ -186,7 +232,7 @@ export function LandingPage() {
               href="#planos"
               className="h-11 inline-flex items-center justify-center rounded-full bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] px-7 text-sm font-medium text-white transition-colors"
             >
-              Conhecer planos Mensal e Anual
+              Ver planos Mensais e Anuais
             </a>
             <Link
               href="/login"
@@ -330,14 +376,14 @@ export function LandingPage() {
           <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10">
             <div className="text-center max-w-2xl mx-auto space-y-3">
               <p className="text-xs font-mono uppercase tracking-[0.16em] text-[#005288] dark:text-[#38BDF8]">
-                Planos
+                Planos SOMAQUI
               </p>
               <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#090D14] dark:text-white">
-                Planos Mensais e Anuais para cada dimensão de escritório
+                Preços simples e transparentes em Kwanzas (AOA)
               </h2>
               <p className="text-sm text-[#525E70] dark:text-[#94A3B8]">
-                Escolha entre 3 planos na modalidade Mensal ou 3 planos na modalidade Anual.
-                Disponível avaliação inicial de 7 dias para novos escritórios.
+                Valores em AOA (Kz), sem IVA se aplicável. Na modalidade anual beneficia de{" "}
+                <strong className="text-[#090D14] dark:text-white">2 meses grátis</strong>.
               </p>
 
               {/* Alternador Mensal (3 planos) / Anual (3 planos) */}
@@ -351,7 +397,7 @@ export function LandingPage() {
                       : "text-[#525E70] dark:text-[#94A3B8] hover:text-[#090D14] dark:hover:text-white"
                   }`}
                 >
-                  Planos Mensais (3)
+                  Mensal (3 planos)
                 </button>
                 <button
                   type="button"
@@ -362,7 +408,7 @@ export function LandingPage() {
                       : "text-[#525E70] dark:text-[#94A3B8] hover:text-[#090D14] dark:hover:text-white"
                   }`}
                 >
-                  Planos Anuais (3)
+                  Anual · 2 meses grátis (3 planos)
                 </button>
               </div>
             </div>
@@ -386,7 +432,10 @@ export function LandingPage() {
 
                   <div className="space-y-4">
                     <div>
-                      <h3 className="text-lg font-semibold text-[#090D14] dark:text-white">
+                      <p className="text-[11px] font-mono uppercase tracking-wider text-[#005288] dark:text-[#38BDF8]">
+                        {plan.cycleLabel}
+                      </p>
+                      <h3 className="text-xl font-semibold text-[#090D14] dark:text-white mt-1">
                         {plan.name}
                       </h3>
                       <p className="text-xs text-[#525E70] dark:text-[#94A3B8] mt-1 leading-relaxed">
@@ -394,11 +443,25 @@ export function LandingPage() {
                       </p>
                     </div>
 
-                    <div className="pt-3 border-t border-[#E8EAED] dark:border-[#1B2332] space-y-1">
-                      <p className="text-xs font-mono uppercase tracking-wider text-[#005288] dark:text-[#38BDF8]">
-                        {plan.cycleLabel}
-                      </p>
-                      <p className="text-sm font-medium text-[#090D14] dark:text-white">
+                    <div className="pt-4 border-t border-[#E8EAED] dark:border-[#1B2332] space-y-1">
+                      <div className="flex items-baseline gap-1.5 flex-wrap">
+                        <span className="text-3xl font-semibold font-mono tabular-nums text-[#090D14] dark:text-white whitespace-nowrap">
+                          {plan.priceMain}
+                        </span>
+                        <span className="text-xs text-[#525E70] dark:text-[#8B95A5]">
+                          {plan.priceUnit}
+                        </span>
+                      </div>
+                      {plan.savingsNote ? (
+                        <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                          {plan.savingsNote}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-[#525E70] dark:text-[#8B95A5]">
+                          Escolha 1, 2, 3 ou mais meses conforme a sua necessidade
+                        </p>
+                      )}
+                      <p className="text-xs font-medium text-[#090D14] dark:text-[#E2E8F0] pt-1">
                         {plan.limits}
                       </p>
                     </div>
@@ -420,72 +483,97 @@ export function LandingPage() {
                   </div>
 
                   <div className="pt-2 space-y-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPlan(plan)}
-                      className={`w-full h-10 rounded-full text-sm font-medium transition-colors cursor-pointer ${
+                    <a
+                      href={buildCommercialWhatsAppUrl(plan.whatsappMessage)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`w-full h-10 inline-flex items-center justify-center rounded-full text-sm font-medium transition-colors ${
                         plan.featured
                           ? "bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] text-white"
                           : "border border-[#DADCE0] dark:border-[#1E2738] bg-white dark:bg-[#080B12] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] text-[#090D14] dark:text-white"
                       }`}
                     >
-                      Solicitar {plan.name}
-                    </button>
+                      Escolher {plan.name} via WhatsApp
+                    </a>
+                    <a
+                      href={`mailto:${DISRUPTA_EMAIL}?subject=${encodeURIComponent(`Subscrição SOMAQUI — ${plan.name}`)}`}
+                      className="block text-center text-xs text-[#525E70] dark:text-[#8B95A5] hover:text-[#005288] dark:hover:text-[#38BDF8] py-1"
+                    >
+                      Ou solicitar por e-mail ({DISRUPTA_EMAIL})
+                    </a>
                   </div>
                 </div>
               ))}
             </div>
+
+            {/* Extras opcionais (Essencial e Escritório) */}
+            <div className="rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] p-5 sm:p-6">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#090D14] dark:text-white">
+                    Extras opcionais (Planos Essencial e Escritório)
+                  </h3>
+                  <p className="text-xs text-[#525E70] dark:text-[#8B95A5] mt-0.5">
+                    Expanda a sua carteira a qualquer momento sem mudar de escalão.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-lg border border-[#E8EAED] dark:border-[#1B2332] bg-[#F8F9FA] dark:bg-[#080B12] px-4 py-2.5">
+                    <p className="font-medium text-[#090D14] dark:text-white">Empresa adicional</p>
+                    <p className="font-mono text-[#005288] dark:text-[#38BDF8] mt-0.5 whitespace-nowrap">
+                      + 2 500 Kz / mês <span className="text-[#525E70] dark:text-[#8B95A5]">(25 000 Kz / ano)</span>
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-[#E8EAED] dark:border-[#1B2332] bg-[#F8F9FA] dark:bg-[#080B12] px-4 py-2.5">
+                    <p className="font-medium text-[#090D14] dark:text-white">Utilizador adicional</p>
+                    <p className="font-mono text-[#005288] dark:text-[#38BDF8] mt-0.5 whitespace-nowrap">
+                      + 5 000 Kz / mês <span className="text-[#525E70] dark:text-[#8B95A5]">(50 000 Kz / ano)</span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Contactos Comerciais DISRUPTA */}
+        <section
+          id="contactos"
+          className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16"
+        >
+          <div className="rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-[#F8F9FA] dark:bg-[#0C1018] p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <div className="space-y-1.5 max-w-xl">
+              <p className="text-xs font-mono uppercase tracking-[0.16em] text-[#005288] dark:text-[#38BDF8]">
+                Atendimento Comercial · DISRUPTA
+              </p>
+              <h2 className="text-xl sm:text-2xl font-semibold text-[#090D14] dark:text-white">
+                Pronto para testar o SOMAQUI durante 7 dias?
+              </h2>
+              <p className="text-sm text-[#525E70] dark:text-[#94A3B8]">
+                Fale directamente com a equipa da DISRUPTA por WhatsApp ou e-mail para activar a
+                conta do seu escritório e receber o link de acesso imediato.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+              <a
+                href={trialWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-10 inline-flex items-center justify-center rounded-full bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] px-5 text-sm font-medium text-white whitespace-nowrap transition-colors"
+              >
+                WhatsApp {DISRUPTA_WHATSAPP_DISPLAY}
+              </a>
+              <a
+                href={`mailto:${DISRUPTA_EMAIL}?subject=${encodeURIComponent("Pedido de informações — SOMAQUI")}`}
+                className="h-10 inline-flex items-center justify-center rounded-full border border-[#DADCE0] dark:border-[#1E2738] bg-white dark:bg-[#080B12] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-5 text-sm font-medium text-[#090D14] dark:text-white whitespace-nowrap transition-colors"
+              >
+                {DISRUPTA_EMAIL}
+              </a>
+            </div>
           </div>
         </section>
       </main>
-
-      {/* Modal simples ao clicar num plano */}
-      {selectedPlan ? (
-        <div
-          className="fixed inset-0 z-50 bg-[#05070B]/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setSelectedPlan(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Activar ${selectedPlan.name}`}
-            className="w-full max-w-md rounded-xl border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] p-6 space-y-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="space-y-1">
-              <p className="text-[11px] font-mono uppercase tracking-widest text-[#005288] dark:text-[#38BDF8]">
-                {selectedPlan.cycleLabel}
-              </p>
-              <h3 className="text-lg font-semibold text-[#090D14] dark:text-white">
-                Plano {selectedPlan.name}
-              </h3>
-              <p className="text-xs text-[#525E70] dark:text-[#94A3B8]">
-                {selectedPlan.limits}
-              </p>
-            </div>
-            <p className="text-sm text-[#2C3645] dark:text-[#CBD5E1] leading-relaxed">
-              A activação de novos escritórios e licenças no <strong>SOMAQUI</strong> é feita
-              directamente pela equipa comercial da <strong>DISRUPTA</strong>, incluindo opção de
-              teste gratuito de 7 dias.
-            </p>
-            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setSelectedPlan(null)}
-                className="h-9 rounded-full border border-[#DADCE0] dark:border-[#1E2738] px-4 text-xs font-medium text-[#525E70] dark:text-[#CBD5E1] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] cursor-pointer"
-              >
-                Fechar
-              </button>
-              <Link
-                href="/login"
-                className="h-9 inline-flex items-center rounded-full bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] px-5 text-xs font-medium text-white"
-              >
-                Já tenho convite — Entrar
-              </Link>
-            </div>
-          </div>
-        </div>
-      ) : null}
 
       {/* Rodapé minimalista Google com assinatura obrigatória da DISRUPTA */}
       <footer className="bg-white dark:bg-[#05070B] border-t border-[#E8EAED] dark:border-[#1B2332]">
@@ -501,6 +589,20 @@ export function LandingPage() {
               </a>
               <a href="#planos" className="hover:text-[#090D14] dark:hover:text-white">
                 Planos
+              </a>
+              <a
+                href={`https://wa.me/${DISRUPTA_WHATSAPP_NUMBER}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-[#090D14] dark:hover:text-white"
+              >
+                {DISRUPTA_WHATSAPP_DISPLAY}
+              </a>
+              <a
+                href={`mailto:${DISRUPTA_EMAIL}`}
+                className="hover:text-[#090D14] dark:hover:text-white"
+              >
+                {DISRUPTA_EMAIL}
               </a>
               <Link href="/login" className="hover:text-[#090D14] dark:hover:text-white">
                 Entrar
