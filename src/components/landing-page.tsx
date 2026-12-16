@@ -612,8 +612,8 @@ export function LandingPage() {
 
           <div className="pt-6 border-t border-[#E8EAED] dark:border-[#1B2332] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#525E70] dark:text-[#8B95A5]">
             <p className="font-medium text-[#090D14] dark:text-white">
-              Este site e o software SOMAQUI foram desenvolvidos pela{" "}
-              <strong className="tracking-wide text-[#005288] dark:text-[#38BDF8]">DISRUPTA</strong>.
+              Um produto{" "}
+              <strong className="tracking-wide text-[#005288] dark:text-[#38BDF8]">DISRUPTA</strong>
             </p>
             <p>© {new Date().getFullYear()} SOMAQUI · Luanda, Angola</p>
           </div>

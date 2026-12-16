@@ -26,7 +26,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: "SOMAQUI — Contabilidade de Precisão para Escritórios em Angola",
   description:
-    "Plataforma contabilística multiempresa para escritórios em Angola. PGCA oficial, documentos, SAF-T (AO), Fiscalidade AO e fecho mensal rápido. Desenvolvido pela DISRUPTA.",
+    "Plataforma contabilística multiempresa para escritórios em Angola. PGCA oficial, documentos, SAF-T (AO), Fiscalidade AO e fecho mensal rápido. Um produto DISRUPTA.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
