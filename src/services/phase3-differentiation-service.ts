@@ -81,8 +81,10 @@ export async function createClientPortalLink(
 
   const portalPath = `/portal/${rawToken}`;
   const cleanPhone = link.whatsappPhone.replace(/^\+/, "");
+  const appBase =
+    process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "") || "https://somaqui.online";
   const waText = encodeURIComponent(
-    `Olá! Aceda ao Portal do Empresário Somaqui para consultar o saldo real de caixa, previsão de impostos e enviar facturas por foto: https://somaqui.vercel.app${portalPath}`
+    `Olá! Aceda ao Portal do Empresário Somaqui para consultar o saldo real de caixa, previsão de impostos e enviar facturas por foto: ${appBase}${portalPath}`
   );
   const whatsappShareUrl = cleanPhone
     ? `https://wa.me/${cleanPhone}?text=${waText}`

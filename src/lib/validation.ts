@@ -376,6 +376,7 @@ export const adminCreateClientSchema = z.object({
   ownerEmail: z.string().trim().email("Indique um e-mail válido para o utilizador."),
   initialPassword: z.string().optional(),
   planType: z.enum(LICENSE_PLAN_VALUES),
+  months: z.number().int().min(1, "Escolha pelo menos 1 mês.").max(36, "Máximo de 36 meses por emissão.").optional().default(1),
   maxCompanies: z.number().int().min(1).max(5000).optional().default(25),
   maxUsers: z.number().int().min(1).max(1000).optional().default(10),
   priceMinor: z.number().int().nonnegative().optional().default(0),
@@ -386,26 +387,67 @@ export const adminCreateClientSchema = z.object({
 
 export const adminUpdateLicenseSchema = z.object({
   planType: z.enum(LICENSE_PLAN_VALUES).optional(),
+  months: z.number().int().min(1, "Escolha pelo menos 1 mês.").max(36, "Máximo de 36 meses.").optional(),
+  resetFromNow: z.boolean().optional(),
   status: z.enum(LICENSE_STATUS_VALUES).optional(),
   extendDays: z.number().int().min(1).max(1095).optional(),
+  expiresAt: z.string().regex(isoDateRegex, "Data de validade inválida (AAAA-MM-DD).").optional(),
   maxCompanies: z.number().int().min(1).max(5000).optional(),
   maxUsers: z.number().int().min(1).max(1000).optional(),
   priceMinor: z.number().int().nonnegative().optional(),
+  ownerEmail: z.string().trim().email("E-mail titular inválido.").optional().or(z.literal("")),
   notes: z.string().trim().max(1000).optional(),
   workspaceInfo: z
     .object({
-      name: z.string().trim().min(2).max(160).optional(),
+      name: z.string().trim().min(2, "Nome deve ter pelo menos 2 caracteres.").max(160).optional(),
       commercialName: z.string().trim().max(160).optional(),
       nif: z.string().trim().max(40).optional(),
+      producerNif: z
+        .string()
+        .trim()
+        .max(40)
+        .refine(
+          (v) => v === "" || validateAngolanNif(v).valid,
+          "NIF do produtor inválido (10 dígitos começando por 5 ou deixe em branco)."
+        )
+        .optional(),
       address: z.string().trim().max(240).optional(),
       city: z.string().trim().max(80).optional(),
       province: z.string().trim().max(80).optional(),
       phone: z.string().trim().max(40).optional(),
-      contactEmail: z.string().trim().max(120).optional(),
+      contactEmail: z.string().trim().email("E-mail de contacto inválido.").optional().or(z.literal("")),
       notes: z.string().trim().max(2000).optional(),
     })
     .optional(),
 });
+
+export const adminUpdateUserSchema = z.object({
+  name: z.string().trim().min(2, "Indique o nome completo.").max(120).optional(),
+  email: z.string().trim().email("Indique um e-mail válido.").optional(),
+  role: z.enum(ROLE_VALUES).optional(),
+  isActive: z.boolean().optional(),
+});
+
+export const adminResetUserPasswordSchema = z
+  .object({
+    mode: z.enum(["RESET_LINK", "SET_PASSWORD"]),
+    newPassword: z.string().optional(),
+    generateStrong: z.boolean().optional().default(false),
+  })
+  .superRefine((data, ctx) => {
+    if (data.mode === "SET_PASSWORD" && !data.generateStrong) {
+      const res = strongPasswordSchema.safeParse(data.newPassword ?? "");
+      if (!res.success) {
+        for (const issue of res.error.issues) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["newPassword"],
+            message: issue.message,
+          });
+        }
+      }
+    }
+  });
 
 export const periodSchema = z
   .object({

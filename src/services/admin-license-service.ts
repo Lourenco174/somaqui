@@ -1,20 +1,28 @@
 import crypto from "crypto";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import {
   bootstrapInvitations,
   companies,
   licenseEvents,
+  passwordResetTokens,
+  sessions,
   users,
   workspaceLicenses,
   workspaceMembers,
   workspaces,
 } from "@/db/schema";
+import {
+  clampLicenseMonths,
+  formatLicensePlanLabel,
+} from "@/lib/admin-license-helpers";
+import { isValidSoftwareValidationNumber, validateAngolanNif } from "@/lib/angola-tax";
 import { assertPlatformAdmin, hashPassword, type AuthContext } from "@/lib/auth";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { slugify } from "@/lib/format";
 import {
   strongPasswordSchema,
+  type CompanyStatus,
   type LicensePlan,
   type LicenseStatus,
   type Role,
@@ -60,6 +68,7 @@ export function computeLicenseSnapshot(
   nowMs = Date.now()
 ) {
   const expMs = lic.expiresAt.getTime();
+  const startMs = lic.startsAt.getTime();
   const daysRemaining = Math.max(0, Math.ceil((expMs - nowMs) / (24 * 60 * 60 * 1000)));
   const effectiveStatus: LicenseStatus =
     lic.status === "SUSPENDED"
@@ -68,12 +77,21 @@ export function computeLicenseSnapshot(
       ? "EXPIRED"
       : (lic.status as LicenseStatus);
 
+  const planType = lic.planType as LicensePlan;
+  const durationMonths =
+    planType === "ANNUAL"
+      ? 12
+      : planType === "MONTHLY"
+      ? clampLicenseMonths(Math.round((expMs - startMs) / (30 * 24 * 60 * 60 * 1000)))
+      : 0;
+
   return {
     ...lic,
     effectiveStatus,
     daysRemaining,
+    durationMonths,
     isBlocked: effectiveStatus === "EXPIRED" || effectiveStatus === "SUSPENDED",
-    planLabel: LICENSE_PLAN_META[lic.planType as LicensePlan]?.label ?? lic.planType,
+    planLabel: formatLicensePlanLabel(planType, durationMonths),
   };
 }
 
@@ -170,6 +188,7 @@ export async function adminProvisionClientWorkspace(
     ownerEmail: string;
     initialPassword?: string;
     planType: LicensePlan;
+    months?: number;
     maxCompanies?: number;
     maxUsers?: number;
     priceMinor?: number;
@@ -187,7 +206,10 @@ export async function adminProvisionClientWorkspace(
 
   const now = new Date();
   const meta = LICENSE_PLAN_META[input.planType];
-  const expiresAt = new Date(now.getTime() + meta.days * 24 * 60 * 60 * 1000);
+  const months = input.planType === "MONTHLY" ? clampLicenseMonths(input.months ?? 1) : undefined;
+  const durationDays = input.planType === "MONTHLY" ? (months ?? 1) * 30 : meta.days;
+  const planLabel = formatLicensePlanLabel(input.planType, months);
+  const expiresAt = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
   const licenseKey = generateLicenseKey(input.planType);
   const slug = `${slugify(input.workspaceName)}-${crypto.randomBytes(2).toString("hex")}`;
 
@@ -275,7 +297,7 @@ export async function adminProvisionClientWorkspace(
       action: "CREATED",
       newPlan: input.planType,
       newExpiresAt: expiresAt,
-      summary: `Licença ${meta.label} (${licenseKey}) emitida para "${ws.name}" (${emailNormalized}).`,
+      summary: `Licença ${planLabel} (${licenseKey}) emitida para "${ws.name}" (${emailNormalized}).`,
     });
 
     // Emitir convite único de activação por e-mail para o utilizador definir a sua palavra-passe forte
@@ -298,11 +320,12 @@ export async function adminProvisionClientWorkspace(
       action: "ADMIN_CLIENT_PROVISIONED",
       entityType: "workspace",
       entityId: ws.id,
-      summary: `Cliente "${ws.name}" criado no Portal Admin com licença ${meta.label} (${licenseKey}) para ${emailNormalized}.`,
+      summary: `Cliente "${ws.name}" criado no Portal Admin com licença ${planLabel} (${licenseKey}) para ${emailNormalized}.`,
       after: {
         workspaceId: ws.id,
         licenseKey,
         planType: input.planType,
+        months: months ?? null,
         expiresAt: expiresAt.toISOString(),
         ownerEmail: emailNormalized,
       },
@@ -362,16 +385,21 @@ export async function adminUpdateClientLicense(
   workspaceId: string,
   input: {
     planType?: LicensePlan;
+    months?: number;
+    resetFromNow?: boolean;
     status?: LicenseStatus;
     extendDays?: number;
+    expiresAt?: string;
     maxCompanies?: number;
     maxUsers?: number;
     priceMinor?: number;
+    ownerEmail?: string;
     notes?: string;
     workspaceInfo?: {
       name?: string;
       commercialName?: string;
       nif?: string;
+      producerNif?: string;
       address?: string;
       city?: string;
       province?: string;
@@ -387,9 +415,10 @@ export async function adminUpdateClientLicense(
   if (!ws) throw new NotFoundError("Escritório cliente não encontrado.");
 
   const now = new Date();
+  let updatedWs = ws;
 
   if (input.workspaceInfo) {
-    await db
+    const [savedWs] = await db
       .update(workspaces)
       .set({
         ...(input.workspaceInfo.name !== undefined
@@ -399,6 +428,9 @@ export async function adminUpdateClientLicense(
           ? { commercialName: input.workspaceInfo.commercialName.trim() }
           : {}),
         ...(input.workspaceInfo.nif !== undefined ? { nif: input.workspaceInfo.nif.trim() } : {}),
+        ...(input.workspaceInfo.producerNif !== undefined
+          ? { producerNif: input.workspaceInfo.producerNif.trim() }
+          : {}),
         ...(input.workspaceInfo.address !== undefined
           ? { address: input.workspaceInfo.address.trim() }
           : {}),
@@ -418,7 +450,9 @@ export async function adminUpdateClientLicense(
           ? { notes: input.workspaceInfo.notes.trim() }
           : {}),
       })
-      .where(eq(workspaces.id, workspaceId));
+      .where(eq(workspaces.id, workspaceId))
+      .returning();
+    if (savedWs) updatedWs = savedWs;
   }
 
   let [lic] = await db
@@ -430,7 +464,9 @@ export async function adminUpdateClientLicense(
   if (!lic) {
     const planType = input.planType ?? "TRIAL_7D";
     const meta = LICENSE_PLAN_META[planType];
-    const expiresAt = new Date(now.getTime() + meta.days * 24 * 60 * 60 * 1000);
+    const initMonths = planType === "MONTHLY" ? clampLicenseMonths(input.months ?? 1) : undefined;
+    const initDays = planType === "MONTHLY" ? (initMonths ?? 1) * 30 : meta.days;
+    const expiresAt = new Date(now.getTime() + initDays * 24 * 60 * 60 * 1000);
     [lic] = await db
       .insert(workspaceLicenses)
       .values({
@@ -443,7 +479,7 @@ export async function adminUpdateClientLicense(
         maxCompanies: input.maxCompanies ?? 25,
         maxUsers: input.maxUsers ?? 10,
         priceMinor: input.priceMinor ?? 0,
-        ownerEmail: ws.contactEmail,
+        ownerEmail: input.ownerEmail?.trim() || updatedWs.contactEmail,
         notes: input.notes ?? "",
         createdBy: ctx.user.id,
       })
@@ -455,19 +491,49 @@ export async function adminUpdateClientLicense(
   const nextPlan = input.planType ?? prevPlan;
   const meta = LICENSE_PLAN_META[nextPlan];
 
+  let nextStarts = lic.startsAt;
   let nextExpires = lic.expiresAt;
   let nextStatus = (input.status ?? lic.status) as LicenseStatus;
-  let action = "LIMITS_UPDATED";
+  let action = input.workspaceInfo ? "WORKSPACE_UPDATED" : "LIMITS_UPDATED";
+
+  const requestedMonths =
+    nextPlan === "MONTHLY" && input.months !== undefined
+      ? clampLicenseMonths(input.months)
+      : undefined;
 
   if (input.planType && input.planType !== prevPlan) {
-    // Mudança de plano: renova a partir de agora pelo prazo do novo plano (7d / 30d / 365d)
-    const baseMs = Math.max(now.getTime(), lic.expiresAt.getTime());
+    // Mudança de plano: 7d / Mensal (N × 30d) / Anual (365d)
+    const daysForNewPlan =
+      input.planType === "MONTHLY" ? (requestedMonths ?? 1) * 30 : meta.days;
+    const baseMs = input.resetFromNow
+      ? now.getTime()
+      : Math.max(now.getTime(), lic.expiresAt.getTime());
+    nextStarts = now;
     nextExpires =
       input.planType === "TRIAL_7D"
         ? new Date(now.getTime() + meta.days * 24 * 60 * 60 * 1000)
-        : new Date(baseMs + meta.days * 24 * 60 * 60 * 1000);
+        : new Date(baseMs + daysForNewPlan * 24 * 60 * 60 * 1000);
     if (!input.status) nextStatus = meta.defaultStatus;
     action = "PLAN_CHANGED";
+  } else if (nextPlan === "MONTHLY" && requestedMonths !== undefined) {
+    // Renovação ou redefinição explícita em N meses numa licença mensal já existente
+    const daysToApply = requestedMonths * 30;
+    if (input.resetFromNow) {
+      nextStarts = now;
+      nextExpires = new Date(now.getTime() + daysToApply * 24 * 60 * 60 * 1000);
+    } else {
+      const baseMs = Math.max(now.getTime(), nextExpires.getTime());
+      nextExpires = new Date(baseMs + daysToApply * 24 * 60 * 60 * 1000);
+    }
+    if (!input.status && (nextStatus === "EXPIRED" || nextStatus === "TRIAL")) {
+      nextStatus = "ACTIVE";
+    }
+    action = "RENEWED";
+  } else if (nextPlan === "ANNUAL" && input.resetFromNow) {
+    nextStarts = now;
+    nextExpires = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+    if (!input.status && nextStatus === "EXPIRED") nextStatus = "ACTIVE";
+    action = "RENEWED";
   }
 
   if (input.extendDays && input.extendDays > 0) {
@@ -479,6 +545,13 @@ export async function adminUpdateClientLicense(
     action = "RENEWED";
   }
 
+  if (input.expiresAt) {
+    nextExpires = new Date(`${input.expiresAt}T23:59:59.000Z`);
+    if (action === "LIMITS_UPDATED" || action === "WORKSPACE_UPDATED") {
+      action = "EXPIRY_UPDATED";
+    }
+  }
+
   if (input.status === "SUSPENDED") action = "SUSPENDED";
   else if (input.status === "ACTIVE" && lic.status === "SUSPENDED") action = "REACTIVATED";
 
@@ -487,17 +560,21 @@ export async function adminUpdateClientLicense(
     .set({
       planType: nextPlan,
       status: nextStatus,
+      startsAt: nextStarts,
       expiresAt: nextExpires,
       maxCompanies: input.maxCompanies ?? lic.maxCompanies,
       maxUsers: input.maxUsers ?? lic.maxUsers,
       priceMinor: input.priceMinor ?? lic.priceMinor,
+      ownerEmail:
+        input.ownerEmail !== undefined ? input.ownerEmail.trim() : lic.ownerEmail,
       notes: input.notes !== undefined ? input.notes : lic.notes,
       updatedAt: now,
     })
     .where(eq(workspaceLicenses.id, lic.id))
     .returning();
 
-  const summary = `Licença ${updatedLic.licenseKey} (${ws.name}): acção ${action} · plano ${LICENSE_PLAN_META[nextPlan].label} · estado ${nextStatus} · validade até ${nextExpires.toISOString().slice(0, 10)}.`;
+  const snapshot = computeLicenseSnapshot(updatedLic);
+  const summary = `Licença ${updatedLic.licenseKey} (${updatedWs.name}): acção ${action} · plano ${snapshot.planLabel} · estado ${nextStatus} · validade até ${nextExpires.toISOString().slice(0, 10)}.`;
 
   await db.insert(licenseEvents).values({
     licenseId: updatedLic.id,
@@ -519,11 +596,26 @@ export async function adminUpdateClientLicense(
     entityType: "workspace_license",
     entityId: updatedLic.id,
     summary,
-    before: { planType: prevPlan, status: lic.status, expiresAt: prevExpires },
-    after: { planType: nextPlan, status: nextStatus, expiresAt: nextExpires },
+    before: {
+      planType: prevPlan,
+      status: lic.status,
+      expiresAt: prevExpires,
+      workspaceName: ws.name,
+      workspaceNif: ws.nif,
+      contactEmail: ws.contactEmail,
+    },
+    after: {
+      planType: nextPlan,
+      durationMonths: snapshot.durationMonths,
+      status: nextStatus,
+      expiresAt: nextExpires,
+      workspaceName: updatedWs.name,
+      workspaceNif: updatedWs.nif,
+      contactEmail: updatedWs.contactEmail,
+    },
   });
 
-  return computeLicenseSnapshot(updatedLic);
+  return snapshot;
 }
 
 /**
@@ -632,5 +724,408 @@ export async function adminInviteUserByEmail(
     role: input.role,
     expiresAt,
     rawToken,
+  };
+}
+
+/**
+ * Permite ao Super-Admin editar qualquer dado de uma empresa pertencente a um escritório cliente
+ * (nome, nome comercial, NIF, e-mail, telefone, endereço, província, regimes fiscais, estado, notas, etc.),
+ * mesmo quando a licença do escritório estiver suspensa ou expirada.
+ */
+export async function adminUpdateClientCompany(
+  db: AppDb,
+  ctx: AuthContext,
+  workspaceId: string,
+  companyId: string,
+  input: {
+    name?: string;
+    commercialName?: string;
+    nif?: string;
+    defaultCurrency?: string;
+    address?: string;
+    municipality?: string;
+    city?: string;
+    province?: string;
+    postalCode?: string;
+    commercialRegistry?: string;
+    phone?: string;
+    contactEmail?: string;
+    activityDescription?: string;
+    taxEntity?: string;
+    softwareValidationNumber?: string;
+    caePrincipal?: string;
+    regimeIva?: string;
+    regimeImpostoIndustrial?: string;
+    aipexZone?: string;
+    grandeContribuinte?: boolean;
+    fornecedorEstado?: boolean;
+    entidadeCativadoraIva?: boolean;
+    ivaCativoRateBps?: number;
+    fiscalYearStartMonth?: number;
+    accountantName?: string;
+    ocpcaNumber?: string;
+    nifStatus?: string;
+    monthlyRetainerMinor?: number;
+    closeDeadlineDay?: number;
+    status?: CompanyStatus;
+    notes?: string;
+  }
+) {
+  assertPlatformAdmin(ctx);
+
+  const [existing] = await db
+    .select()
+    .from(companies)
+    .where(and(eq(companies.id, companyId), eq(companies.workspaceId, workspaceId)))
+    .limit(1);
+  if (!existing) throw new NotFoundError("Empresa não encontrada neste escritório cliente.");
+
+  let normalizedNif: string | undefined;
+  if (input.nif !== undefined) {
+    const check = validateAngolanNif(input.nif);
+    if (!check.valid) throw new ValidationError(check.error ?? "NIF angolano inválido.");
+    normalizedNif = check.normalized;
+  }
+  if (
+    input.softwareValidationNumber !== undefined &&
+    !isValidSoftwareValidationNumber(input.softwareValidationNumber)
+  ) {
+    throw new ValidationError(
+      'SoftwareValidationNumber inválido. Use "0" ou formato oficial AGT "NNN/AGT/AAAA".'
+    );
+  }
+
+  const [updated] = await db
+    .update(companies)
+    .set({
+      ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+      ...(input.commercialName !== undefined
+        ? { commercialName: input.commercialName.trim() }
+        : {}),
+      ...(normalizedNif !== undefined ? { nif: normalizedNif } : {}),
+      ...(input.defaultCurrency !== undefined
+        ? { defaultCurrency: input.defaultCurrency.trim().toUpperCase() }
+        : {}),
+      ...(input.address !== undefined ? { address: input.address.trim() } : {}),
+      ...(input.municipality !== undefined ? { municipality: input.municipality.trim() } : {}),
+      ...(input.city !== undefined ? { city: input.city.trim() } : {}),
+      ...(input.province !== undefined ? { province: input.province.trim() } : {}),
+      ...(input.postalCode !== undefined ? { postalCode: input.postalCode.trim() } : {}),
+      ...(input.commercialRegistry !== undefined
+        ? { commercialRegistry: input.commercialRegistry.trim() }
+        : {}),
+      ...(input.phone !== undefined ? { phone: input.phone.trim() } : {}),
+      ...(input.contactEmail !== undefined ? { contactEmail: input.contactEmail.trim() } : {}),
+      ...(input.activityDescription !== undefined
+        ? { activityDescription: input.activityDescription.trim() }
+        : {}),
+      ...(input.taxEntity !== undefined ? { taxEntity: input.taxEntity.trim() } : {}),
+      ...(input.softwareValidationNumber !== undefined
+        ? { softwareValidationNumber: input.softwareValidationNumber.trim() }
+        : {}),
+      ...(input.caePrincipal !== undefined ? { caePrincipal: input.caePrincipal.trim() } : {}),
+      ...(input.regimeIva !== undefined ? { regimeIva: input.regimeIva } : {}),
+      ...(input.regimeImpostoIndustrial !== undefined
+        ? { regimeImpostoIndustrial: input.regimeImpostoIndustrial }
+        : {}),
+      ...(input.aipexZone !== undefined ? { aipexZone: input.aipexZone } : {}),
+      ...(input.grandeContribuinte !== undefined
+        ? { grandeContribuinte: input.grandeContribuinte }
+        : {}),
+      ...(input.fornecedorEstado !== undefined
+        ? { fornecedorEstado: input.fornecedorEstado }
+        : {}),
+      ...(input.entidadeCativadoraIva !== undefined
+        ? { entidadeCativadoraIva: input.entidadeCativadoraIva }
+        : {}),
+      ...(input.ivaCativoRateBps !== undefined
+        ? { ivaCativoRateBps: input.ivaCativoRateBps }
+        : {}),
+      ...(input.fiscalYearStartMonth !== undefined
+        ? { fiscalYearStartMonth: input.fiscalYearStartMonth }
+        : {}),
+      ...(input.accountantName !== undefined
+        ? { accountantName: input.accountantName.trim() }
+        : {}),
+      ...(input.ocpcaNumber !== undefined ? { ocpcaNumber: input.ocpcaNumber.trim() } : {}),
+      ...(input.nifStatus !== undefined ? { nifStatus: input.nifStatus } : {}),
+      ...(input.monthlyRetainerMinor !== undefined
+        ? { monthlyRetainerMinor: input.monthlyRetainerMinor }
+        : {}),
+      ...(input.closeDeadlineDay !== undefined
+        ? { closeDeadlineDay: input.closeDeadlineDay }
+        : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+      ...(input.notes !== undefined ? { notes: input.notes.trim() } : {}),
+    })
+    .where(and(eq(companies.id, companyId), eq(companies.workspaceId, workspaceId)))
+    .returning();
+
+  await recordAudit(db, {
+    workspaceId,
+    companyId: updated.id,
+    actorUserId: ctx.user.id,
+    actorName: ctx.user.name,
+    action: "ADMIN_COMPANY_UPDATED",
+    entityType: "company",
+    entityId: updated.id,
+    summary: `Portal Admin actualizou dados da empresa "${updated.name}" (NIF ${updated.nif}).`,
+    before: {
+      name: existing.name,
+      nif: existing.nif,
+      contactEmail: existing.contactEmail,
+      phone: existing.phone,
+      status: existing.status,
+    },
+    after: {
+      name: updated.name,
+      nif: updated.nif,
+      contactEmail: updated.contactEmail,
+      phone: updated.phone,
+      status: updated.status,
+    },
+  });
+
+  return updated;
+}
+
+/**
+ * Permite ao Super-Admin editar nome, e-mail de acesso, perfil ou estado activo/suspenso
+ * de qualquer utilizador pertencente a um escritório cliente.
+ */
+export async function adminUpdateClientUser(
+  db: AppDb,
+  ctx: AuthContext,
+  workspaceId: string,
+  userId: string,
+  input: {
+    name?: string;
+    email?: string;
+    role?: Role;
+    isActive?: boolean;
+  }
+) {
+  assertPlatformAdmin(ctx);
+
+  const [membership] = await db
+    .select()
+    .from(workspaceMembers)
+    .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)))
+    .limit(1);
+  if (!membership) throw new NotFoundError("Utilizador não pertence a este escritório cliente.");
+
+  const [targetUser] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  if (!targetUser) throw new NotFoundError("Utilizador não encontrado.");
+  if (targetUser.isPlatformAdmin && targetUser.id !== ctx.user.id) {
+    throw new ValidationError(
+      "Contas de Administrador Geral só podem ser editadas em 'Minha conta Admin'."
+    );
+  }
+
+  let nextEmail = targetUser.email;
+  if (input.email !== undefined) {
+    nextEmail = input.email.trim().toLowerCase();
+    if (!nextEmail.includes("@")) {
+      throw new ValidationError("Indique um endereço de e-mail válido.");
+    }
+    if (nextEmail !== targetUser.email) {
+      const [conflict] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.email, nextEmail), ne(users.id, userId)))
+        .limit(1);
+      if (conflict) {
+        throw new ConflictError("Este endereço de e-mail já está em uso por outra conta.");
+      }
+    }
+  }
+
+  const nextName = input.name !== undefined ? input.name.trim() : targetUser.name;
+  const nextActive = input.isActive !== undefined ? input.isActive : targetUser.isActive;
+  const nextRole = input.role ?? (membership.role as Role);
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(users)
+      .set({
+        name: nextName,
+        email: nextEmail,
+        isActive: nextActive,
+      })
+      .where(eq(users.id, userId));
+
+    if (input.role !== undefined && input.role !== membership.role) {
+      await tx
+        .update(workspaceMembers)
+        .set({ role: nextRole })
+        .where(eq(workspaceMembers.id, membership.id));
+    }
+
+    // Se o e-mail titular da licença coincidia com o e-mail antigo, sincronizar também
+    if (nextEmail !== targetUser.email) {
+      await tx
+        .update(workspaceLicenses)
+        .set({ ownerEmail: nextEmail, updatedAt: new Date() })
+        .where(
+          and(
+            eq(workspaceLicenses.workspaceId, workspaceId),
+            eq(workspaceLicenses.ownerEmail, targetUser.email)
+          )
+        );
+    }
+
+    // Se a conta foi desactivada, revogar sessões activas imediatamente
+    if (input.isActive === false) {
+      await tx.delete(sessions).where(eq(sessions.userId, userId));
+    }
+  });
+
+  await recordAudit(db, {
+    workspaceId,
+    actorUserId: ctx.user.id,
+    actorName: ctx.user.name,
+    action: "ADMIN_USER_UPDATED",
+    entityType: "user",
+    entityId: userId,
+    summary: `Portal Admin actualizou utilizador "${nextName}" (${nextEmail}, perfil ${nextRole}, ${nextActive ? "activo" : "inactivo"}).`,
+    before: {
+      name: targetUser.name,
+      email: targetUser.email,
+      role: membership.role,
+      isActive: targetUser.isActive,
+    },
+    after: {
+      name: nextName,
+      email: nextEmail,
+      role: nextRole,
+      isActive: nextActive,
+    },
+  });
+
+  return {
+    memberId: membership.id,
+    userId,
+    name: nextName,
+    email: nextEmail,
+    role: nextRole,
+    isActive: nextActive,
+  };
+}
+
+function generateStrongTemporaryPassword(): string {
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lower = "abcdefghjkmnpqrstuvwxyz";
+  const digits = "23456789";
+  const symbols = "!@#$%&*";
+  const pick = (chars: string, count: number) => {
+    const bytes = crypto.randomBytes(count);
+    let out = "";
+    for (let i = 0; i < count; i++) out += chars[bytes[i] % chars.length];
+    return out;
+  };
+  return `Smq${pick(upper, 2)}${pick(lower, 3)}${pick(digits, 4)}${pick(symbols, 2)}`;
+}
+
+/**
+ * Permite ao Super-Admin repor a palavra-passe de qualquer utilizador de um cliente:
+ * - `RESET_LINK`: emite token único (24h) compatível com `/login?resetToken=...`
+ * - `SET_PASSWORD`: define uma nova palavra-passe forte (manual ou gerada automaticamente),
+ *   marca `mustChangePassword = true` e revoga imediatamente todas as sessões anteriores.
+ */
+export async function adminResetClientUserPassword(
+  db: AppDb,
+  ctx: AuthContext,
+  workspaceId: string,
+  userId: string,
+  input: {
+    mode: "RESET_LINK" | "SET_PASSWORD";
+    newPassword?: string;
+    generateStrong?: boolean;
+  }
+) {
+  assertPlatformAdmin(ctx);
+
+  const [membership] = await db
+    .select()
+    .from(workspaceMembers)
+    .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)))
+    .limit(1);
+  if (!membership) throw new NotFoundError("Utilizador não pertence a este escritório cliente.");
+
+  const [targetUser] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  if (!targetUser) throw new NotFoundError("Utilizador não encontrado.");
+  if (targetUser.isPlatformAdmin) {
+    throw new ValidationError(
+      "A palavra-passe do Administrador Geral só pode ser alterada em 'Minha conta Admin'."
+    );
+  }
+
+  const now = new Date();
+
+  if (input.mode === "SET_PASSWORD") {
+    const finalPassword = input.generateStrong
+      ? generateStrongTemporaryPassword()
+      : (input.newPassword ?? "").trim();
+    strongPasswordSchema.parse(finalPassword);
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(users)
+        .set({
+          passwordHash: hashPassword(finalPassword),
+          mustChangePassword: true,
+          passwordUpdatedAt: now,
+        })
+        .where(eq(users.id, userId));
+
+      await tx.delete(sessions).where(eq(sessions.userId, userId));
+    });
+
+    await recordAudit(db, {
+      workspaceId,
+      actorUserId: ctx.user.id,
+      actorName: ctx.user.name,
+      action: "ADMIN_USER_PASSWORD_RESET_DIRECT",
+      entityType: "user",
+      entityId: userId,
+      summary: `Portal Admin redefiniu directamente a palavra-passe de ${targetUser.name} (${targetUser.email}) e revogou sessões activas.`,
+    });
+
+    return {
+      mode: "SET_PASSWORD" as const,
+      userId,
+      name: targetUser.name,
+      email: targetUser.email,
+      temporaryPassword: finalPassword,
+    };
+  }
+
+  const rawToken = crypto.randomBytes(32).toString("base64url");
+  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+
+  await db.insert(passwordResetTokens).values({
+    userId: targetUser.id,
+    tokenHash,
+    expiresAt,
+  });
+
+  await recordAudit(db, {
+    workspaceId,
+    actorUserId: ctx.user.id,
+    actorName: ctx.user.name,
+    action: "ADMIN_USER_PASSWORD_RESET_LINK",
+    entityType: "user",
+    entityId: userId,
+    summary: `Portal Admin gerou link único de reposição de palavra-passe (24h) para ${targetUser.name} (${targetUser.email}).`,
+  });
+
+  return {
+    mode: "RESET_LINK" as const,
+    userId,
+    name: targetUser.name,
+    email: targetUser.email,
+    rawToken,
+    expiresAt,
   };
 }

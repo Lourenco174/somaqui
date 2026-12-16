@@ -3,10 +3,20 @@ import { createIsolatedTestDb, type AppDb } from "@/db";
 import { resolveAuthContextFromToken, type AuthContext } from "@/lib/auth";
 import { ConflictError, ForbiddenError, ValidationError } from "@/lib/errors";
 import {
+  buildAdminActivationWhatsAppText,
+  buildAdminLicenseUpdatedWhatsAppText,
+  buildAdminPasswordResetWhatsAppText,
+  buildWhatsAppHref,
+} from "@/lib/admin-license-helpers";
+import {
   adminProvisionClientWorkspace,
+  adminResetClientUserPassword,
+  adminUpdateClientCompany,
   adminUpdateClientLicense,
+  adminUpdateClientUser,
   listAdminPortalOverview,
 } from "@/services/admin-license-service";
+import { resetPasswordWithToken } from "@/services/password-reset-service";
 import {
   createRuleFromPostedEntry,
   generateSuggestionsForPeriod,
@@ -501,5 +511,167 @@ describe("Portal Super-Admin, Licenças (7d/Mensal/Anual), SAF-T (AO), Fase 3 e 
     const serialized = JSON.stringify(tel);
     expect(serialized).not.toContain("5401239876");
     expect(serialized).not.toContain("Mariana");
+  });
+
+  it("6. Portal Admin: licença mensal multi-mês (1, 2, 3...), edição completa de cliente/empresa/utilizador, reposição de senha e mensagem WhatsApp", async () => {
+    // 6.1 Provisionar cliente com licença Mensal de 3 meses (90 dias)
+    const multiMonth = await adminProvisionClientWorkspace(db, platformAdminCtx, {
+      workspaceName: "Huambo Fiscal, Lda.",
+      nif: "5405556667",
+      phone: "923 444 555",
+      contactEmail: "contato@huambofiscal.ao",
+      ownerName: "Pedro Administrador",
+      ownerEmail: "pedro@huambofiscal.ao",
+      planType: "MONTHLY",
+      months: 3,
+      priceMinor: 120_000_00,
+      createInitialCompany: true,
+    });
+
+    expect(multiMonth.license.planType).toBe("MONTHLY");
+    expect(multiMonth.license.durationMonths).toBe(3);
+    expect(multiMonth.license.planLabel).toBe("Mensal (3 meses)");
+    expect(multiMonth.license.daysRemaining).toBe(90);
+
+    // 6.2 Mensagens WhatsApp indicam explicitamente o tipo de licença (7 dias, N meses ou Anual)
+    const wa7d = buildAdminActivationWhatsAppText({
+      recipientName: "Ana",
+      workspaceName: "Teste",
+      email: "ana@teste.ao",
+      planType: "TRIAL_7D",
+      activationUrl: "https://somaqui.online/login?invite=abc",
+    });
+    expect(wa7d).toContain("Teste 7 Dias");
+
+    const wa3m = buildAdminActivationWhatsAppText({
+      recipientName: "Pedro",
+      workspaceName: "Huambo Fiscal, Lda.",
+      email: "pedro@huambofiscal.ao",
+      planType: "MONTHLY",
+      durationMonths: 3,
+      expiresAtLabel: "16/03/2027",
+      activationUrl: "https://somaqui.online/login?invite=xyz",
+    });
+    expect(wa3m).toContain("Mensal — 3 meses (90 dias)");
+    expect(buildWhatsAppHref(wa3m, "923 444 555")).toMatch(/^https:\/\/wa\.me\/244923444555\?text=/);
+
+    const waAnnual = buildAdminLicenseUpdatedWhatsAppText({
+      workspaceName: "Huambo Fiscal, Lda.",
+      planType: "ANNUAL",
+      expiresAtLabel: "16/12/2027",
+      loginUrl: "https://somaqui.online/login",
+    });
+    expect(waAnnual).toContain("Anual (12 meses / 365 dias)");
+
+    // 6.3 Renovar mensal por +2 meses (passa de 90d para ~150d = 5 meses) e depois redefinir para 2 meses a partir de hoje
+    const extended = await adminUpdateClientLicense(db, platformAdminCtx, multiMonth.workspace.id, {
+      planType: "MONTHLY",
+      months: 2,
+      workspaceInfo: {
+        name: "Huambo Fiscal & Auditoria, Lda.",
+        nif: "5405556668",
+        contactEmail: "novo@huambofiscal.ao",
+        phone: "+244 923 777 888",
+        province: "Huambo",
+      },
+    });
+    expect(extended.daysRemaining).toBeGreaterThanOrEqual(149);
+    expect(extended.durationMonths).toBe(5);
+
+    const reset2m = await adminUpdateClientLicense(db, platformAdminCtx, multiMonth.workspace.id, {
+      planType: "MONTHLY",
+      months: 2,
+      resetFromNow: true,
+    });
+    expect(reset2m.durationMonths).toBe(2);
+    expect(reset2m.planLabel).toBe("Mensal (2 meses)");
+    expect(reset2m.daysRemaining).toBe(60);
+
+    // 6.4 Editar qualquer dado da empresa do cliente (nome, NIF, e-mail, telefone, regime IVA, notas)
+    const updatedCo = await adminUpdateClientCompany(
+      db,
+      platformAdminCtx,
+      multiMonth.workspace.id,
+      multiMonth.initialCompany!.id,
+      {
+        name: "Huambo Fiscal & Auditoria, S.A.",
+        nif: "5405559991",
+        contactEmail: "empresa@huambofiscal.ao",
+        phone: "+244 924 100 200",
+        province: "Huambo",
+        regimeIva: "SIMPLIFICADO",
+        notes: "Actualizado via Portal Admin",
+      }
+    );
+    expect(updatedCo.name).toBe("Huambo Fiscal & Auditoria, S.A.");
+    expect(updatedCo.nif).toBe("5405559991");
+    expect(updatedCo.contactEmail).toBe("empresa@huambofiscal.ao");
+    expect(updatedCo.regimeIva).toBe("SIMPLIFICADO");
+
+    // 6.5 Editar utilizador do cliente (nome, e-mail, perfil) e confirmar sincronização de ownerEmail
+    const updatedUser = await adminUpdateClientUser(
+      db,
+      platformAdminCtx,
+      multiMonth.workspace.id,
+      multiMonth.user.id,
+      {
+        name: "Pedro Director",
+        email: "pedro.director@huambofiscal.ao",
+        role: "ADMIN",
+      }
+    );
+    expect(updatedUser.email).toBe("pedro.director@huambofiscal.ao");
+    expect(updatedUser.name).toBe("Pedro Director");
+
+    // 6.6 Repor palavra-passe directamente (gera senha forte) e confirmar login real
+    const directReset = await adminResetClientUserPassword(
+      db,
+      platformAdminCtx,
+      multiMonth.workspace.id,
+      multiMonth.user.id,
+      { mode: "SET_PASSWORD", generateStrong: true }
+    );
+    expect(directReset.mode).toBe("SET_PASSWORD");
+    if (directReset.mode !== "SET_PASSWORD") throw new Error("Esperava SET_PASSWORD");
+    expect(directReset.temporaryPassword.length).toBeGreaterThanOrEqual(12);
+
+    const waPwdMsg = buildAdminPasswordResetWhatsAppText({
+      userName: directReset.name,
+      workspaceName: "Huambo Fiscal & Auditoria, Lda.",
+      email: directReset.email,
+      mode: "SET_PASSWORD",
+      temporaryPassword: directReset.temporaryPassword,
+      loginUrl: "https://somaqui.online/login",
+    });
+    expect(waPwdMsg).toContain(directReset.temporaryPassword);
+
+    const loginAfterDirect = await loginWithEmailPassword(db, {
+      email: "pedro.director@huambofiscal.ao",
+      password: directReset.temporaryPassword,
+    });
+    expect(loginAfterDirect.user.email).toBe("pedro.director@huambofiscal.ao");
+
+    // 6.7 Repor palavra-passe por link único (24h) e concluir fluxo real em resetPasswordWithToken
+    const linkReset = await adminResetClientUserPassword(
+      db,
+      platformAdminCtx,
+      multiMonth.workspace.id,
+      multiMonth.user.id,
+      { mode: "RESET_LINK" }
+    );
+    expect(linkReset.mode).toBe("RESET_LINK");
+    if (linkReset.mode !== "RESET_LINK") throw new Error("Esperava RESET_LINK");
+
+    const consumed = await resetPasswordWithToken(db, {
+      token: linkReset.rawToken,
+      newPassword: "NovaSenhaForte#2026!",
+    });
+    expect(consumed.ok).toBe(true);
+
+    const loginAfterLink = await loginWithEmailPassword(db, {
+      email: "pedro.director@huambofiscal.ao",
+      password: "NovaSenhaForte#2026!",
+    });
+    expect(loginAfterLink.user.email).toBe("pedro.director@huambofiscal.ao");
   });
 });

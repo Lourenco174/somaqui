@@ -9,15 +9,35 @@ import {
   Copy,
   KeyRound,
   PauseCircle,
+  Pencil,
   PlayCircle,
   Plus,
-  RefreshCw,
   Send,
   Shield,
   UserPlus,
   X,
 } from "lucide-react";
+import {
+  EditClientModal,
+  EditCompanyModal,
+  EditUserModal,
+  ResetUserPasswordModal,
+  type AdminCompanyItem,
+  type AdminLicenseItem,
+  type AdminUserItem,
+  type AdminWorkspaceItem,
+  type PasswordResetResultPayload,
+} from "@/components/admin-edit-modals";
 import { LoadErrorBanner } from "@/components/load-error-banner";
+import {
+  buildAdminActivationWhatsAppText,
+  buildAdminLicenseUpdatedWhatsAppText,
+  buildAdminPasswordResetWhatsAppText,
+  buildWhatsAppHref,
+  clampLicenseMonths,
+  formatLicensePlanLabel,
+} from "@/lib/admin-license-helpers";
+import { ANGOLA_PROVINCES_21 } from "@/lib/angola-tax";
 import { apiFetchJson, ClientApiError } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
@@ -33,54 +53,10 @@ interface AdminOverview {
     totalUsers: number;
   };
   clients: Array<{
-    workspace: {
-      id: string;
-      name: string;
-      slug: string;
-      nif: string;
-      commercialName: string;
-      address: string;
-      city: string;
-      province: string;
-      phone: string;
-      contactEmail: string;
-      notes: string;
-      isDemo: boolean;
-      createdAt: string;
-    };
-    license: {
-      id: string;
-      licenseKey: string;
-      planType: "TRIAL_7D" | "MONTHLY" | "ANNUAL";
-      planLabel: string;
-      status: string;
-      effectiveStatus: "TRIAL" | "ACTIVE" | "EXPIRED" | "SUSPENDED";
-      startsAt: string;
-      expiresAt: string;
-      daysRemaining: number;
-      maxCompanies: number;
-      maxUsers: number;
-      priceMinor: number;
-      ownerEmail: string;
-      notes: string;
-      isBlocked: boolean;
-    } | null;
-    companies: Array<{
-      id: string;
-      name: string;
-      nif: string;
-      city: string;
-      province: string;
-      status: string;
-    }>;
-    users: Array<{
-      memberId: string;
-      userId: string;
-      name: string;
-      email: string;
-      role: string;
-      isActive: boolean;
-    }>;
+    workspace: AdminWorkspaceItem;
+    license: AdminLicenseItem | null;
+    companies: AdminCompanyItem[];
+    users: AdminUserItem[];
     companyCount: number;
     userCount: number;
   }>;
@@ -92,26 +68,13 @@ interface AdminOverview {
   }>;
 }
 
-const PROVINCES_AO = [
-  "Luanda",
-  "Benguela",
-  "Huambo",
-  "Huíla",
-  "Cabinda",
-  "Cuanza Sul",
-  "Cuanza Norte",
-  "Cunene",
-  "Bié",
-  "Lunda Norte",
-  "Lunda Sul",
-  "Malanje",
-  "Moxico",
-  "Namibe",
-  "Uíge",
-  "Zaire",
-  "Bengo",
-  "Cuando Cubango",
-];
+interface ShareBannerState {
+  title: string;
+  copyLabel: string;
+  copyValue: string;
+  whatsappMessage: string;
+  whatsappPhone?: string;
+}
 
 const PLAN_OPTIONS: Array<{
   id: "TRIAL_7D" | "MONTHLY" | "ANNUAL";
@@ -119,9 +82,11 @@ const PLAN_OPTIONS: Array<{
   sub: string;
 }> = [
   { id: "TRIAL_7D", title: "Teste 7 Dias", sub: "Gratuito" },
-  { id: "MONTHLY", title: "Mensal", sub: "30 dias" },
-  { id: "ANNUAL", title: "Anual", sub: "365 dias" },
+  { id: "MONTHLY", title: "Mensal", sub: "1, 2, 3... meses" },
+  { id: "ANNUAL", title: "Anual", sub: "12 meses" },
 ];
+
+const QUICK_MONTH_OPTIONS = [1, 2, 3, 4, 6, 12];
 
 export default function AdminPortalPage() {
   const [data, setData] = useState<AdminOverview | null>(null);
@@ -129,8 +94,8 @@ export default function AdminPortalPage() {
   const [forbidden, setForbidden] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
-  const [latestActivationUrl, setLatestActivationUrl] = useState<string | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
+  const [shareBanner, setShareBanner] = useState<ShareBannerState | null>(null);
+  const [copiedField, setCopiedField] = useState<"value" | "message" | null>(null);
 
   // Controlo mobile-first do formulário
   const [showCreateForm, setShowCreateForm] = useState(true);
@@ -148,6 +113,7 @@ export default function AdminPortalPage() {
   const [ownerName, setOwnerName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
   const [planType, setPlanType] = useState<"TRIAL_7D" | "MONTHLY" | "ANNUAL">("TRIAL_7D");
+  const [monthlyMonths, setMonthlyMonths] = useState("1");
   const [maxCompanies, setMaxCompanies] = useState("25");
   const [maxUsers, setMaxUsers] = useState("10");
   const [priceKz, setPriceKz] = useState("0");
@@ -157,6 +123,9 @@ export default function AdminPortalPage() {
     "COMMERCIAL_PGC"
   );
   const [submitting, setSubmitting] = useState(false);
+
+  // Selecção de número de meses por cliente na lista
+  const [clientMonthsMap, setClientMonthsMap] = useState<Record<string, number>>({});
 
   // Sub-formulários por cliente seleccionado
   const [expandedWs, setExpandedWs] = useState<string | null>(null);
@@ -169,6 +138,26 @@ export default function AdminPortalPage() {
   const [invUserName, setInvUserName] = useState("");
   const [invUserEmail, setInvUserEmail] = useState("");
   const [invUserRole, setInvUserRole] = useState<"ADMIN" | "ACCOUNTANT" | "TECHNICIAN">("ACCOUNTANT");
+
+  // Modais de edição completa e reposição de palavra-passe
+  const [editingClient, setEditingClient] = useState<{
+    workspace: AdminWorkspaceItem;
+    license: AdminLicenseItem | null;
+  } | null>(null);
+  const [editingCompany, setEditingCompany] = useState<{
+    workspaceId: string;
+    company: AdminCompanyItem;
+  } | null>(null);
+  const [editingUser, setEditingUser] = useState<{
+    workspaceId: string;
+    user: AdminUserItem;
+  } | null>(null);
+  const [resettingUser, setResettingUser] = useState<{
+    workspaceId: string;
+    workspaceName: string;
+    workspacePhone: string;
+    user: AdminUserItem;
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -192,20 +181,31 @@ export default function AdminPortalPage() {
     load();
   }, [load]);
 
-  function copyActivationUrl() {
-    if (!latestActivationUrl || typeof navigator === "undefined") return;
-    navigator.clipboard?.writeText(latestActivationUrl);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
+  function copyText(text: string, field: "value" | "message") {
+    if (!text || typeof navigator === "undefined") return;
+    navigator.clipboard?.writeText(text);
+    setCopiedField(field);
+    setTimeout(() => setCopiedField(null), 2000);
   }
+
+  function getClientLoginUrl(): string {
+    if (typeof window !== "undefined" && window.location?.origin) {
+      return `${window.location.origin}/login`;
+    }
+    return "https://somaqui.online/login";
+  }
+
+  const parsedCreateMonths = clampLicenseMonths(Number(monthlyMonths) || 1);
 
   async function handleCreateClient(e: React.FormEvent) {
     e.preventDefault();
     setMsg(null);
-    setLatestActivationUrl(null);
+    setShareBanner(null);
     setSubmitting(true);
     try {
       const priceMinor = Math.max(0, Math.round((Number(priceKz.replace(",", ".")) || 0) * 100));
+      const chosenMonths = planType === "MONTHLY" ? parsedCreateMonths : 1;
+      const submittedPhone = phone.trim();
       const res = await fetch("/api/admin/clients", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -216,11 +216,12 @@ export default function AdminPortalPage() {
           address,
           city,
           province,
-          phone,
+          phone: submittedPhone,
           contactEmail: contactEmail || ownerEmail,
           ownerName,
           ownerEmail,
           planType,
+          months: chosenMonths,
           maxCompanies: Number(maxCompanies) || 25,
           maxUsers: Number(maxUsers) || 10,
           priceMinor,
@@ -234,6 +235,35 @@ export default function AdminPortalPage() {
         setMsg({ type: "err", text: json.error ?? "Erro ao criar licença e cliente." });
         return;
       }
+
+      const createdPlanLabel =
+        json.license?.planLabel ??
+        formatLicensePlanLabel(planType, planType === "MONTHLY" ? chosenMonths : undefined);
+
+      if (json.activationUrl) {
+        const waMsg = buildAdminActivationWhatsAppText({
+          recipientName: json.user?.name ?? ownerName,
+          workspaceName: json.workspace?.name ?? workspaceName,
+          email: json.user?.email ?? ownerEmail,
+          planType: json.license?.planType ?? planType,
+          durationMonths:
+            (json.license?.planType ?? planType) === "MONTHLY"
+              ? json.license?.durationMonths ?? chosenMonths
+              : undefined,
+          expiresAtLabel: json.license?.expiresAt
+            ? formatDateAO(json.license.expiresAt)
+            : undefined,
+          activationUrl: json.activationUrl,
+        });
+        setShareBanner({
+          title: `Link único de activação (72h) · ${createdPlanLabel}`,
+          copyLabel: "Copiar link",
+          copyValue: json.activationUrl,
+          whatsappMessage: waMsg,
+          whatsappPhone: submittedPhone,
+        });
+      }
+
       setWorkspaceName("");
       setCommercialName("");
       setNif("");
@@ -242,12 +272,12 @@ export default function AdminPortalPage() {
       setContactEmail("");
       setOwnerName("");
       setOwnerEmail("");
+      setMonthlyMonths("1");
       setLicenseNotes("");
       setShowExtraDetails(false);
-      setLatestActivationUrl(json.activationUrl ?? null);
       setMsg({
         type: "ok",
-        text: `Cliente "${json.workspace.name}" criado (${json.license.planLabel}). Envie o link de activação abaixo para ${json.user.email}.`,
+        text: `Cliente "${json.workspace.name}" criado (${createdPlanLabel}). Envie o acesso abaixo para ${json.user.email}.`,
       });
       await load();
     } finally {
@@ -256,12 +286,13 @@ export default function AdminPortalPage() {
   }
 
   async function updateLicense(
-    workspaceId: string,
+    client: AdminOverview["clients"][number],
     payload: Record<string, unknown>,
-    okMsg: string
+    okMsg: string,
+    opts?: { showWhatsApp?: boolean; monthsUsed?: number }
   ) {
     setMsg(null);
-    const res = await fetch(`/api/admin/clients/${workspaceId}/license`, {
+    const res = await fetch(`/api/admin/clients/${client.workspace.id}/license`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -272,6 +303,24 @@ export default function AdminPortalPage() {
       return;
     }
     setMsg({ type: "ok", text: okMsg });
+    if (opts?.showWhatsApp && json.license) {
+      const lic: AdminLicenseItem = json.license;
+      const waMsg = buildAdminLicenseUpdatedWhatsAppText({
+        workspaceName: client.workspace.name,
+        planType: lic.planType,
+        durationMonths:
+          lic.planType === "MONTHLY" ? opts.monthsUsed ?? lic.durationMonths ?? 1 : undefined,
+        expiresAtLabel: lic.expiresAt ? formatDateAO(lic.expiresAt) : undefined,
+        loginUrl: getClientLoginUrl(),
+      });
+      setShareBanner({
+        title: `Licença actualizada · ${lic.planLabel}`,
+        copyLabel: "Copiar mensagem",
+        copyValue: waMsg,
+        whatsappMessage: waMsg,
+        whatsappPhone: client.workspace.phone,
+      });
+    }
     await load();
   }
 
@@ -308,11 +357,11 @@ export default function AdminPortalPage() {
     await load();
   }
 
-  async function handleInviteUser(workspaceId: string, e: React.FormEvent) {
+  async function handleInviteUser(client: AdminOverview["clients"][number], e: React.FormEvent) {
     e.preventDefault();
     setMsg(null);
-    setLatestActivationUrl(null);
-    const res = await fetch(`/api/admin/clients/${workspaceId}/users`, {
+    setShareBanner(null);
+    const res = await fetch(`/api/admin/clients/${client.workspace.id}/users`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -326,14 +375,77 @@ export default function AdminPortalPage() {
       setMsg({ type: "err", text: json.error ?? "Erro ao convidar utilizador." });
       return;
     }
+    const invitedName = invUserName.trim();
     setInvUserName("");
     setInvUserEmail("");
-    setLatestActivationUrl(json.activationUrl ?? null);
+    if (json.activationUrl) {
+      const waMsg = buildAdminActivationWhatsAppText({
+        recipientName: invitedName || json.name,
+        workspaceName: client.workspace.name,
+        email: json.email,
+        planType: client.license?.planType,
+        durationMonths: client.license?.durationMonths,
+        expiresAtLabel: client.license?.expiresAt
+          ? formatDateAO(client.license.expiresAt)
+          : undefined,
+        activationUrl: json.activationUrl,
+      });
+      setShareBanner({
+        title: `Convite único (72h) · ${json.email}`,
+        copyLabel: "Copiar link",
+        copyValue: json.activationUrl,
+        whatsappMessage: waMsg,
+        whatsappPhone: client.workspace.phone,
+      });
+    }
     setMsg({
       type: "ok",
       text: `Utilizador ${json.email} convidado. Envie o link de activação abaixo.`,
     });
     await load();
+  }
+
+  function handlePasswordResetCompleted(
+    result: PasswordResetResultPayload,
+    wsName: string,
+    wsPhone: string
+  ) {
+    setResettingUser(null);
+    const waMsg = buildAdminPasswordResetWhatsAppText({
+      userName: result.name,
+      workspaceName: wsName,
+      email: result.email,
+      mode: result.mode,
+      resetUrl: result.resetUrl,
+      temporaryPassword: result.temporaryPassword,
+      loginUrl: result.loginUrl ?? getClientLoginUrl(),
+    });
+    if (result.mode === "SET_PASSWORD" && result.temporaryPassword) {
+      setShareBanner({
+        title: `Nova palavra-passe aplicada para ${result.email}`,
+        copyLabel: "Copiar senha",
+        copyValue: result.temporaryPassword,
+        whatsappMessage: waMsg,
+        whatsappPhone: wsPhone,
+      });
+      setMsg({
+        type: "ok",
+        text: `Palavra-passe de ${result.name} (${result.email}) redefinida com sucesso e sessões antigas encerradas.`,
+      });
+    } else if (result.resetUrl) {
+      setShareBanner({
+        title: `Link único de reposição de senha (24h) · ${result.email}`,
+        copyLabel: "Copiar link",
+        copyValue: result.resetUrl,
+        whatsappMessage: waMsg,
+        whatsappPhone: wsPhone,
+      });
+      setMsg({
+        type: "ok",
+        text: `Link único de reposição gerado para ${result.email}. Partilhe abaixo por WhatsApp ou e-mail.`,
+      });
+    }
+    load();
   }
 
   if (loading) return <div className="p-6 text-sm text-[#5F6368]">A carregar Portal Admin...</div>;
@@ -353,10 +465,8 @@ export default function AdminPortalPage() {
   if (loadError) return <LoadErrorBanner message={loadError} onRetry={load} />;
   if (!data) return null;
 
-  const whatsappShareHref = latestActivationUrl
-    ? `https://wa.me/?text=${encodeURIComponent(
-        `Olá! O seu acesso ao Somaqui está pronto. Clique neste link único (válido 72h) para definir a sua palavra-passe e entrar:\n${latestActivationUrl}`
-      )}`
+  const whatsappShareHref = shareBanner
+    ? buildWhatsAppHref(shareBanner.whatsappMessage, shareBanner.whatsappPhone)
     : "";
 
   return (
@@ -368,7 +478,7 @@ export default function AdminPortalPage() {
             Licenças e Clientes
           </h1>
           <p className="text-xs text-[#5F6368] mt-0.5">
-            Cadastre clientes rapidamente e envie o link de acesso por e-mail ou WhatsApp.
+            Cadastre e edite clientes, empresas, utilizadores, palavras-passe e licenças (7 dias, N meses ou Anual).
           </p>
         </div>
         <button
@@ -415,26 +525,52 @@ export default function AdminPortalPage() {
         </div>
       ) : null}
 
-      {/* Banner de partilha 1-toque (Copiar + WhatsApp) no telemóvel */}
-      {latestActivationUrl ? (
+      {/* Banner de partilha 1-toque (Copiar + WhatsApp com tipo de licença explícito) */}
+      {shareBanner ? (
         <div className="rounded-2xl border border-[#C2E7FF] bg-[#E8F0FE]/60 p-4 space-y-3 text-xs">
-          <div className="font-medium text-[#1967D2] flex items-center gap-1.5">
-            <KeyRound className="h-4 w-4 shrink-0" />
-            <span>Link único de activação (válido por 72h)</span>
-          </div>
-          <input
-            readOnly
-            value={latestActivationUrl}
-            className="w-full rounded-xl border border-[#DADCE0] bg-white px-3 py-2.5 font-mono text-xs text-[#202124]"
-          />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="font-medium text-[#1967D2] flex items-center gap-1.5">
+              <KeyRound className="h-4 w-4 shrink-0" />
+              <span>{shareBanner.title}</span>
+            </div>
             <button
               type="button"
-              onClick={copyActivationUrl}
+              aria-label="Fechar caixa de partilha"
+              onClick={() => setShareBanner(null)}
+              className="rounded-full p-1 text-[#5F6368] hover:bg-white/70 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {shareBanner.copyValue !== shareBanner.whatsappMessage ? (
+            <input
+              readOnly
+              value={shareBanner.copyValue}
+              className="w-full rounded-xl border border-[#DADCE0] bg-white px-3 py-2.5 font-mono text-xs text-[#202124]"
+            />
+          ) : null}
+
+          <pre className="whitespace-pre-wrap break-words rounded-xl border border-[#DADCE0]/80 bg-white/90 p-3 font-sans text-xs text-[#202124]">
+            {shareBanner.whatsappMessage}
+          </pre>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => copyText(shareBanner.copyValue, "value")}
               className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-4 py-2 text-xs font-medium text-white cursor-pointer"
             >
-              {copiedLink ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-              <span>{copiedLink ? "Link copiado!" : "Copiar link"}</span>
+              {copiedField === "value" ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              <span>{copiedField === "value" ? "Copiado!" : shareBanner.copyLabel}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => copyText(shareBanner.whatsappMessage, "message")}
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-4 py-2 text-xs font-medium text-[#202124] cursor-pointer"
+            >
+              {copiedField === "message" ? <Check className="h-4 w-4 text-[#137333]" /> : <Copy className="h-4 w-4" />}
+              <span>{copiedField === "message" ? "Mensagem copiada!" : "Copiar mensagem"}</span>
             </button>
             <a
               href={whatsappShareHref}
@@ -519,7 +655,7 @@ export default function AdminPortalPage() {
           </div>
 
           {/* Escolha de plano em 1 toque */}
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <label className="block text-xs font-medium text-[#5F6368]">Tipo de licença *</label>
             <div className="grid grid-cols-3 gap-2">
               {PLAN_OPTIONS.map((opt) => {
@@ -541,6 +677,52 @@ export default function AdminPortalPage() {
                 );
               })}
             </div>
+
+            {/* Selector de número de meses quando o plano é Mensal */}
+            {planType === "MONTHLY" ? (
+              <div className="rounded-xl border border-[#C2E7FF] bg-[#E8F0FE]/50 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                  <span className="font-medium text-[#1967D2]">
+                    Duração da licença mensal:{" "}
+                    {parsedCreateMonths === 1
+                      ? "1 mês (30 dias)"
+                      : `${parsedCreateMonths} meses (${parsedCreateMonths * 30} dias)`}
+                  </span>
+                  <span className="text-[11px] text-[#5F6368]">Escolha 1, 2, 3 ou mais meses</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {QUICK_MONTH_OPTIONS.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setMonthlyMonths(String(m))}
+                      className={`min-h-[36px] rounded-full px-3 text-xs font-medium border transition-colors cursor-pointer ${
+                        parsedCreateMonths === m
+                          ? "bg-[#1A73E8] text-white border-[#1A73E8]"
+                          : "bg-white text-[#3C4043] border-[#DADCE0] hover:bg-[#F1F3F4]"
+                      }`}
+                    >
+                      {m} {m === 1 ? "mês" : "meses"}
+                    </button>
+                  ))}
+                  <div className="inline-flex items-center gap-1.5 ml-auto">
+                    <label htmlFor="create-custom-months" className="text-[11px] text-[#5F6368]">
+                      Outro:
+                    </label>
+                    <input
+                      id="create-custom-months"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={36}
+                      value={monthlyMonths}
+                      onChange={(e) => setMonthlyMonths(e.target.value)}
+                      className="w-16 min-h-[36px] rounded-full border border-[#DADCE0] bg-white px-2.5 text-xs font-mono text-center text-[#202124]"
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
 
           {/* Detalhes opcionais recolhíveis (para manter o ecrã mobile super limpo!) */}
@@ -564,7 +746,7 @@ export default function AdminPortalPage() {
             {showExtraDetails ? (
               <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[#5F6368] mb-1">Telefone</label>
+                  <label className="block text-xs font-medium text-[#5F6368] mb-1">Telefone / WhatsApp</label>
                   <input
                     type="tel"
                     value={phone}
@@ -608,7 +790,7 @@ export default function AdminPortalPage() {
                     onChange={(e) => setProvince(e.target.value)}
                     className="w-full min-h-[42px] rounded-xl border border-[#DADCE0] bg-white px-3 py-2 text-sm"
                   >
-                    {PROVINCES_AO.map((p) => (
+                    {ANGOLA_PROVINCES_21.map((p) => (
                       <option key={p} value={p}>
                         {p}
                       </option>
@@ -712,12 +894,26 @@ export default function AdminPortalPage() {
         {data.clients.map((c) => {
           const lic = c.license;
           const isOpen = expandedWs === c.workspace.id;
+          const selectedMonths = clientMonthsMap[c.workspace.id] ?? 1;
+          const cardWhatsAppHref = lic
+            ? buildWhatsAppHref(
+                buildAdminLicenseUpdatedWhatsAppText({
+                  workspaceName: c.workspace.name,
+                  planType: lic.planType,
+                  durationMonths: lic.durationMonths,
+                  expiresAtLabel: formatDateAO(lic.expiresAt),
+                  loginUrl: getClientLoginUrl(),
+                }),
+                c.workspace.phone
+              )
+            : "";
+
           return (
             <div
               key={c.workspace.id}
               className="rounded-2xl border border-[#E8EAED] bg-white p-4 space-y-3"
             >
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-base font-medium text-[#202124] break-words">
@@ -748,6 +944,8 @@ export default function AdminPortalPage() {
                   </div>
                   <div className="text-xs text-[#5F6368] flex flex-wrap gap-x-3 gap-y-1">
                     {c.workspace.nif ? <span className="font-mono">NIF {c.workspace.nif}</span> : null}
+                    {c.workspace.contactEmail ? <span className="break-all">{c.workspace.contactEmail}</span> : null}
+                    {c.workspace.phone ? <span>{c.workspace.phone}</span> : null}
                     {lic ? (
                       <>
                         <span>Até {formatDateAO(lic.expiresAt)}</span>
@@ -761,65 +959,78 @@ export default function AdminPortalPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <button
                     type="button"
                     onClick={() =>
                       updateLicense(
-                        c.workspace.id,
+                        c,
                         { planType: "TRIAL_7D", status: "TRIAL" },
-                        `Licença de ${c.workspace.name} definida para Teste 7 dias.`
+                        `Licença de ${c.workspace.name} definida para Teste 7 Dias.`,
+                        { showWhatsApp: true }
                       )
                     }
                     className="min-h-[38px] rounded-full bg-[#E8F0FE] hover:bg-[#D2E3FC] px-3 py-1.5 font-medium text-[#1967D2] cursor-pointer"
                   >
                     7 Dias
                   </button>
+
+                  {/* Selector de meses + aplicar licença Mensal */}
+                  <div className="inline-flex items-center rounded-full border border-[#137333]/25 bg-[#E6F4EA] overflow-hidden">
+                    <select
+                      aria-label={`Meses para ${c.workspace.name}`}
+                      value={selectedMonths}
+                      onChange={(e) =>
+                        setClientMonthsMap((prev) => ({
+                          ...prev,
+                          [c.workspace.id]: clampLicenseMonths(Number(e.target.value) || 1),
+                        }))
+                      }
+                      className="min-h-[36px] bg-transparent pl-2.5 pr-1 text-xs font-medium text-[#137333] focus:outline-none cursor-pointer"
+                    >
+                      {[1, 2, 3, 4, 5, 6, 9, 12, 18, 24].map((m) => (
+                        <option key={m} value={m}>
+                          {m} {m === 1 ? "mês" : "meses"}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateLicense(
+                          c,
+                          { planType: "MONTHLY", months: selectedMonths, status: "ACTIVE" },
+                          `Licença Mensal (${selectedMonths} ${selectedMonths === 1 ? "mês" : "meses"}) aplicada a ${c.workspace.name}.`,
+                          { showWhatsApp: true, monthsUsed: selectedMonths }
+                        )
+                      }
+                      className="min-h-[36px] border-l border-[#137333]/20 hover:bg-[#CEEAD6] px-2.5 py-1.5 font-medium text-[#137333] cursor-pointer"
+                    >
+                      Aplicar
+                    </button>
+                  </div>
+
                   <button
                     type="button"
                     onClick={() =>
                       updateLicense(
-                        c.workspace.id,
-                        { planType: "MONTHLY", status: "ACTIVE" },
-                        `Licença Mensal activada para ${c.workspace.name}.`
-                      )
-                    }
-                    className="min-h-[38px] rounded-full bg-[#E6F4EA] hover:bg-[#CEEAD6] px-3 py-1.5 font-medium text-[#137333] cursor-pointer"
-                  >
-                    Mensal
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateLicense(
-                        c.workspace.id,
-                        { planType: "ANNUAL", status: "ACTIVE" },
-                        `Licença Anual activada para ${c.workspace.name}.`
+                        c,
+                        { planType: "ANNUAL", status: "ACTIVE", resetFromNow: lic?.planType === "ANNUAL" },
+                        `Licença Anual (12 meses) activada para ${c.workspace.name}.`,
+                        { showWhatsApp: true }
                       )
                     }
                     className="min-h-[38px] rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-3 py-1.5 font-medium text-white cursor-pointer"
                   >
                     Anual
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateLicense(
-                        c.workspace.id,
-                        { extendDays: 30 },
-                        `Licença de ${c.workspace.name} renovada por +30 dias.`
-                      )
-                    }
-                    className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-3 py-1.5 text-[#3C4043] cursor-pointer"
-                  >
-                    <RefreshCw className="h-3 w-3" /> +30d
-                  </button>
+
                   {lic?.effectiveStatus === "SUSPENDED" ? (
                     <button
                       type="button"
                       onClick={() =>
                         updateLicense(
-                          c.workspace.id,
+                          c,
                           { status: lic.planType === "TRIAL_7D" ? "TRIAL" : "ACTIVE" },
                           `Licença de ${c.workspace.name} reactivada.`
                         )
@@ -833,7 +1044,7 @@ export default function AdminPortalPage() {
                       type="button"
                       onClick={() =>
                         updateLicense(
-                          c.workspace.id,
+                          c,
                           { status: "SUSPENDED" },
                           `Licença de ${c.workspace.name} suspensa.`
                         )
@@ -843,10 +1054,35 @@ export default function AdminPortalPage() {
                       <PauseCircle className="h-3.5 w-3.5" /> Suspender
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingClient({ workspace: c.workspace, license: c.license })
+                    }
+                    className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-3 py-1.5 font-medium text-[#202124] cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5 text-[#1A73E8]" />
+                    <span>Editar</span>
+                  </button>
+
+                  {lic ? (
+                    <a
+                      href={cardWhatsAppHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Enviar resumo da licença por WhatsApp"
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full border border-[#137333]/25 bg-[#E6F4EA]/70 hover:bg-[#CEEAD6] px-3 py-1.5 font-medium text-[#137333]"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>WhatsApp</span>
+                    </a>
+                  ) : null}
+
                   <button
                     type="button"
                     onClick={() => setExpandedWs(isOpen ? null : c.workspace.id)}
-                    className="min-h-[38px] col-span-3 sm:col-span-1 rounded-full border border-[#DADCE0] bg-[#F8F9FA] hover:bg-[#F1F3F4] px-3 py-1.5 font-medium text-[#202124] cursor-pointer"
+                    className="min-h-[38px] rounded-full border border-[#DADCE0] bg-[#F8F9FA] hover:bg-[#F1F3F4] px-3 py-1.5 font-medium text-[#202124] cursor-pointer"
                   >
                     {isOpen ? "Fechar" : "Empresas & Users"}
                   </button>
@@ -864,9 +1100,37 @@ export default function AdminPortalPage() {
                     {c.companies.length > 0 ? (
                       <ul className="divide-y divide-[#E8EAED]">
                         {c.companies.map((co) => (
-                          <li key={co.id} className="py-2 flex justify-between gap-2">
-                            <span className="font-medium text-[#202124]">{co.name}</span>
-                            <span className="font-mono text-[#5F6368]">{co.nif}</span>
+                          <li
+                            key={co.id}
+                            className="py-2.5 flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium text-[#202124] break-words">
+                                  {co.name}
+                                </span>
+                                {co.status === "ARCHIVED" ? (
+                                  <span className="rounded-full bg-[#FEF7E0] px-2 py-0.5 text-[10px] text-[#B06000]">
+                                    Arquivada
+                                  </span>
+                                ) : null}
+                              </div>
+                              <div className="text-[11px] text-[#5F6368] flex flex-wrap gap-x-2">
+                                <span className="font-mono">NIF {co.nif}</span>
+                                {co.contactEmail ? <span className="break-all">{co.contactEmail}</span> : null}
+                                {co.phone ? <span>{co.phone}</span> : null}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingCompany({ workspaceId: c.workspace.id, company: co })
+                              }
+                              className="min-h-[32px] inline-flex items-center gap-1 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-2.5 py-1 text-[11px] font-medium text-[#1967D2] cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              <span>Editar</span>
+                            </button>
                           </li>
                         ))}
                       </ul>
@@ -895,9 +1159,10 @@ export default function AdminPortalPage() {
                           className="min-h-[42px] rounded-xl border border-[#DADCE0] bg-white px-3 py-2 font-mono"
                         />
                         <input
-                          value={addCompAddr}
-                          onChange={(e) => setAddCompAddr(e.target.value)}
-                          placeholder="Endereço (opcional)"
+                          type="email"
+                          value={addCompEmail}
+                          onChange={(e) => setAddCompEmail(e.target.value)}
+                          placeholder="E-mail (opcional)"
                           className="min-h-[42px] rounded-xl border border-[#DADCE0] bg-white px-3 py-2"
                         />
                         <input
@@ -906,6 +1171,12 @@ export default function AdminPortalPage() {
                           onChange={(e) => setAddCompPhone(e.target.value)}
                           placeholder="Telefone (opcional)"
                           className="min-h-[42px] rounded-xl border border-[#DADCE0] bg-white px-3 py-2"
+                        />
+                        <input
+                          value={addCompAddr}
+                          onChange={(e) => setAddCompAddr(e.target.value)}
+                          placeholder="Endereço (opcional)"
+                          className="sm:col-span-2 min-h-[42px] rounded-xl border border-[#DADCE0] bg-white px-3 py-2"
                         />
                       </div>
                       <button
@@ -925,17 +1196,56 @@ export default function AdminPortalPage() {
                     </div>
                     <ul className="divide-y divide-[#E8EAED]">
                       {c.users.map((u) => (
-                        <li key={u.memberId} className="py-2 flex flex-wrap justify-between gap-2">
-                          <span className="min-w-0 break-all">
-                            <strong className="font-medium text-[#202124]">{u.name}</strong>{" "}
-                            <span className="text-[#5F6368]">({u.email})</span>
-                          </span>
-                          <span className="font-mono text-[#5F6368]">{u.role}</span>
+                        <li
+                          key={u.memberId}
+                          className="py-2.5 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <strong className="font-medium text-[#202124]">{u.name}</strong>
+                              <span className="rounded-full bg-white border border-[#E8EAED] px-2 py-0.5 font-mono text-[10px] text-[#5F6368]">
+                                {u.role}
+                              </span>
+                              {!u.isActive ? (
+                                <span className="rounded-full bg-[#FCE8E6] px-2 py-0.5 text-[10px] text-[#C5221F]">
+                                  Suspenso
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="text-[11px] text-[#5F6368] break-all">{u.email}</div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingUser({ workspaceId: c.workspace.id, user: u })
+                              }
+                              className="min-h-[32px] inline-flex items-center gap-1 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-2.5 py-1 text-[11px] font-medium text-[#202124] cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3 text-[#1A73E8]" />
+                              <span>Editar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setResettingUser({
+                                  workspaceId: c.workspace.id,
+                                  workspaceName: c.workspace.name,
+                                  workspacePhone: c.workspace.phone,
+                                  user: u,
+                                })
+                              }
+                              className="min-h-[32px] inline-flex items-center gap-1 rounded-full border border-[#C2E7FF] bg-[#E8F0FE] hover:bg-[#D2E3FC] px-2.5 py-1 text-[11px] font-medium text-[#1967D2] cursor-pointer"
+                            >
+                              <KeyRound className="h-3 w-3" />
+                              <span>Repor senha</span>
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>
                     <form
-                      onSubmit={(e) => handleInviteUser(c.workspace.id, e)}
+                      onSubmit={(e) => handleInviteUser(c, e)}
                       className="space-y-2.5 border-t border-[#E8EAED] pt-3"
                     >
                       <div className="font-medium text-[#202124]">Convidar utilizador</div>
@@ -996,6 +1306,82 @@ export default function AdminPortalPage() {
             ))}
           </ul>
         </div>
+      ) : null}
+
+      {/* Modais de Edição Completa e Reposição de Palavra-Passe */}
+      {editingClient ? (
+        <EditClientModal
+          workspace={editingClient.workspace}
+          license={editingClient.license}
+          onClose={() => setEditingClient(null)}
+          onSaved={({ workspaceName: wsName, phone: wsPhone, license: updatedLic, monthsUsed }) => {
+            setEditingClient(null);
+            setMsg({
+              type: "ok",
+              text: `Dados e licença de "${wsName}" actualizados (${updatedLic.planLabel}).`,
+            });
+            const waMsg = buildAdminLicenseUpdatedWhatsAppText({
+              workspaceName: wsName,
+              planType: updatedLic.planType,
+              durationMonths:
+                updatedLic.planType === "MONTHLY"
+                  ? monthsUsed ?? updatedLic.durationMonths ?? 1
+                  : undefined,
+              expiresAtLabel: updatedLic.expiresAt
+                ? formatDateAO(updatedLic.expiresAt)
+                : undefined,
+              loginUrl: getClientLoginUrl(),
+            });
+            setShareBanner({
+              title: `Cliente actualizado · ${updatedLic.planLabel}`,
+              copyLabel: "Copiar mensagem",
+              copyValue: waMsg,
+              whatsappMessage: waMsg,
+              whatsappPhone: wsPhone,
+            });
+            load();
+          }}
+        />
+      ) : null}
+
+      {editingCompany ? (
+        <EditCompanyModal
+          workspaceId={editingCompany.workspaceId}
+          company={editingCompany.company}
+          onClose={() => setEditingCompany(null)}
+          onSaved={(companyName) => {
+            setEditingCompany(null);
+            setMsg({
+              type: "ok",
+              text: `Dados da empresa "${companyName}" actualizados com sucesso.`,
+            });
+            load();
+          }}
+        />
+      ) : null}
+
+      {editingUser ? (
+        <EditUserModal
+          workspaceId={editingUser.workspaceId}
+          user={editingUser.user}
+          onClose={() => setEditingUser(null)}
+          onSaved={(summary) => {
+            setEditingUser(null);
+            setMsg({ type: "ok", text: summary });
+            load();
+          }}
+        />
+      ) : null}
+
+      {resettingUser ? (
+        <ResetUserPasswordModal
+          workspaceId={resettingUser.workspaceId}
+          workspaceName={resettingUser.workspaceName}
+          workspacePhone={resettingUser.workspacePhone}
+          user={resettingUser.user}
+          onClose={() => setResettingUser(null)}
+          onCompleted={handlePasswordResetCompleted}
+        />
       ) : null}
     </div>
   );
