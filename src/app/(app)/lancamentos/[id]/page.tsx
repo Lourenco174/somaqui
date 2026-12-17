@@ -6,8 +6,10 @@ import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   CheckCircle2,
+  FileSpreadsheet,
   FileText,
   Lock,
+  Printer,
   RotateCcw,
   Send,
   Trash2,
@@ -172,6 +174,22 @@ export default function EntryDetailPage() {
 
         {/* Acções conforme estado e permissões */}
         <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={`/api/entries/${entry.id}?format=pdf`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-3 py-2 text-xs font-medium text-[#202124] whitespace-nowrap transition-colors"
+          >
+            <Printer className="h-3.5 w-3.5 text-[#1A73E8]" aria-hidden="true" />
+            Imprimir PDF
+          </a>
+          <a
+            href={`/api/entries/${entry.id}?format=xlsx`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-3 py-2 text-xs font-medium text-[#202124] whitespace-nowrap transition-colors"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-[#188038]" aria-hidden="true" />
+            Excel (.xlsx)
+          </a>
           {entry.status === "DRAFT" ? (
             <>
               <button

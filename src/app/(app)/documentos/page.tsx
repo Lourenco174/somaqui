@@ -8,9 +8,11 @@ import {
   ArrowRight,
   Check,
   Download,
+  FileSpreadsheet,
   FileText,
   Info,
   Plus,
+  Printer,
   Search,
   X,
 } from "lucide-react";
@@ -224,6 +226,16 @@ function DocumentosInner() {
     URL.revokeObjectURL(url);
   }
 
+  function buildDocsExportHref(format: "pdf" | "xlsx"): string {
+    const qs = new URLSearchParams({ format });
+    if (companyFilter) qs.set("companyId", companyFilter);
+    if (statusFilter && statusFilter !== "ALL") qs.set("status", statusFilter);
+    if (typeFilter && typeFilter !== "ALL") qs.set("docType", typeFilter);
+    if (search.trim()) qs.set("search", search.trim());
+    if (onlyDuplicates) qs.set("duplicates", "true");
+    return `/api/documents?${qs.toString()}`;
+  }
+
   return (
     <div className="space-y-6">
       {/* Cabeçalho limpo estilo Google Drive */}
@@ -237,6 +249,22 @@ function DocumentosInner() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
+          <a
+            href={buildDocsExportHref("pdf")}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-3 py-1.5 text-xs font-medium text-[#202124] transition-colors whitespace-nowrap"
+          >
+            <Printer className="h-3.5 w-3.5 text-[#1A73E8]" aria-hidden="true" />
+            <span>PDF</span>
+          </a>
+          <a
+            href={buildDocsExportHref("xlsx")}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-3 py-1.5 text-xs font-medium text-[#202124] transition-colors whitespace-nowrap"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 text-[#188038]" aria-hidden="true" />
+            <span>Excel (.xlsx)</span>
+          </a>
           <button
             type="button"
             onClick={() =>
@@ -602,6 +630,24 @@ function DocumentosInner() {
                             Preparar lançamento
                           </Link>
                         ) : null}
+                        <a
+                          href={`/api/documents/${d.id}?format=pdf`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Imprimir PDF do documento"
+                          className="inline-flex items-center gap-1 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-2.5 py-1.5 text-[11px] font-medium text-[#202124] transition-colors"
+                        >
+                          <Printer className="h-3 w-3 text-[#1A73E8]" aria-hidden="true" />
+                          <span>PDF</span>
+                        </a>
+                        <a
+                          href={`/api/documents/${d.id}?format=xlsx`}
+                          title="Exportar documento para Excel"
+                          className="inline-flex items-center gap-1 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-2.5 py-1.5 text-[11px] font-medium text-[#202124] transition-colors"
+                        >
+                          <FileSpreadsheet className="h-3 w-3 text-[#188038]" aria-hidden="true" />
+                          <span>Excel</span>
+                        </a>
                       </div>
                     </div>
 
@@ -686,6 +732,25 @@ function DocumentosInner() {
                   <p className="text-xs text-[#444746]">{selectedDoc.notes}</p>
                 </>
               ) : null}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <a
+                href={`/api/documents/${selectedDoc.id}?format=pdf`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-3 py-2 text-xs font-medium text-[#202124] transition-colors"
+              >
+                <Printer className="h-3.5 w-3.5 text-[#1A73E8]" aria-hidden="true" />
+                <span>Imprimir PDF</span>
+              </a>
+              <a
+                href={`/api/documents/${selectedDoc.id}?format=xlsx`}
+                className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-3 py-2 text-xs font-medium text-[#202124] transition-colors"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5 text-[#188038]" aria-hidden="true" />
+                <span>Excel (.xlsx)</span>
+              </a>
             </div>
 
             {selectedDoc.status !== "POSTED" ? (

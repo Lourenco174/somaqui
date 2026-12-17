@@ -121,6 +121,7 @@ export async function listDocuments(
       workspaceId: documents.workspaceId,
       companyId: documents.companyId,
       companyName: companies.name,
+      companyNif: companies.nif,
       periodId: documents.periodId,
       periodName: accountingPeriods.name,
       docType: documents.docType,
@@ -149,6 +150,49 @@ export async function listDocuments(
     return rows.filter((r) => Boolean(r.duplicateOfDocumentId) && !r.duplicateReviewedAt);
   }
   return rows;
+}
+
+export async function getDocumentDetail(
+  db: AppDb,
+  ctx: AuthContext,
+  documentId: string
+) {
+  const [row] = await db
+    .select({
+      id: documents.id,
+      workspaceId: documents.workspaceId,
+      companyId: documents.companyId,
+      companyName: companies.name,
+      companyNif: companies.nif,
+      periodId: documents.periodId,
+      periodName: accountingPeriods.name,
+      docType: documents.docType,
+      docNumber: documents.docNumber,
+      docDate: documents.docDate,
+      description: documents.description,
+      amountMinor: documents.amountMinor,
+      currency: documents.currency,
+      status: documents.status,
+      assignedToUserId: documents.assignedToUserId,
+      assignedToName: users.name,
+      notes: documents.notes,
+      duplicateOfDocumentId: documents.duplicateOfDocumentId,
+      duplicateReason: documents.duplicateReason,
+      duplicateReviewedAt: documents.duplicateReviewedAt,
+      createdAt: documents.createdAt,
+    })
+    .from(documents)
+    .innerJoin(companies, eq(documents.companyId, companies.id))
+    .innerJoin(accountingPeriods, eq(documents.periodId, accountingPeriods.id))
+    .leftJoin(users, eq(documents.assignedToUserId, users.id))
+    .where(and(eq(documents.id, documentId), eq(documents.workspaceId, ctx.workspace.id)))
+    .limit(1);
+
+  if (!row) {
+    throw new NotFoundError("Documento não encontrado.");
+  }
+  await assertCompanyAccess(db, ctx, row.companyId);
+  return row;
 }
 
 export async function createDocument(

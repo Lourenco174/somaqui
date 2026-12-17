@@ -411,7 +411,7 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
   const generatedAt = new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC";
   const footerBase =
     doc.footerNote ??
-    "Emitido por Somaqui · Documento contabilístico/fiscal sujeito a validação profissional.";
+    "SOMAQUI · Um produto DISRUPTA · Documento contabilístico/fiscal sujeito a validação profissional.";
 
   for (let p = 0; p < totalPages; p++) {
     const pCmds = pages[p];

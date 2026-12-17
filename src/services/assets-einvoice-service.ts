@@ -13,6 +13,7 @@ import {
 } from "@/db/schema";
 import { assertCompanyAccess, assertRole, type AuthContext } from "@/lib/auth";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { AOA_NUM_FMT, generateExcelBuffer, minorToExcelNumber } from "@/lib/excel-export";
 import { formatKz } from "@/lib/money";
 import { generatePdfBuffer } from "@/lib/pdf-generator";
 import { recordAudit } from "./audit";
@@ -607,7 +608,11 @@ export async function upsertInventoryItem(
 export async function exportInventoryReport(
   db: AppDb,
   ctx: AuthContext,
-  params: { companyId: string; fiscalYear: number; format: "json" | "xml" | "csv" | "no_inventory_pdf" }
+  params: {
+    companyId: string;
+    fiscalYear: number;
+    format: "json" | "xml" | "csv" | "no_inventory_pdf" | "pdf" | "xlsx";
+  }
 ) {
   await assertCompanyAccess(db, ctx, params.companyId);
   const [[company], items] = await Promise.all([
@@ -627,6 +632,120 @@ export async function exportInventoryReport(
   if (!company) throw new NotFoundError("Empresa não encontrada.");
 
   const totalValueMinor = items.reduce((s, i) => s + i.totalValueMinor, 0);
+
+  if (params.format === "xlsx") {
+    const xlsx = await generateExcelBuffer({
+      sheetName: `Inventário ${params.fiscalYear}`,
+      title: `Mapa de Inventários / Existências — Exercício ${params.fiscalYear}`,
+      subtitle: "Circular n.º 05/GACA/GJ/DSF/AGT/2026 (Prazo: 15 de Fevereiro) · Valores em Kwanzas (AOA)",
+      companyName: company.name,
+      companyNif: company.nif,
+      periodLabel: `Exercício ${params.fiscalYear}`,
+      columns: [
+        { header: "Categoria", key: "category", width: 12, align: "center" },
+        { header: "Código", key: "productCode", width: 18 },
+        { header: "Descrição do Artigo", key: "description", width: 38 },
+        { header: "Conta PGCA", key: "accountCode", width: 14, align: "center" },
+        { header: "Unidade", key: "unit", width: 11, align: "center" },
+        { header: "Quantidade", key: "quantity", width: 15, align: "right", numFmt: "#,##0.000" },
+        { header: "Custo Unitário (AOA)", key: "unitCost", width: 20, align: "right", numFmt: AOA_NUM_FMT },
+        { header: "Valor Total (AOA)", key: "total", width: 20, align: "right", numFmt: AOA_NUM_FMT },
+      ],
+      rows: items.map((i) => ({
+        category: i.category,
+        productCode: i.productCode,
+        description: i.description,
+        accountCode: i.accountCode || "26.1",
+        unit: i.unitOfMeasure,
+        quantity: Number((i.quantityMilli / 1000).toFixed(3)),
+        unitCost: minorToExcelNumber(i.unitCostMinor),
+        total: minorToExcelNumber(i.totalValueMinor),
+      })),
+      totalsRow: {
+        category: "TOTAL",
+        productCode: `${items.length} art.`,
+        total: minorToExcelNumber(totalValueMinor),
+      },
+    });
+    return {
+      buffer: xlsx,
+      contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      filename: `somaqui-inventario-${company.nif}-${params.fiscalYear}.xlsx`,
+    };
+  }
+
+  if (params.format === "pdf") {
+    const pdf = generatePdfBuffer({
+      title: `Mapa de Inventários / Existências — Exercício ${params.fiscalYear}`,
+      subtitle: "Nos termos da Circular n.º 05/GACA/GJ/DSF/AGT/2026 (Prazo: 15 de Fevereiro) · Valores em Kwanzas (AOA)",
+      companyName: company.name,
+      companyNif: company.nif,
+      periodLabel: `Exercício ${params.fiscalYear}`,
+      footerNote: "SOMAQUI · Um produto DISRUPTA · Mapa de Inventários (AGT)",
+      orientation: "landscape",
+      sections: [
+        {
+          type: "kpis",
+          kpis: [
+            { label: "Total de Artigos", value: String(items.length) },
+            { label: "Valor Total de Existências", value: formatKz(totalValueMinor) },
+            { label: "Estado", value: items.length === 0 ? "Sem existências" : "Inventário valorizado" },
+          ],
+        },
+        {
+          type: "table",
+          columns: [
+            { header: "Cat.", width: 42, align: "center" },
+            { header: "Código", width: 88 },
+            { header: "Descrição", width: 242 },
+            { header: "Conta", width: 58, align: "center" },
+            { header: "Un.", width: 42, align: "center" },
+            { header: "Qtd.", width: 80, align: "right" },
+            { header: "Custo Unit. (Kz)", width: 100, align: "right" },
+            { header: "Valor Total (Kz)", width: 110, align: "right" },
+          ],
+          rows: [
+            ...items.map((i) => [
+              i.category,
+              i.productCode,
+              i.description,
+              i.accountCode || "26.1",
+              i.unitOfMeasure,
+              (i.quantityMilli / 1000).toFixed(3),
+              formatKz(i.unitCostMinor, { showCurrency: false }),
+              formatKz(i.totalValueMinor, { showCurrency: false }),
+            ]),
+            [
+              { text: "TOTAL", bold: true },
+              { text: `${items.length} artigo(s)`, bold: true },
+              "",
+              "",
+              "",
+              "",
+              "",
+              { text: formatKz(totalValueMinor, { showCurrency: false }), bold: true },
+            ],
+          ],
+        },
+        {
+          type: "signatures",
+          signatures: [
+            { role: "A Administração / Gerência", name: company.name, credential: `NIF ${company.nif}` },
+            {
+              role: "O Contabilista Responsável",
+              name: company.accountantName || "—",
+              credential: company.ocpcaNumber ? `OCPCA ${company.ocpcaNumber}` : "",
+            },
+          ],
+        },
+      ],
+    });
+    return {
+      buffer: pdf,
+      contentType: "application/pdf",
+      filename: `somaqui-inventario-${company.nif}-${params.fiscalYear}.pdf`,
+    };
+  }
 
   if (params.format === "no_inventory_pdf") {
     const pdf = generatePdfBuffer({

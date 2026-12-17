@@ -4,9 +4,11 @@ import React, { useMemo, useState } from "react";
 import {
   ArrowUpRight,
   Download,
+  FileSpreadsheet,
   Lock,
   Pencil,
   Plus,
+  Printer,
   RotateCcw,
   Search,
   Upload,
@@ -293,6 +295,20 @@ export function CompanyChartTab({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={`/api/accounts/export?companyId=${companyId}&format=pdf`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-3 py-1.5 text-xs font-semibold text-[#202124]"
+            >
+              <Printer className="h-3.5 w-3.5 text-[#1A73E8]" aria-hidden="true" /> PDF
+            </a>
+            <a
+              href={`/api/accounts/export?companyId=${companyId}&format=xlsx`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-3 py-1.5 text-xs font-semibold text-[#202124]"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[#188038]" aria-hidden="true" /> Excel (.xlsx)
+            </a>
             <a
               href={`/api/accounts/export?companyId=${companyId}&format=csv`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E1D7] bg-white hover:bg-[#FAF8F2] px-3 py-1.5 text-xs font-semibold text-[#17243A]"

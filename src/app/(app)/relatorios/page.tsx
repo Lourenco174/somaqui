@@ -3,7 +3,7 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, Download, FileCode2, Gauge, History } from "lucide-react";
+import { CheckCircle2, Download, FileCode2, FileSpreadsheet, Gauge, History, Printer } from "lucide-react";
 import { FinancialStatementsPanel } from "@/components/financial-statements-panel";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
@@ -242,7 +242,7 @@ function RelatoriosInner() {
 
   const companyPeriods = periods.filter((p) => p.companyId === companyId);
 
-  function buildCsvHref(): string | null {
+  function buildReportExportHref(format: "pdf" | "xlsx" | "csv"): string | null {
     if (
       !companyId ||
       tab === "audit" ||
@@ -251,7 +251,7 @@ function RelatoriosInner() {
       tab === "financial-statements"
     )
       return null;
-    const qs = new URLSearchParams({ companyId, format: "csv" });
+    const qs = new URLSearchParams({ companyId, format });
     if (periodId) qs.set("periodId", periodId);
     if (journalId) qs.set("journalId", journalId);
     if (tab === "ledger") {
@@ -266,7 +266,9 @@ function RelatoriosInner() {
     return `/api/reports/trial-balance?${qs}`;
   }
 
-  const csvHref = buildCsvHref();
+  const pdfHref = buildReportExportHref("pdf");
+  const xlsxHref = buildReportExportHref("xlsx");
+  const csvHref = buildReportExportHref("csv");
 
   return (
     <div ref={reportTopRef} className="space-y-6">
@@ -280,14 +282,32 @@ function RelatoriosInner() {
             navegação até ao lançamento e documento de origem.
           </p>
         </div>
-        {csvHref ? (
-          <a
-            href={csvHref}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-4 py-2 text-xs sm:text-sm font-medium text-white self-start whitespace-nowrap shrink-0"
-          >
-            <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Exportar CSV (UTF-8)
-          </a>
+        {pdfHref && xlsxHref && csvHref ? (
+          <div className="flex flex-wrap items-center gap-2 self-start shrink-0">
+            <a
+              href={pdfHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-4 py-2 text-xs sm:text-sm font-medium text-white whitespace-nowrap transition-colors"
+            >
+              <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Imprimir PDF
+            </a>
+            <a
+              href={xlsxHref}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-4 py-2 text-xs sm:text-sm font-medium text-[#202124] whitespace-nowrap transition-colors"
+            >
+              <FileSpreadsheet className="h-4 w-4 shrink-0 text-[#188038]" aria-hidden="true" />
+              Excel (.xlsx)
+            </a>
+            <a
+              href={csvHref}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-3.5 py-2 text-xs sm:text-sm font-medium text-[#5F6368] hover:text-[#202124] whitespace-nowrap transition-colors"
+            >
+              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+              CSV
+            </a>
+          </div>
         ) : null}
       </div>
 

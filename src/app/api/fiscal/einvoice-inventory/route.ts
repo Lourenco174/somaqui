@@ -15,22 +15,25 @@ export async function GET(req: NextRequest) {
     const companyId = req.nextUrl.searchParams.get("companyId");
     const moduleKind = req.nextUrl.searchParams.get("module") ?? "both";
     const fiscalYear = Number(req.nextUrl.searchParams.get("fiscalYear") ?? new Date().getFullYear());
-    const format = (req.nextUrl.searchParams.get("format") ?? "json") as
+    const format = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase() as
       | "json"
       | "xml"
       | "csv"
-      | "no_inventory_pdf";
+      | "no_inventory_pdf"
+      | "pdf"
+      | "xlsx";
 
     if (!companyId) throw new ValidationError("Indique companyId.");
 
     if (moduleKind === "inventory" && format !== "json") {
       const exp = await exportInventoryReport(db, ctx, { companyId, fiscalYear, format });
       if ("buffer" in exp && exp.buffer) {
+        const disp = format === "pdf" ? "inline" : "attachment";
         return new NextResponse(new Uint8Array(exp.buffer), {
           status: 200,
           headers: {
             "Content-Type": exp.contentType,
-            "Content-Disposition": `attachment; filename="${exp.filename}"`,
+            "Content-Disposition": `${disp}; filename="${exp.filename}"`,
             "Cache-Control": "no-store",
           },
         });

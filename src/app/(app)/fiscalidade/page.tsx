@@ -8,9 +8,11 @@ import {
   Calculator,
   Download,
   FileCheck2,
+  FileSpreadsheet,
   Landmark,
   Package,
   Plus,
+  Printer,
   Receipt,
   RefreshCw,
   Users,
@@ -852,7 +854,7 @@ export default function FiscalidadePage() {
                   {vatData.ruleVersion} · {vatData.legalReference}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <label className="text-xs text-[#5A6578]">
                   Pró-rata (%):
                   <input
@@ -864,6 +866,22 @@ export default function FiscalidadePage() {
                     className="ml-1.5 w-16 rounded border border-[#DCD6C8] px-2 py-1 text-xs"
                   />
                 </label>
+                <a
+                  href={`/api/fiscal/vat?companyId=${companyId}&periodId=${periodId}&proRataPct=${proRataPct}&format=pdf`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-3 py-1.5 text-xs font-medium text-[#202124] whitespace-nowrap transition-colors"
+                >
+                  <Printer className="h-3.5 w-3.5 text-[#1A73E8]" aria-hidden="true" />
+                  PDF (Mod. 7)
+                </a>
+                <a
+                  href={`/api/fiscal/vat?companyId=${companyId}&periodId=${periodId}&proRataPct=${proRataPct}&format=xlsx`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-3 py-1.5 text-xs font-medium text-[#202124] whitespace-nowrap transition-colors"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-[#188038]" aria-hidden="true" />
+                  Excel (.xlsx)
+                </a>
                 <button
                   type="button"
                   disabled={busy}
@@ -904,16 +922,27 @@ export default function FiscalidadePage() {
       {tab === "retencoes" ? (
         <div className="space-y-4">
           <form onSubmit={handleAddWithholding} className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Registar Retenção na Fonte / Auto-Faturação / IP / IAC / Selo</h2>
               {companyId ? (
-                <a
-                  href={`/api/fiscal/withholdings?companyId=${companyId}${periodId ? `&periodId=${periodId}` : ""}&format=pdf`}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCD6C8] px-3 py-1.5 text-xs font-medium hover:bg-[#FAF8F2]"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  Mapa & Comprovativos PDF
-                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`/api/fiscal/withholdings?companyId=${companyId}${periodId ? `&periodId=${periodId}` : ""}&format=pdf`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#DADCE0] bg-white px-3 py-1.5 text-xs font-medium text-[#202124] hover:bg-[#F8F9FA] whitespace-nowrap"
+                  >
+                    <Printer className="h-3.5 w-3.5 text-[#1A73E8]" aria-hidden="true" />
+                    Mapa &amp; Comprovativos PDF
+                  </a>
+                  <a
+                    href={`/api/fiscal/withholdings?companyId=${companyId}${periodId ? `&periodId=${periodId}` : ""}&format=xlsx`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#DADCE0] bg-white px-3 py-1.5 text-xs font-medium text-[#202124] hover:bg-[#F8F9FA] whitespace-nowrap"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-[#188038]" aria-hidden="true" />
+                    Excel (.xlsx)
+                  </a>
+                </div>
               ) : null}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end text-xs">
@@ -1359,21 +1388,37 @@ export default function FiscalidadePage() {
                       ) : null}
                       <a
                         href={`/api/fiscal/payroll?runId=${run.id}&pdfMode=MAPA_IRT_INSS`}
-                        className="rounded-full border border-[#DADCE0] bg-white px-3 py-1.5 hover:bg-[#F1F3F4] whitespace-nowrap"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full border border-[#DADCE0] bg-white px-3 py-1.5 hover:bg-[#F1F3F4] whitespace-nowrap"
                       >
+                        <Printer className="h-3 w-3 text-[#1A73E8]" aria-hidden="true" />
                         Mapa IRT/INSS PDF
                       </a>
                       <a
                         href={`/api/fiscal/payroll?runId=${run.id}&pdfMode=RECIBOS`}
-                        className="rounded-full border border-[#DADCE0] bg-white px-3 py-1.5 hover:bg-[#F1F3F4] whitespace-nowrap"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full border border-[#DADCE0] bg-white px-3 py-1.5 hover:bg-[#F1F3F4] whitespace-nowrap"
                       >
+                        <Printer className="h-3 w-3 text-[#1A73E8]" aria-hidden="true" />
                         Recibos PDF
                       </a>
                       <a
                         href={`/api/fiscal/payroll?runId=${run.id}&pdfMode=MODELO_2`}
-                        className="rounded-full border border-[#DADCE0] bg-white px-3 py-1.5 hover:bg-[#F1F3F4] whitespace-nowrap"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full border border-[#DADCE0] bg-white px-3 py-1.5 hover:bg-[#F1F3F4] whitespace-nowrap"
                       >
+                        <Printer className="h-3 w-3 text-[#1A73E8]" aria-hidden="true" />
                         Modelo 2 PDF
+                      </a>
+                      <a
+                        href={`/api/fiscal/payroll?runId=${run.id}&format=xlsx`}
+                        className="inline-flex items-center gap-1 rounded-full border border-[#DADCE0] bg-white px-3 py-1.5 hover:bg-[#F1F3F4] whitespace-nowrap"
+                      >
+                        <FileSpreadsheet className="h-3 w-3 text-[#188038]" aria-hidden="true" />
+                        Excel (.xlsx)
                       </a>
                     </div>
                   </div>
@@ -1457,7 +1502,29 @@ export default function FiscalidadePage() {
       {tab === "industrial" ? (
         <div className="space-y-4">
           <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4">
-            <h2 className="text-sm font-semibold">Apuramento de Imposto Industrial — Exercício {fiscalYear}</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Apuramento de Imposto Industrial — Exercício {fiscalYear}</h2>
+              {companyId ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`/api/fiscal/industrial-tax?companyId=${companyId}&fiscalYear=${fiscalYear}&format=pdf`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#DADCE0] bg-white px-3 py-1.5 text-xs font-medium text-[#202124] hover:bg-[#F8F9FA] whitespace-nowrap"
+                  >
+                    <Printer className="h-3.5 w-3.5 text-[#1A73E8]" aria-hidden="true" />
+                    Modelo 1 PDF
+                  </a>
+                  <a
+                    href={`/api/fiscal/industrial-tax?companyId=${companyId}&fiscalYear=${fiscalYear}&format=xlsx`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#DADCE0] bg-white px-3 py-1.5 text-xs font-medium text-[#202124] hover:bg-[#F8F9FA] whitespace-nowrap"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-[#188038]" aria-hidden="true" />
+                    Excel (.xlsx)
+                  </a>
+                </div>
+              ) : null}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end text-xs">
               <label className="space-y-1">
                 <span className="block font-medium text-slate-700">Multas e coimas não dedutíveis (Kz)</span>
@@ -1617,13 +1684,24 @@ export default function FiscalidadePage() {
                   Amortizar Mês + Rascunho 73/18
                 </button>
                 {companyId ? (
-                  <a
-                    href={`/api/fiscal/fixed-assets?companyId=${companyId}&format=pdf`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#DCD6C8] px-3 py-1.5 text-xs whitespace-nowrap"
-                  >
-                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                    Mapa PDF
-                  </a>
+                  <>
+                    <a
+                      href={`/api/fiscal/fixed-assets?companyId=${companyId}&format=pdf`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#DADCE0] bg-white px-3 py-1.5 text-xs font-medium text-[#202124] hover:bg-[#F8F9FA] whitespace-nowrap"
+                    >
+                      <Printer className="h-3.5 w-3.5 text-[#1A73E8]" aria-hidden="true" />
+                      Mapa PDF
+                    </a>
+                    <a
+                      href={`/api/fiscal/fixed-assets?companyId=${companyId}&format=xlsx`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#DADCE0] bg-white px-3 py-1.5 text-xs font-medium text-[#202124] hover:bg-[#F8F9FA] whitespace-nowrap"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-[#188038]" aria-hidden="true" />
+                      Excel (.xlsx)
+                    </a>
+                  </>
                 ) : null}
               </div>
             </div>
@@ -1793,6 +1871,22 @@ export default function FiscalidadePage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Ficheiro de Inventários (Circular 05/2026 · 15 Fev)</h2>
               <div className="flex flex-wrap gap-1.5 text-xs">
+                <a
+                  href={`/api/fiscal/einvoice-inventory?companyId=${companyId}&module=inventory&fiscalYear=${fiscalYear}&format=pdf`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded border border-[#DADCE0] bg-white px-2.5 py-1 text-[#202124] hover:bg-[#F8F9FA]"
+                >
+                  <Printer className="h-3 w-3 text-[#1A73E8]" aria-hidden="true" />
+                  Mapa PDF
+                </a>
+                <a
+                  href={`/api/fiscal/einvoice-inventory?companyId=${companyId}&module=inventory&fiscalYear=${fiscalYear}&format=xlsx`}
+                  className="inline-flex items-center gap-1 rounded border border-[#DADCE0] bg-white px-2.5 py-1 text-[#202124] hover:bg-[#F8F9FA]"
+                >
+                  <FileSpreadsheet className="h-3 w-3 text-[#188038]" aria-hidden="true" />
+                  Excel (.xlsx)
+                </a>
                 <a
                   href={`/api/fiscal/einvoice-inventory?companyId=${companyId}&module=inventory&fiscalYear=${fiscalYear}&format=xml`}
                   className="rounded border border-[#DCD6C8] px-2.5 py-1 hover:bg-[#FAF8F2]"

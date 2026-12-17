@@ -1269,28 +1269,102 @@ export async function exportFinancialStatementFile(params: {
 
   if (params.format === "xlsx") {
     const wb = new ExcelJS.Workbook();
-    wb.creator = "Somaqui Contabilidade Angola";
+    wb.creator = "SOMAQUI · DISRUPTA";
+    wb.created = new Date();
     const ws = wb.addWorksheet("Demonstração");
-    ws.addRow([params.title]);
-    ws.addRow([`Entidade: ${params.company.name} | NIF: ${params.company.nif} | Período: ${params.periodLabel} | Unidade: ${params.unit === "THOUSANDS" ? "Milhares de Kz" : "AOA (Kz)"}`]);
+    const colCount = 7;
+
+    const titleRow = ws.addRow([params.title]);
+    titleRow.font = { name: "Arial", size: 14, bold: true, color: { argb: "FF1A73E8" } };
+    titleRow.height = 24;
+    ws.mergeCells(1, 1, 1, colCount);
+
+    const metaRow = ws.addRow([
+      `Entidade: ${params.company.name}  ·  NIF: ${params.company.nif}  ·  Período: ${params.periodLabel}  ·  Unidade: ${
+        params.unit === "THOUSANDS" ? "Milhares de Kz" : "AOA (Kz)"
+      }`,
+    ]);
+    metaRow.font = { name: "Arial", size: 10, color: { argb: "FF5F6368" } };
+    metaRow.height = 18;
+    ws.mergeCells(2, 1, 2, colCount);
+
     ws.addRow([]);
+
     const hdr = ws.addRow(["Código", "Rubrica", "Nota", "Período N", "Período N-1", "Variação", "Var. %"]);
-    hdr.font = { bold: true };
+    hdr.height = 22;
+    hdr.eachCell((cell, colNumber) => {
+      cell.font = { name: "Arial", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A73E8" } };
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: colNumber >= 4 ? "right" : colNumber === 3 ? "center" : "left",
+        wrapText: true,
+      };
+      cell.border = {
+        top: { style: "thin", color: { argb: "FF1557B0" } },
+        bottom: { style: "thin", color: { argb: "FF1557B0" } },
+        left: { style: "thin", color: { argb: "FF4285F4" } },
+        right: { style: "thin", color: { argb: "FF4285F4" } },
+      };
+    });
+
     const divisor = params.unit === "THOUSANDS" ? 100_000 : 100;
-    for (const l of params.lines) {
+    params.lines.forEach((l, idx) => {
       const r = ws.addRow([
         l.code,
         l.label,
         l.noteRef ?? "",
-        Number((l.currentMinor / divisor).toFixed(2)),
-        Number((l.priorMinor / divisor).toFixed(2)),
-        Number((l.variationMinor / divisor).toFixed(2)),
+        l.isSectionHeader ? "" : Number((l.currentMinor / divisor).toFixed(2)),
+        l.isSectionHeader ? "" : Number((l.priorMinor / divisor).toFixed(2)),
+        l.isSectionHeader ? "" : Number((l.variationMinor / divisor).toFixed(2)),
         l.variationPct !== null ? `${l.variationPct}%` : "—",
       ]);
-      if (l.isTotal || l.isSubtotal || l.isSectionHeader) {
-        r.font = { bold: true };
-      }
-    }
+      r.height = l.isTotal || l.isSubtotal ? 21 : 19;
+      const isSection = Boolean(l.isSectionHeader);
+      const isTotalLike = Boolean(l.isTotal || l.isSubtotal);
+      const isAlt = !isSection && !isTotalLike && idx % 2 === 1;
+
+      r.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+        cell.font = {
+          name: "Arial",
+          size: 10,
+          bold: isSection || isTotalLike,
+          color: { argb: isSection ? "FF1967D2" : "FF202124" },
+        };
+        cell.alignment = {
+          vertical: "middle",
+          horizontal: colNumber >= 4 ? "right" : colNumber === 3 ? "center" : "left",
+        };
+        if (colNumber >= 4 && colNumber <= 6 && typeof cell.value === "number") {
+          cell.numFmt = "#,##0.00";
+        }
+        if (isTotalLike) {
+          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8F0FE" } };
+          cell.border = {
+            top: { style: "thin", color: { argb: "FF1A73E8" } },
+            bottom: { style: l.isTotal ? "double" : "thin", color: { argb: "FF1A73E8" } },
+          };
+        } else if (isSection) {
+          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF1F3F4" } };
+          cell.border = {
+            bottom: { style: "thin", color: { argb: "FFDADCE0" } },
+          };
+        } else {
+          if (isAlt) {
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8F9FA" } };
+          }
+          cell.border = {
+            bottom: { style: "thin", color: { argb: "FFDADCE0" } },
+          };
+        }
+      });
+    });
+
+    ws.addRow([]);
+    const footRow = ws.addRow(["SOMAQUI · Um produto DISRUPTA"]);
+    footRow.font = { name: "Arial", size: 9, italic: true, color: { argb: "FF5F6368" } };
+    ws.mergeCells(footRow.number, 1, footRow.number, colCount);
+
     ws.columns = [
       { width: 12 },
       { width: 52 },
@@ -1300,6 +1374,7 @@ export async function exportFinancialStatementFile(params: {
       { width: 18 },
       { width: 10 },
     ];
+    ws.views = [{ state: "frozen", ySplit: 4 }];
     const arr = await wb.xlsx.writeBuffer();
     return {
       buffer: Buffer.from(arr),
