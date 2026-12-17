@@ -14,20 +14,32 @@ interface QuickItem {
 }
 
 const STATIC_COMMANDS: QuickItem[] = [
-  { id: "nav-home", group: "Navegação", label: "Visão geral / Carteira", hint: "/", href: "/" },
-  { id: "nav-fecho", group: "Navegação", label: "Fecho Mensal Multiempresa", hint: "/fecho", href: "/fecho" },
-  { id: "nav-copilot", group: "Automação IA", label: "Copilot de Auditoria e Perguntas", hint: "/copilot", href: "/copilot" },
-  { id: "nav-fiscal", group: "Fiscalidade AO", label: "Fiscalidade AO (DP IVA, IRT 2026, Modelo 1, Activos)", hint: "/fiscalidade", href: "/fiscalidade" },
-  { id: "nav-lanc", group: "Acções rápidas", label: "Lançamentos & Grelha Rápida (Excel / Split IVA)", hint: "/lancamentos", href: "/lancamentos" },
-  { id: "nav-docs", group: "Acções rápidas", label: "Documentos & Cofre Digital OCR/QR", hint: "/documentos", href: "/documentos" },
-  { id: "nav-recon", group: "Automação", label: "Reconciliação Bancária (Bancos Angolanos)", hint: "/reconciliacao", href: "/reconciliacao" },
-  { id: "nav-esc", group: "Gestão", label: "Escritório, Calendário Fiscal Vivo & Portal Cliente", hint: "/escritorio", href: "/escritorio" },
-  { id: "nav-mig", group: "Automação", label: "Migração, SAF-T Faturação & Contabilidade", hint: "/migracao", href: "/migracao" },
-  { id: "nav-rel", group: "Relatórios", label: "Demonstrações Financeiras (Balanço, DR, DFC, Notas)", hint: "/relatorios?tab=financial-statements", href: "/relatorios?tab=financial-statements" },
-  { id: "nav-saft", group: "Relatórios", label: "Exportar & Validar SAF-T (AO) XML", hint: "/relatorios?tab=saft", href: "/relatorios?tab=saft" },
-  { id: "nav-emp", group: "Gestão", label: "Empresas-clientes & Cadastro Fiscal", hint: "/empresas", href: "/empresas" },
-  { id: "nav-tar", group: "Gestão", label: "Tarefas do Escritório", hint: "/tarefas", href: "/tarefas" },
-  { id: "nav-eq", group: "Gestão", label: "Equipa, Permissões & Segregação", hint: "/equipa", href: "/equipa" },
+  { id: "nav-home", group: "Início", label: "Painel Inicial & Mapa de Áreas", hint: "/ · Atalhos e empresas", href: "/" },
+  { id: "nav-fecho-mensal", group: "Fechos", label: "Fecho Mensal Multiempresa", hint: "/fecho?tab=mensal · Checklist e bloqueios", href: "/fecho?tab=mensal" },
+  { id: "nav-fecho-anual", group: "Fechos", label: "Fecho Anual / Encerramento de Exercício (6/7 → 88 → 81)", hint: "/fecho?tab=anual · Resultados e novo ano", href: "/fecho?tab=anual" },
+  { id: "nav-docs", group: "Dia-a-Dia", label: "Facturas & Documentos (Cofre OCR / QR)", hint: "/documentos · Carregar e lançar em 1 clique", href: "/documentos" },
+  { id: "nav-lanc", group: "Dia-a-Dia", label: "Lançamentos & Grelha Rápida (Excel / Split IVA)", hint: "/lancamentos · Diário e aprovação", href: "/lancamentos" },
+  { id: "nav-recon", group: "Dia-a-Dia", label: "Extractos & Reconciliação Bancária", hint: "/reconciliacao · 9 bancos angolanos", href: "/reconciliacao" },
+  { id: "nav-mig", group: "Dia-a-Dia", label: "Importar Dados (Excel, CSV, SAF-T Faturação)", hint: "/migracao · Migrar saldos e lotes", href: "/migracao" },
+  { id: "nav-iva", group: "Impostos & Folha", label: "DP IVA Modelo 7 & Reconciliação AGT", hint: "/fiscalidade?tab=iva · Apuramento IVA", href: "/fiscalidade?tab=iva" },
+  { id: "nav-folha", group: "Impostos & Folha", label: "Folha Salarial (Salários, IRT 2026, INSS, Recibos, Mod. 2)", hint: "/fiscalidade?tab=folha · Processar salários", href: "/fiscalidade?tab=folha" },
+  { id: "nav-ret", group: "Impostos & Folha", label: "Retenções na Fonte (6,5% / IP / IAC / Selo)", hint: "/fiscalidade?tab=retencoes · Mapa e PDF/Excel", href: "/fiscalidade?tab=retencoes" },
+  { id: "nav-ii", group: "Impostos & Folha", label: "Imposto Industrial (Modelo 1 / Prejuízos / Crédito 6,5%)", hint: "/fiscalidade?tab=industrial · Cálculo anual", href: "/fiscalidade?tab=industrial" },
+  { id: "nav-activos", group: "Impostos & Folha", label: "Activos Fixos & Amortizações (DP 207/15)", hint: "/fiscalidade?tab=activos · Imobilizado", href: "/fiscalidade?tab=activos" },
+  { id: "nav-inv", group: "Impostos & Folha", label: "Inventários / Existências & E-Fatura", hint: "/fiscalidade?tab=efatura · Circular 05/2026", href: "/fiscalidade?tab=efatura" },
+  { id: "nav-tabelas", group: "Impostos & Folha", label: "Tabelas Fiscais & Câmbios BNA", hint: "/fiscalidade?tab=tabelas · IRT, INSS, USD/EUR", href: "/fiscalidade?tab=tabelas" },
+  { id: "nav-tb", group: "Mapas & Relatórios", label: "Balancete de Verificação", hint: "/relatorios?tab=trial-balance · PDF, Excel, CSV", href: "/relatorios?tab=trial-balance" },
+  { id: "nav-ledger", group: "Mapas & Relatórios", label: "Extracto de Razão por Conta", hint: "/relatorios?tab=ledger · Movimentos da conta", href: "/relatorios?tab=ledger" },
+  { id: "nav-journal", group: "Mapas & Relatórios", label: "Diário Geral de Lançamentos", hint: "/relatorios?tab=journal · Diário oficial", href: "/relatorios?tab=journal" },
+  { id: "nav-df", group: "Mapas & Relatórios", label: "Balanço, Demonstração de Resultados & Fluxos de Caixa (PGCA)", hint: "/relatorios?tab=financial-statements · PDF assinável", href: "/relatorios?tab=financial-statements" },
+  { id: "nav-saft", group: "Mapas & Relatórios", label: "Exportar & Validar SAF-T (AO) XML", hint: "/relatorios?tab=saft · Validação XSD AGT", href: "/relatorios?tab=saft" },
+  { id: "nav-emp", group: "Escritório", label: "Empresas, Plano de Contas PGCA & Períodos", hint: "/empresas · Cadastro fiscal", href: "/empresas" },
+  { id: "nav-esc", group: "Escritório", label: "Calendário Fiscal AGT & Prazos", hint: "/escritorio?tab=calendario · Obrigações mensais e anuais", href: "/escritorio?tab=calendario" },
+  { id: "nav-portal", group: "Escritório", label: "Portal do Empresário (WhatsApp)", hint: "/escritorio?tab=portal · Link seguro do cliente", href: "/escritorio?tab=portal" },
+  { id: "nav-exec", group: "Escritório", label: "Relatório Executivo 1-Clique", hint: "/escritorio?tab=executivo · Resumo para o cliente", href: "/escritorio?tab=executivo" },
+  { id: "nav-tar", group: "Escritório", label: "Tarefas do Escritório", hint: "/tarefas · Prazos e entregas", href: "/tarefas" },
+  { id: "nav-copilot", group: "Escritório", label: "Assistente de Auditoria (IA)", hint: "/copilot · Alertas e perguntas", href: "/copilot" },
+  { id: "nav-eq", group: "Escritório", label: "Equipa, Permissões & Segregação", hint: "/equipa · Utilizadores", href: "/equipa" },
 ];
 
 export function CommandPalette({
@@ -141,7 +153,7 @@ export function CommandPalette({
       >
         <span className="flex items-center gap-2 min-w-0">
           <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span className="truncate font-normal">Pesquisar...</span>
+          <span className="truncate font-normal">Ir para... (IVA, Folha, Balanço, Fecho)</span>
         </span>
         <kbd className="hidden md:inline-flex shrink-0 rounded px-1.5 py-0.5 text-[10px] font-mono border bg-white dark:bg-[#05070B] border-[#DFE4EC] dark:border-[#1E2738] text-[#525E70] dark:text-[#8B95A5]">
           Ctrl K

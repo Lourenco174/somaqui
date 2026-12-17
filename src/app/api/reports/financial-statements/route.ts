@@ -19,6 +19,8 @@ export async function GET(req: NextRequest) {
 
     const companyId = req.nextUrl.searchParams.get("companyId");
     const periodId = req.nextUrl.searchParams.get("periodId") ?? undefined;
+    const rawFiscalYear = req.nextUrl.searchParams.get("fiscalYear");
+    const fiscalYear = rawFiscalYear ? Number(rawFiscalYear) : undefined;
     const statement = req.nextUrl.searchParams.get("statement") ?? "balance_sheet";
     const format = (req.nextUrl.searchParams.get("format") ?? "json") as "json" | "pdf" | "xlsx" | "csv";
     const unit = (req.nextUrl.searchParams.get("unit") ?? "AOA") === "THOUSANDS" ? "THOUSANDS" : "AOA";
@@ -36,7 +38,12 @@ export async function GET(req: NextRequest) {
     }
 
     if (statement === "comparative_tb") {
-      const data = await getComparativeTrialBalance(db, ctx, { companyId, periodId, stage });
+      const data = await getComparativeTrialBalance(db, ctx, {
+        companyId,
+        periodId,
+        fiscalYear,
+        stage,
+      });
       return NextResponse.json(data);
     }
 
@@ -46,15 +53,39 @@ export async function GET(req: NextRequest) {
       | Awaited<ReturnType<typeof getCashFlowReport>>;
 
     if (statement === "income_nature") {
-      report = await getIncomeStatementReport(db, ctx, { companyId, periodId, mode: "NATURE", unit });
+      report = await getIncomeStatementReport(db, ctx, {
+        companyId,
+        periodId,
+        fiscalYear,
+        mode: "NATURE",
+        unit,
+      });
     } else if (statement === "income_function") {
-      report = await getIncomeStatementReport(db, ctx, { companyId, periodId, mode: "FUNCTION", unit });
+      report = await getIncomeStatementReport(db, ctx, {
+        companyId,
+        periodId,
+        fiscalYear,
+        mode: "FUNCTION",
+        unit,
+      });
     } else if (statement === "cash_flow_direct") {
-      report = await getCashFlowReport(db, ctx, { companyId, periodId, method: "DIRECT", unit });
+      report = await getCashFlowReport(db, ctx, {
+        companyId,
+        periodId,
+        fiscalYear,
+        method: "DIRECT",
+        unit,
+      });
     } else if (statement === "cash_flow_indirect") {
-      report = await getCashFlowReport(db, ctx, { companyId, periodId, method: "INDIRECT", unit });
+      report = await getCashFlowReport(db, ctx, {
+        companyId,
+        periodId,
+        fiscalYear,
+        method: "INDIRECT",
+        unit,
+      });
     } else {
-      report = await getBalanceSheetReport(db, ctx, { companyId, periodId, unit });
+      report = await getBalanceSheetReport(db, ctx, { companyId, periodId, fiscalYear, unit });
     }
 
     if (format === "pdf" || format === "xlsx" || format === "csv") {

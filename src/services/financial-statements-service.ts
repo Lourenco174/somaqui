@@ -173,7 +173,8 @@ async function resolveRangeForCompany(
   db: AppDb,
   workspaceId: string,
   companyId: string,
-  periodId?: string
+  periodId?: string,
+  fiscalYear?: number
 ) {
   const [company] = await db
     .select()
@@ -205,7 +206,10 @@ async function resolveRangeForCompany(
     periodLabel = period.name;
     periodRowId = period.id;
   } else {
-    const nowYear = new Date().getFullYear();
+    const nowYear =
+      fiscalYear && Number.isInteger(fiscalYear) && fiscalYear >= 2000 && fiscalYear <= 2100
+        ? fiscalYear
+        : new Date().getFullYear();
     startDate = `${nowYear}-01-01`;
     endDate = `${nowYear}-12-31`;
     periodLabel = `Exercício ${nowYear}`;
@@ -277,10 +281,16 @@ function makeLine(
 export async function getBalanceSheetReport(
   db: AppDb,
   ctx: AuthContext,
-  params: { companyId: string; periodId?: string; unit?: "AOA" | "THOUSANDS" }
+  params: { companyId: string; periodId?: string; fiscalYear?: number; unit?: "AOA" | "THOUSANDS" }
 ) {
   await assertCompanyAccess(db, ctx, params.companyId);
-  const ctxRange = await resolveRangeForCompany(db, ctx.workspace.id, params.companyId, params.periodId);
+  const ctxRange = await resolveRangeForCompany(
+    db,
+    ctx.workspace.id,
+    params.companyId,
+    params.periodId,
+    params.fiscalYear
+  );
 
   const [curSnaps, priSnaps] = await Promise.all([
     getAccountBalanceSnapshots(db, ctx.workspace.id, params.companyId, ctxRange.startDate, ctxRange.endDate),
@@ -484,13 +494,20 @@ export async function getIncomeStatementReport(
   params: {
     companyId: string;
     periodId?: string;
+    fiscalYear?: number;
     mode?: "NATURE" | "FUNCTION";
     unit?: "AOA" | "THOUSANDS";
   }
 ) {
   await assertCompanyAccess(db, ctx, params.companyId);
   const mode = params.mode ?? "NATURE";
-  const ctxRange = await resolveRangeForCompany(db, ctx.workspace.id, params.companyId, params.periodId);
+  const ctxRange = await resolveRangeForCompany(
+    db,
+    ctx.workspace.id,
+    params.companyId,
+    params.periodId,
+    params.fiscalYear
+  );
 
   const [curSnaps, priSnaps] = await Promise.all([
     getAccountBalanceSnapshots(db, ctx.workspace.id, params.companyId, ctxRange.startDate, ctxRange.endDate, {
@@ -624,17 +641,29 @@ export async function getCashFlowReport(
   params: {
     companyId: string;
     periodId?: string;
+    fiscalYear?: number;
     method?: "DIRECT" | "INDIRECT";
     unit?: "AOA" | "THOUSANDS";
   }
 ) {
   await assertCompanyAccess(db, ctx, params.companyId);
   const method = params.method ?? "INDIRECT";
-  const ctxRange = await resolveRangeForCompany(db, ctx.workspace.id, params.companyId, params.periodId);
+  const ctxRange = await resolveRangeForCompany(
+    db,
+    ctx.workspace.id,
+    params.companyId,
+    params.periodId,
+    params.fiscalYear
+  );
 
   const [curSnaps, dr] = await Promise.all([
     getAccountBalanceSnapshots(db, ctx.workspace.id, params.companyId, ctxRange.startDate, ctxRange.endDate),
-    getIncomeStatementReport(db, ctx, { companyId: params.companyId, periodId: params.periodId, mode: "NATURE" }),
+    getIncomeStatementReport(db, ctx, {
+      companyId: params.companyId,
+      periodId: params.periodId,
+      fiscalYear: params.fiscalYear,
+      mode: "NATURE",
+    }),
   ]);
 
   const cashSnaps = curSnaps.filter((s) => matchesAnyPrefix(s.code, ["43", "45"]));
@@ -1037,10 +1066,21 @@ export async function saveFinancialStatementNote(
 export async function getComparativeTrialBalance(
   db: AppDb,
   ctx: AuthContext,
-  params: { companyId: string; periodId?: string; stage?: "BEFORE_CLOSING" | "AFTER_CLOSING" }
+  params: {
+    companyId: string;
+    periodId?: string;
+    fiscalYear?: number;
+    stage?: "BEFORE_CLOSING" | "AFTER_CLOSING";
+  }
 ) {
   await assertCompanyAccess(db, ctx, params.companyId);
-  const ctxRange = await resolveRangeForCompany(db, ctx.workspace.id, params.companyId, params.periodId);
+  const ctxRange = await resolveRangeForCompany(
+    db,
+    ctx.workspace.id,
+    params.companyId,
+    params.periodId,
+    params.fiscalYear
+  );
   const excludeClosing = params.stage === "BEFORE_CLOSING";
 
   const [curSnaps, priSnaps] = await Promise.all([

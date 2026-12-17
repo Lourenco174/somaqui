@@ -272,6 +272,7 @@ export async function getTrialBalance(
   params: {
     companyId: string;
     periodId?: string;
+    fiscalYear?: number;
     journalId?: string;
   }
 ) {
@@ -298,6 +299,14 @@ export async function getTrialBalance(
     period = { id: p.id, name: p.name, startDate: p.startDate, endDate: p.endDate, status: p.status };
     startDate = p.startDate;
     endDate = p.endDate;
+  } else if (
+    params.fiscalYear &&
+    Number.isInteger(params.fiscalYear) &&
+    params.fiscalYear >= 2000 &&
+    params.fiscalYear <= 2100
+  ) {
+    startDate = `${params.fiscalYear}-01-01`;
+    endDate = `${params.fiscalYear}-12-31`;
   }
 
   const [companyRow, companyAccounts] = await Promise.all([

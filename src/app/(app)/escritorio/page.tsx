@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Calendar,
   CheckCircle2,
@@ -20,8 +21,21 @@ import { pickDefaultPeriod } from "@/lib/periods";
 
 type TabId = "calendario" | "rentabilidade" | "executivo" | "portal" | "onboarding";
 
-export default function EscritorioPage() {
-  const [tab, setTab] = useState<TabId>("calendario");
+function EscritorioInner() {
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get("tab") as TabId | null;
+  const [tab, setTab] = useState<TabId>(
+    initialTab && ["calendario", "rentabilidade", "executivo", "portal", "onboarding"].includes(initialTab)
+      ? initialTab
+      : "calendario"
+  );
+
+  useEffect(() => {
+    const urlTab = searchParams.get("tab") as TabId | null;
+    if (urlTab && ["calendario", "rentabilidade", "executivo", "portal", "onboarding"].includes(urlTab)) {
+      setTab(urlTab);
+    }
+  }, [searchParams]);
   const [companies, setCompanies] = useState<any[]>([]);
   const [companyId, setCompanyId] = useState("");
   const [periods, setPeriods] = useState<any[]>([]);
@@ -710,5 +724,13 @@ export default function EscritorioPage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+export default function EscritorioPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-[#5A6578]">A carregar Escritório &amp; Prazos...</div>}>
+      <EscritorioInner />
+    </Suspense>
   );
 }

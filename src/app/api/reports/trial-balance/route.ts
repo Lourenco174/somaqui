@@ -17,16 +17,20 @@ export async function GET(request: Request) {
     }
 
     const format = (searchParams.get("format") ?? "json").toLowerCase();
+    const rawYear = searchParams.get("fiscalYear");
+    const fiscalYear = rawYear ? Number(rawYear) : undefined;
     const [company, report] = await Promise.all([
       assertCompanyAccess(db, ctx, companyId),
       getTrialBalance(db, ctx, {
         companyId,
         periodId: searchParams.get("periodId") ?? undefined,
+        fiscalYear,
         journalId: searchParams.get("journalId") ?? undefined,
       }),
     ]);
 
-    const periodLabel = report.period?.name ?? "Todos os períodos";
+    const periodLabel =
+      report.period?.name ?? (fiscalYear ? `Exercício ${fiscalYear}` : "Todos os períodos");
 
     if (format === "xlsx") {
       const xlsx = await generateExcelBuffer({

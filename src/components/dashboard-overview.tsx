@@ -1,6 +1,15 @@
 import React from "react";
 import Link from "next/link";
-import { ArrowRight, BarChart3, Building2, FileUp, Plus } from "lucide-react";
+import {
+  ArrowRight,
+  BarChart3,
+  BookOpen,
+  Building2,
+  CalendarCheck2,
+  FileUp,
+  Landmark,
+  Plus,
+} from "lucide-react";
 import { getDb } from "@/db";
 import type { AuthContext } from "@/lib/auth";
 import { formatDateTimeAO } from "@/lib/format";
@@ -80,7 +89,14 @@ export async function DashboardOverview({ ctx }: { ctx: AuthContext }) {
             className="h-9 inline-flex items-center justify-center gap-1.5 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-3.5 text-xs font-medium text-[#090D14] dark:text-[#E2E8F0] transition-colors"
           >
             <BarChart3 className="h-3.5 w-3.5 text-[#525E70] dark:text-[#8B95A5]" aria-hidden="true" />
-            Relatórios
+            Mapas &amp; Balancete
+          </Link>
+          <Link
+            href="/fecho?tab=anual"
+            className="h-9 inline-flex items-center justify-center gap-1.5 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-3.5 text-xs font-medium text-[#090D14] dark:text-[#E2E8F0] transition-colors"
+          >
+            <CalendarCheck2 className="h-3.5 w-3.5 text-[#1A73E8]" aria-hidden="true" />
+            Fecho Anual
           </Link>
         </div>
       </div>
@@ -114,6 +130,99 @@ export async function DashboardOverview({ ctx }: { ctx: AuthContext }) {
             </p>
           </Link>
         ))}
+      </section>
+
+      {/* Mapa Explícito das Áreas do Contabilista */}
+      <section aria-label="Mapa explícito de áreas" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-xs font-mono font-semibold uppercase tracking-widest text-[#525E70] dark:text-[#8B95A5]">
+            Onde encontrar cada função — Acesso directo em 1 clique
+          </h2>
+          <span className="text-[11px] text-[#5F6368] dark:text-[#8B95A5]">
+            Dica: prima <kbd className="rounded border border-[#DADCE0] dark:border-[#1E2738] px-1.5 py-0.5 font-mono text-[10px]">Ctrl K</kbd> para pesquisar qualquer mapa ou empresa
+          </span>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {[
+            {
+              title: "1. Contabilidade Diária",
+              subtitle: "Entrada de documentos, lançamentos e conciliação bancária",
+              Icon: BookOpen,
+              links: [
+                { label: "Facturas & Cofre OCR", href: "/documentos" },
+                { label: "Lançamentos & Grelha Rápida", href: "/lancamentos" },
+                { label: "Extractos Bancários", href: "/reconciliacao" },
+                { label: "Importar Excel / SAF-T", href: "/migracao" },
+              ],
+            },
+            {
+              title: "2. Impostos & Folha (AGT)",
+              subtitle: "Apuramento mensal e anual das obrigações angolanas",
+              Icon: Landmark,
+              links: [
+                { label: "DP IVA (Modelo 7)", href: "/fiscalidade?tab=iva" },
+                { label: "Folha Salarial (IRT + INSS)", href: "/fiscalidade?tab=folha" },
+                { label: "Retenções 6,5% / IP / IAC", href: "/fiscalidade?tab=retencoes" },
+                { label: "Imposto Industrial (Mod. 1)", href: "/fiscalidade?tab=industrial" },
+                { label: "Activos Fixos & Inventários", href: "/fiscalidade?tab=activos" },
+              ],
+            },
+            {
+              title: "3. Mapas, Relatórios & Fechos",
+              subtitle: "Demonstrações financeiras, SAF-T e encerramento mensal ou anual",
+              Icon: CalendarCheck2,
+              links: [
+                { label: "Balancete, Razão & Diário", href: "/relatorios?tab=trial-balance" },
+                { label: "Balanço, DR & Fluxos (PGCA)", href: "/relatorios?tab=financial-statements" },
+                { label: "Validar & Exportar SAF-T AO", href: "/relatorios?tab=saft" },
+                { label: "Fecho Mensal", href: "/fecho?tab=mensal" },
+                { label: "Fecho Anual (6/7→88→81)", href: "/fecho?tab=anual" },
+              ],
+            },
+            {
+              title: "4. Empresas & Gestão do Escritório",
+              subtitle: "Cadastro fiscal, planos de contas, prazos e portal do cliente",
+              Icon: Building2,
+              links: [
+                { label: "Empresas, Plano de Contas & Períodos", href: "/empresas" },
+                { label: "Calendário Fiscal AGT", href: "/escritorio?tab=calendario" },
+                { label: "Portal Cliente (WhatsApp)", href: "/escritorio?tab=portal" },
+                { label: "Tarefas & Equipa", href: "/tarefas" },
+                { label: "Assistente de Auditoria (IA)", href: "/copilot" },
+              ],
+            },
+          ].map((area) => {
+            const Icon = area.Icon;
+            return (
+              <div
+                key={area.title}
+                className="rounded-lg border border-[#DADCE0] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] p-4 space-y-3"
+              >
+                <div className="flex items-start gap-2.5">
+                  <div className="h-8 w-8 rounded-lg bg-[#E8F0FE] dark:bg-[#1D9BF0]/15 text-[#1A73E8] dark:text-[#7DD3FC] inline-flex items-center justify-center shrink-0">
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#202124] dark:text-white">{area.title}</h3>
+                    <p className="text-xs text-[#5F6368] dark:text-[#8B95A5]">{area.subtitle}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {area.links.map((lnk) => (
+                    <Link
+                      key={lnk.href}
+                      href={lnk.href}
+                      className="inline-flex items-center gap-1 rounded-full border border-[#DADCE0] dark:border-[#1E2738] bg-[#F8F9FA] dark:bg-[#101521] hover:bg-[#E8F0FE] dark:hover:bg-[#1D9BF0]/15 hover:border-[#1A73E8]/50 hover:text-[#1A73E8] dark:hover:text-[#7DD3FC] px-3 py-1 text-xs font-medium text-[#202124] dark:text-[#E2E8F0] transition-colors"
+                    >
+                      <span>{lnk.label}</span>
+                      <ArrowRight className="h-3 w-3 opacity-60" aria-hidden="true" />
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       {/* Tabela Full-Width: Empresas & Estado do Fecho Mensal */}
@@ -251,12 +360,38 @@ export async function DashboardOverview({ ctx }: { ctx: AuthContext }) {
                             <StatusBadge status={c.closeState} />
                           </td>
                           <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                            <Link
-                              href={quickHref}
-                              className="inline-flex items-center gap-1 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#080B12] hover:bg-[#E6F0F8] dark:hover:bg-[#1D9BF0]/15 hover:border-[#005288]/50 dark:hover:border-[#1D9BF0]/50 hover:text-[#005288] dark:hover:text-[#7DD3FC] px-3 py-1 text-xs font-medium text-[#2C3645] dark:text-[#CBD5E1] transition-colors"
-                            >
-                              {quickLabel}
-                            </Link>
+                            <div className="inline-flex items-center gap-1.5">
+                              <Link
+                                href={`/documentos?companyId=${c.companyId}`}
+                                className="inline-flex items-center rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#080B12] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-2.5 py-1 text-[11px] font-medium text-[#525E70] dark:text-[#CBD5E1]"
+                              >
+                                Docs
+                              </Link>
+                              <Link
+                                href={`/lancamentos?companyId=${c.companyId}`}
+                                className="inline-flex items-center rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#080B12] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-2.5 py-1 text-[11px] font-medium text-[#525E70] dark:text-[#CBD5E1]"
+                              >
+                                Lançar
+                              </Link>
+                              <Link
+                                href={`/relatorios?companyId=${c.companyId}`}
+                                className="inline-flex items-center rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#080B12] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-2.5 py-1 text-[11px] font-medium text-[#525E70] dark:text-[#CBD5E1]"
+                              >
+                                Mapas
+                              </Link>
+                              <Link
+                                href={`/fecho?tab=anual&companyId=${c.companyId}`}
+                                className="inline-flex items-center rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#080B12] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-2.5 py-1 text-[11px] font-medium text-[#525E70] dark:text-[#CBD5E1]"
+                              >
+                                Fecho Anual
+                              </Link>
+                              <Link
+                                href={quickHref}
+                                className="inline-flex items-center gap-1 rounded-md border border-[#1A73E8]/30 bg-[#E8F0FE] dark:bg-[#1D9BF0]/15 hover:bg-[#D2E3FC] px-3 py-1 text-xs font-medium text-[#1A73E8] dark:text-[#7DD3FC] transition-colors"
+                              >
+                                {quickLabel}
+                              </Link>
+                            </div>
                           </td>
                         </tr>
                       );

@@ -43,6 +43,17 @@ function RelatoriosInner() {
   const [tab, setTab] = useState<ReportTab>(
     (searchParams.get("tab") as ReportTab) || "trial-balance"
   );
+
+  useEffect(() => {
+    const nextTab = searchParams.get("tab") as ReportTab | null;
+    if (nextTab) {
+      setTab(nextTab);
+    }
+    const nextCid = searchParams.get("companyId");
+    if (nextCid) {
+      setCompanyId(nextCid);
+    }
+  }, [searchParams]);
   const [companies, setCompanies] = useState<CompanyOpt[]>([]);
   const [periods, setPeriods] = useState<PeriodOpt[]>([]);
   const [accounts, setAccounts] = useState<AccountOpt[]>([]);

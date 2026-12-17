@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import {
   Archive,
   ArrowLeft,
@@ -124,14 +124,26 @@ interface CompanyDetailPayload {
 }
 
 type TabId = "resumo" | "periodos" | "contas" | "terceiros" | "diarios" | "movimentos";
+const VALID_COMPANY_TABS: TabId[] = ["resumo", "periodos", "contas", "terceiros", "diarios", "movimentos"];
 
-export default function CompanyDetailPage() {
+function CompanyDetailInner() {
   const params = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
   const companyId = params.id;
 
   const [data, setData] = useState<CompanyDetailPayload | null>(null);
   const [role, setRole] = useState<string>("TECHNICIAN");
-  const [tab, setTab] = useState<TabId>("resumo");
+  const [tab, setTab] = useState<TabId>(() => {
+    const t = searchParams.get("tab") as TabId | null;
+    return t && VALID_COMPANY_TABS.includes(t) ? t : "resumo";
+  });
+
+  useEffect(() => {
+    const t = searchParams.get("tab") as TabId | null;
+    if (t && VALID_COMPANY_TABS.includes(t)) {
+      setTab(t);
+    }
+  }, [searchParams]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -783,12 +795,37 @@ export default function CompanyDetailPage() {
                   className="w-full rounded-lg border border-[#D8D3C8] px-3 py-2 text-sm"
                 />
               </div>
-              <button
-                type="submit"
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-medium text-white cursor-pointer"
-              >
-                <Plus className="h-4 w-4 text-[#16B89A]" /> Criar período
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#17243A] hover:bg-[#233554] px-4 py-2 text-sm font-medium text-white cursor-pointer"
+                >
+                  <Plus className="h-4 w-4 text-[#16B89A]" /> Criar período
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const yearNum = Number((pStart || "").slice(0, 4)) || new Date().getFullYear();
+                    await runAction(
+                      () =>
+                        fetch("/api/close/annual", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            action: "CREATE_YEAR_PERIODS",
+                            companyId,
+                            fiscalYear: yearNum,
+                            mode: "FULL_YEAR",
+                          }),
+                        }),
+                      `Períodos mensais de ${yearNum} gerados com sucesso.`
+                    );
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#1A73E8] bg-[#E8F0FE] hover:bg-[#D2E3FC] px-3.5 py-2 text-xs font-semibold text-[#1967D2] cursor-pointer whitespace-nowrap"
+                >
+                  Gerar os 12 meses de {(pStart || "").slice(0, 4) || new Date().getFullYear()}
+                </button>
+              </div>
             </form>
           ) : null}
 
@@ -1502,5 +1539,13 @@ export default function CompanyDetailPage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+export default function CompanyDetailPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-[#5A6578]">A carregar empresa...</div>}>
+      <CompanyDetailInner />
+    </Suspense>
   );
 }

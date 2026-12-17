@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   Building,
@@ -44,8 +45,12 @@ interface Period {
 const VALID_TABS: TabId[] = ["iva", "retencoes", "folha", "industrial", "activos", "efatura", "tabelas"];
 const SELECTED_COMPANY_STORAGE_KEY = "somaqui:selectedCompanyId";
 
-export default function FiscalidadePage() {
-  const [tab, setTab] = useState<TabId>("iva");
+function FiscalidadeInner() {
+  const searchParams = useSearchParams();
+  const [tab, setTab] = useState<TabId>(() => {
+    const t = searchParams.get("tab") as TabId | null;
+    return t && VALID_TABS.includes(t) ? t : "iva";
+  });
   const [companies, setCompanies] = useState<Company[]>([]);
   const [companyId, setCompanyId] = useState("");
   const [periods, setPeriods] = useState<Period[]>([]);
@@ -132,12 +137,14 @@ export default function FiscalidadePage() {
   });
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const urlTab = params.get("tab") as TabId | null;
+    const urlTab = searchParams.get("tab") as TabId | null;
     if (urlTab && VALID_TABS.includes(urlTab)) {
       setTab(urlTab);
     }
-    const urlCompanyId = params.get("companyId") ?? "";
+  }, [searchParams]);
+
+  useEffect(() => {
+    const urlCompanyId = searchParams.get("companyId") ?? "";
     let storedCompanyId = "";
     try {
       storedCompanyId = window.localStorage.getItem(SELECTED_COMPANY_STORAGE_KEY) ?? "";
@@ -2013,5 +2020,13 @@ export default function FiscalidadePage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+export default function FiscalidadePage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm text-[#5A6578]">A carregar Fiscalidade AO...</div>}>
+      <FiscalidadeInner />
+    </Suspense>
   );
 }

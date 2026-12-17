@@ -60,26 +60,99 @@ interface NavSessionProps {
   children: React.ReactNode;
 }
 
-// Navegação horizontal principal (Layout 3 — Command Top-Nav Full-Width)
+// Navegação horizontal principal (Layout 3 — Rótulos explícitos para contabilistas)
 const TOP_NAV = [
-  { href: "/", label: "Visão Geral", Icon: Home },
+  { href: "/", label: "Início", Icon: Home },
   { href: "/empresas", label: "Empresas", Icon: Building2 },
-  { href: "/documentos", label: "Documentos", Icon: FileText },
+  { href: "/documentos", label: "Facturas & Docs", Icon: FileText },
   { href: "/lancamentos", label: "Lançamentos", Icon: BookOpen },
-  { href: "/fiscalidade", label: "Fiscalidade AO", Icon: Landmark },
-  { href: "/reconciliacao", label: "Reconciliação", Icon: ArrowLeftRight },
-  { href: "/relatorios", label: "Relatórios", Icon: BarChart3 },
-  { href: "/fecho", label: "Fecho mensal", Icon: CalendarCheck2 },
+  { href: "/reconciliacao", label: "Bancos", Icon: ArrowLeftRight },
+  { href: "/fiscalidade", label: "Impostos & Folha", Icon: Landmark },
+  { href: "/relatorios", label: "Mapas & SAF-T", Icon: BarChart3 },
+  { href: "/fecho", label: "Fechos", Icon: CalendarCheck2 },
 ];
 
-// Ferramentas complementares no dropdown "Mais"
-const MORE_NAV = [
-  { href: "/copilot", label: "Assistente IA", Icon: Sparkles },
-  { href: "/tarefas", label: "Tarefas", Icon: CheckSquare },
-  { href: "/migracao", label: "Importar dados", Icon: FolderSync },
-  { href: "/escritorio", label: "Portal & Prazos", Icon: Briefcase },
-  { href: "/equipa", label: "Equipa", Icon: Users },
+// Atalhos directos e áreas complementares no menu "Mais"
+const MORE_SHORTCUT_GROUPS = [
+  {
+    title: "Atalhos Directos — Impostos & Mapas",
+    items: [
+      {
+        href: "/fiscalidade?tab=folha",
+        label: "Folha Salarial (IRT + INSS)",
+        hint: "Processar salários, recibos e Modelo 2",
+        Icon: Users,
+      },
+      {
+        href: "/fiscalidade?tab=iva",
+        label: "DP IVA & Retenções 6,5%",
+        hint: "Apuramento IVA Mod. 7 e retenções na fonte",
+        Icon: Landmark,
+      },
+      {
+        href: "/fiscalidade?tab=industrial",
+        label: "Imposto Industrial (Mod. 1)",
+        hint: "Apuramento anual, prejuízos e crédito 6,5%",
+        Icon: Landmark,
+      },
+      {
+        href: "/relatorios?tab=financial-statements",
+        label: "Balanço & Demonstrações PGCA",
+        hint: "Balanço, DR, Fluxos de Caixa e Notas",
+        Icon: BarChart3,
+      },
+      {
+        href: "/relatorios?tab=saft",
+        label: "Exportar SAF-T (AO) XML",
+        hint: "Validar XSD e descarregar ficheiro AGT",
+        Icon: FileText,
+      },
+      {
+        href: "/fecho?tab=anual",
+        label: "Fecho Anual & Resultados",
+        hint: "Encerrar exercício, 6/7→88 e abrir ano",
+        Icon: CalendarCheck2,
+      },
+    ],
+  },
+  {
+    title: "Gestão do Escritório",
+    items: [
+      {
+        href: "/escritorio",
+        label: "Calendário AGT & Portal Cliente",
+        hint: "Prazos fiscais, WhatsApp e relatório executivo",
+        Icon: Briefcase,
+      },
+      {
+        href: "/migracao",
+        label: "Importar Dados (Excel / SAF-T)",
+        hint: "Migrar saldos e movimentos em lote",
+        Icon: FolderSync,
+      },
+      {
+        href: "/tarefas",
+        label: "Tarefas do Escritório",
+        hint: "Acompanhar entregas e prazos da equipa",
+        Icon: CheckSquare,
+      },
+      {
+        href: "/copilot",
+        label: "Assistente de Auditoria (IA)",
+        hint: "Detectar erros e consultar saldos",
+        Icon: Sparkles,
+      },
+      {
+        href: "/equipa",
+        label: "Equipa & Permissões",
+        hint: "Convidar utilizadores e gerir acessos",
+        Icon: Users,
+      },
+    ],
+  },
 ];
+
+const MORE_NAV = MORE_SHORTCUT_GROUPS.flatMap((g) => g.items);
 
 // Barra inferior mobile (4 principais + Mais)
 const MOBILE_BOTTOM_NAV = [
@@ -227,6 +300,7 @@ export function AppShell({
         "/relatorios",
         "/fiscalidade",
         "/reconciliacao",
+        "/fecho",
         "/migracao",
         "/escritorio",
         "/copilot",
@@ -322,7 +396,8 @@ export function AppShell({
   };
 
   function isNavActive(href: string) {
-    return href === "/" ? pathname === "/" : pathname.startsWith(href);
+    const baseHref = href.split("?")[0];
+    return baseHref === "/" ? pathname === "/" : pathname.startsWith(baseHref);
   }
 
   return (
@@ -580,27 +655,37 @@ export function AppShell({
                 {moreMenuOpen ? (
                   <div
                     role="menu"
-                    className="somaqui-popover absolute right-0 xl:left-0 xl:right-auto top-full mt-1 w-56 rounded-lg border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] shadow-2xl py-1 z-50"
+                    className="somaqui-popover absolute right-0 xl:left-0 xl:right-auto top-full mt-1 w-80 max-h-[75vh] overflow-y-auto rounded-xl border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] shadow-2xl py-2 z-50 divide-y divide-[#EEF1F6] dark:divide-[#1B2332]"
                   >
-                    {MORE_NAV.map((item) => {
-                      const active = isNavActive(item.href);
-                      const Icon = item.Icon;
-                      return (
-                        <Link
-                          key={item.href}
-                          href={item.href}
-                          onClick={() => setMoreMenuOpen(false)}
-                          className={`flex items-center gap-2.5 px-3.5 py-2 text-xs transition-colors ${
-                            active
-                              ? "bg-[#E6F0F8] dark:bg-[#1D9BF0]/15 text-[#005288] dark:text-[#7DD3FC] font-medium"
-                              : "text-[#090D14] dark:text-[#CBD5E1] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B]"
-                          }`}
-                        >
-                          <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <span>{item.label}</span>
-                        </Link>
-                      );
-                    })}
+                    {MORE_SHORTCUT_GROUPS.map((group) => (
+                      <div key={group.title} className="py-1.5 first:pt-0.5 last:pb-0.5">
+                        <div className="px-3.5 py-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#525E70] dark:text-[#8B95A5]">
+                          {group.title}
+                        </div>
+                        {group.items.map((item) => {
+                          const Icon = item.Icon;
+                          return (
+                            <Link
+                              key={item.href}
+                              href={item.href}
+                              onClick={() => setMoreMenuOpen(false)}
+                              className="flex items-start gap-2.5 px-3.5 py-2 text-xs text-[#090D14] dark:text-[#CBD5E1] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] transition-colors"
+                            >
+                              <Icon
+                                className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[#005288] dark:text-[#1D9BF0]"
+                                aria-hidden="true"
+                              />
+                              <div className="min-w-0">
+                                <div className="font-medium leading-tight">{item.label}</div>
+                                <div className="text-[11px] text-[#525E70] dark:text-[#8B95A5] leading-snug mt-0.5">
+                                  {item.hint}
+                                </div>
+                              </div>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    ))}
                   </div>
                 ) : null}
               </div>
@@ -699,7 +784,7 @@ export function AppShell({
             <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
               <div>
                 <p className="px-2.5 pb-1.5 text-[10px] font-mono uppercase tracking-widest text-[#525E70] dark:text-[#64748B]">
-                  Operação
+                  Dia-a-Dia Contabilístico
                 </p>
                 <div className="space-y-0.5">
                   {TOP_NAV.map((item) => {
@@ -724,32 +809,34 @@ export function AppShell({
                 </div>
               </div>
 
-              <div>
-                <p className="px-2.5 pb-1.5 text-[10px] font-mono uppercase tracking-widest text-[#525E70] dark:text-[#64748B]">
-                  Gestão &amp; Automação
-                </p>
-                <div className="space-y-0.5">
-                  {MORE_NAV.map((item) => {
-                    const active = isNavActive(item.href);
-                    const Icon = item.Icon;
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        onClick={() => setMobileOpen(false)}
-                        className={`flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition-colors border-l-2 ${
-                          active
-                            ? "border-[#005288] dark:border-[#1D9BF0] bg-[#E6F0F8] dark:bg-[#1D9BF0]/15 text-[#005288] dark:text-white font-medium"
-                            : "border-transparent text-[#525E70] dark:text-[#94A3B8] hover:bg-[#F4F6F9] dark:hover:bg-[#0C1018] hover:text-[#090D14] dark:hover:text-white"
-                        }`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>{item.label}</span>
-                      </Link>
-                    );
-                  })}
+              {MORE_SHORTCUT_GROUPS.map((group) => (
+                <div key={group.title}>
+                  <p className="px-2.5 pb-1.5 text-[10px] font-mono uppercase tracking-widest text-[#525E70] dark:text-[#64748B]">
+                    {group.title}
+                  </p>
+                  <div className="space-y-0.5">
+                    {group.items.map((item) => {
+                      const active = isNavActive(item.href);
+                      const Icon = item.Icon;
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          onClick={() => setMobileOpen(false)}
+                          className={`flex items-center gap-2.5 px-3 py-2 rounded-md text-xs transition-colors border-l-2 ${
+                            active
+                              ? "border-[#005288] dark:border-[#1D9BF0] bg-[#E6F0F8] dark:bg-[#1D9BF0]/15 text-[#005288] dark:text-white font-medium"
+                              : "border-transparent text-[#525E70] dark:text-[#94A3B8] hover:bg-[#F4F6F9] dark:hover:bg-[#0C1018] hover:text-[#090D14] dark:hover:text-white"
+                          }`}
+                        >
+                          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span>{item.label}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              ))}
             </nav>
 
             <div className="p-3 border-t border-[#DFE4EC] dark:border-[#1B2332] flex items-center justify-between gap-2 text-xs">
