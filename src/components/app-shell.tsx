@@ -72,10 +72,10 @@ const TOP_NAV = [
   { href: "/fecho", label: "Fechos", Icon: CalendarCheck2 },
 ];
 
-// Atalhos directos e áreas complementares no menu "Mais"
+// Atalhos directos e áreas complementares no menu "Mais" (2 colunas equilibradas)
 const MORE_SHORTCUT_GROUPS = [
   {
-    title: "Atalhos Directos — Impostos & Mapas",
+    title: "Impostos, Mapas & Normas",
     items: [
       {
         href: "/fiscalidade?tab=folha",
@@ -96,6 +96,12 @@ const MORE_SHORTCUT_GROUPS = [
         Icon: Landmark,
       },
       {
+        href: "/fiscalidade?tab=activos",
+        label: "Activos Fixos & Inventários",
+        hint: "Imobilizado (DP 207/15) e Circular 05/2026",
+        Icon: BarChart3,
+      },
+      {
         href: "/relatorios?tab=financial-statements",
         label: "Balanço & Demonstrações PGCA",
         hint: "Balanço, DR, Fluxos de Caixa e DMCP",
@@ -113,6 +119,11 @@ const MORE_SHORTCUT_GROUPS = [
         hint: "Reconciliação PGCA → IFRS e análise IAS 29",
         Icon: BarChart3,
       },
+    ],
+  },
+  {
+    title: "Fechos, Automação & Escritório",
+    items: [
       {
         href: "/fecho?tab=mensal#autopilot",
         label: "Piloto Automático Mensal",
@@ -131,11 +142,6 @@ const MORE_SHORTCUT_GROUPS = [
         hint: "Encerrar exercício, 6/7→88 e abrir ano",
         Icon: CalendarCheck2,
       },
-    ],
-  },
-  {
-    title: "Gestão do Escritório",
-    items: [
       {
         href: "/escritorio",
         label: "Calendário AGT & Portal Cliente",
@@ -212,6 +218,25 @@ export function AppShell({
   const [companyMenuOpen, setCompanyMenuOpen] = useState(false);
   const companyMenuRef = useRef<HTMLDivElement>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const morePopoverRef = useRef<HTMLDivElement>(null);
+  const [morePopoverPos, setMorePopoverPos] = useState<{ top: number; left: number; width: number }>({
+    top: 100,
+    left: 16,
+    width: 720,
+  });
+
+  const updateMorePopoverPosition = useCallback(() => {
+    const btn = moreButtonRef.current;
+    if (!btn || typeof window === "undefined") return;
+    const rect = btn.getBoundingClientRect();
+    const width = Math.min(720, Math.max(300, window.innerWidth - 24));
+    const preferredLeft = rect.left;
+    const maxLeft = Math.max(12, window.innerWidth - width - 12);
+    const left = Math.max(12, Math.min(preferredLeft, maxLeft));
+    const top = Math.round(rect.bottom + 6);
+    setMorePopoverPos({ top, left: Math.round(left), width: Math.round(width) });
+  }, []);
 
   const loadAuthorizedCompanies = useCallback(async () => {
     try {
@@ -273,16 +298,33 @@ export function AppShell({
   }, [loadAuthorizedCompanies, workspace.id]);
 
   useEffect(() => {
+    if (!moreMenuOpen) return;
+    updateMorePopoverPosition();
+    window.addEventListener("resize", updateMorePopoverPosition);
+    window.addEventListener("scroll", updateMorePopoverPosition, true);
+    return () => {
+      window.removeEventListener("resize", updateMorePopoverPosition);
+      window.removeEventListener("scroll", updateMorePopoverPosition, true);
+    };
+  }, [moreMenuOpen, updateMorePopoverPosition]);
+
+  useEffect(() => {
     if (!companyMenuOpen && !moreMenuOpen) return;
     const onDocClick = (e: MouseEvent) => {
+      const target = e.target as Node;
       if (
         companyMenuOpen &&
         companyMenuRef.current &&
-        !companyMenuRef.current.contains(e.target as Node)
+        !companyMenuRef.current.contains(target)
       ) {
         setCompanyMenuOpen(false);
       }
-      if (moreMenuOpen && moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+      if (
+        moreMenuOpen &&
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(target) &&
+        (!morePopoverRef.current || !morePopoverRef.current.contains(target))
+      ) {
         setMoreMenuOpen(false);
       }
     };
@@ -650,13 +692,17 @@ export function AppShell({
                 })}
               </div>
 
-              {/* Menu "Mais" fora do overflow-x-auto para o dropdown abrir sempre visível */}
+              {/* Menu "Mais" posicionado como popover fixo em 2 colunas (sempre 100% visível no ecrã) */}
               <div ref={moreMenuRef} className="relative h-full flex items-center shrink-0">
                 <button
+                  ref={moreButtonRef}
                   type="button"
                   aria-expanded={moreMenuOpen}
                   aria-haspopup="menu"
-                  onClick={() => setMoreMenuOpen((v) => !v)}
+                  onClick={() => {
+                    updateMorePopoverPosition();
+                    setMoreMenuOpen((v) => !v);
+                  }}
                   className={`h-full inline-flex items-center gap-1.5 px-3 text-[13px] whitespace-nowrap cursor-pointer transition-colors border-b-2 ${
                     isMoreRoute
                       ? "border-[#005288] dark:border-[#1D9BF0] text-[#090D14] dark:text-white font-medium"
@@ -672,12 +718,22 @@ export function AppShell({
 
                 {moreMenuOpen ? (
                   <div
+                    ref={morePopoverRef}
                     role="menu"
-                    className="somaqui-popover absolute right-0 xl:left-0 xl:right-auto top-full mt-1 w-80 max-h-[75vh] overflow-y-auto rounded-xl border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] shadow-2xl py-2 z-50 divide-y divide-[#EEF1F6] dark:divide-[#1B2332]"
+                    aria-label="Mais funcionalidades e atalhos"
+                    style={{
+                      top: `${morePopoverPos.top}px`,
+                      left: `${morePopoverPos.left}px`,
+                      width: `${morePopoverPos.width}px`,
+                    }}
+                    className="somaqui-popover fixed z-[100] max-h-[calc(100vh-110px)] overflow-y-auto rounded-xl border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] shadow-2xl p-3 grid grid-cols-1 md:grid-cols-2 gap-3"
                   >
                     {MORE_SHORTCUT_GROUPS.map((group) => (
-                      <div key={group.title} className="py-1.5 first:pt-0.5 last:pb-0.5">
-                        <div className="px-3.5 py-1 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#525E70] dark:text-[#8B95A5]">
+                      <div
+                        key={group.title}
+                        className="space-y-0.5 md:not-last:border-r md:not-last:border-[#EEF1F6] md:dark:not-last:border-[#1B2332] md:not-last:pr-3"
+                      >
+                        <div className="px-2.5 pb-1.5 pt-0.5 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#525E70] dark:text-[#8B95A5]">
                           {group.title}
                         </div>
                         {group.items.map((item) => {
@@ -687,7 +743,7 @@ export function AppShell({
                               key={item.href}
                               href={item.href}
                               onClick={() => setMoreMenuOpen(false)}
-                              className="flex items-start gap-2.5 px-3.5 py-2 text-xs text-[#090D14] dark:text-[#CBD5E1] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] transition-colors"
+                              className="flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-xs text-[#090D14] dark:text-[#CBD5E1] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] transition-colors"
                             >
                               <Icon
                                 className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[#005288] dark:text-[#1D9BF0]"
