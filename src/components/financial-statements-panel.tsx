@@ -527,8 +527,11 @@ export function FinancialStatementsPanel({
                         rows={3}
                         value={noteDrafts[n.noteNumber] ?? ""}
                         onChange={(e) => setNoteDrafts((d) => ({ ...d, [n.noteNumber]: e.target.value }))}
-                        className="w-full rounded-xl border border-[#E0E3EB] bg-[#F8FAFD] focus:bg-white focus:border-[#0B57D0] p-3 text-xs text-[#1F1F1F] leading-relaxed outline-none transition-colors"
+                        className="no-print w-full rounded-xl border border-[#E0E3EB] bg-[#F8FAFD] focus:bg-white focus:border-[#0B57D0] p-3 text-xs text-[#1F1F1F] leading-relaxed outline-none transition-colors"
                       />
+                      <div className="hidden print:block whitespace-pre-wrap break-words text-xs text-[#1F1F1F] leading-relaxed">
+                        {noteDrafts[n.noteNumber] ?? ""}
+                      </div>
 
                       {(n.tables ?? []).map((tbl: any, tIdx: number) => (
                         <div key={tIdx} className="overflow-x-auto rounded-xl border border-[#E0E3EB]">
@@ -537,8 +540,8 @@ export function FinancialStatementsPanel({
                               <tr className="bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]">
                                 <th className="px-3 py-1.5 text-left font-semibold">Conta</th>
                                 <th className="px-3 py-1.5 text-left font-semibold">{tbl.title}</th>
-                                <th className="px-3 py-1.5 text-right font-semibold">Período N</th>
-                                <th className="px-3 py-1.5 text-right font-semibold">Período N-1</th>
+                                <th className="px-3 py-1.5 text-right font-semibold whitespace-nowrap">Período N</th>
+                                <th className="px-3 py-1.5 text-right font-semibold whitespace-nowrap">Período N-1</th>
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[#EDF0F5]">
@@ -570,11 +573,11 @@ export function FinancialStatementsPanel({
                     <thead>
                       <tr className="bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]">
                         <th className="px-3 py-2.5 text-left font-semibold">Movimento</th>
-                        <th className="px-3 py-2.5 text-right font-semibold">Capital (51–54)</th>
-                        <th className="px-3 py-2.5 text-right font-semibold">Reservas (55–59)</th>
-                        <th className="px-3 py-2.5 text-right font-semibold">Res. Transitados (81)</th>
-                        <th className="px-3 py-2.5 text-right font-semibold">Resultado Líquido</th>
-                        <th className="px-3 py-2.5 text-right font-semibold">Total Cap. Próprio</th>
+                        <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Capital (51–54)</th>
+                        <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Reservas (55–59)</th>
+                        <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Res. Transitados (81)</th>
+                        <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Resultado Líquido</th>
+                        <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Total Cap. Próprio</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EDF0F5]">
@@ -603,10 +606,10 @@ export function FinancialStatementsPanel({
                     <thead>
                       <tr className="bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]">
                         <th className="px-3 py-2.5 text-left font-semibold">Conta PGCA</th>
-                        <th className="px-3 py-2.5 text-right font-semibold">Saldo N</th>
-                        <th className="px-3 py-2.5 text-right font-semibold">Saldo N-1</th>
-                        <th className="px-3 py-2.5 text-right font-semibold">Variação</th>
-                        <th className="px-3 py-2.5 text-right font-semibold">Var. %</th>
+                        <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Saldo N</th>
+                        <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Saldo N-1</th>
+                        <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Variação</th>
+                        <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Var. %</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#EDF0F5]">
@@ -667,9 +670,9 @@ export function FinancialStatementsPanel({
                         <tr className="bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]">
                           <th className="px-3 py-2.5 text-left font-semibold">Rubrica PGCA</th>
                           <th className="px-3 py-2.5 text-center font-semibold">Nota</th>
-                          <th className="px-3 py-2.5 text-right font-semibold">Período N</th>
-                          <th className="px-3 py-2.5 text-right font-semibold">Período N-1</th>
-                          <th className="px-3 py-2.5 text-right font-semibold">Var. %</th>
+                          <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Período N</th>
+                          <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Período N-1</th>
+                          <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Var. %</th>
                           <th className="no-print px-3 py-2.5 text-left font-semibold">Drill-down</th>
                         </tr>
                       </thead>

@@ -529,7 +529,7 @@ export default function ReconciliacaoPage() {
                               {l.matchExplanation}
                             </div>
                           </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums font-semibold">
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
                             {formatKz(l.amountMinor, { signed: true })}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">

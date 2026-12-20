@@ -286,7 +286,7 @@ function RelatoriosInner() {
 
   return (
     <div ref={reportTopRef} className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[#17243A]">
             Relatórios e auditoria
@@ -326,7 +326,7 @@ function RelatoriosInner() {
       </div>
 
       {/* Abas */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E0E3EB]">
+      <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#E0E3EB]">
         <div className="flex gap-1 overflow-x-auto" role="tablist">
           {(
             [
@@ -368,7 +368,7 @@ function RelatoriosInner() {
       </div>
 
       {/* Filtros */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      <div className="no-print grid grid-cols-1 md:grid-cols-2 gap-3">
         <div>
           <label htmlFor="rep-company" className="block text-xs font-medium text-slate-700 mb-1">
             Empresa
@@ -537,22 +537,22 @@ function RelatoriosInner() {
                             <span className="font-mono font-semibold">{r.code}</span> — {r.name}
                           </button>
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap text-[#5A6578]">
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
                           {r.openingDebitMinor > 0 ? formatKz(r.openingDebitMinor, { showCurrency: false }) : "—"}
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap text-[#5A6578]">
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
                           {r.openingCreditMinor > 0 ? formatKz(r.openingCreditMinor, { showCurrency: false }) : "—"}
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                           {r.periodDebitMinor > 0 ? formatKz(r.periodDebitMinor, { showCurrency: false }) : "—"}
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                           {r.periodCreditMinor > 0 ? formatKz(r.periodCreditMinor, { showCurrency: false }) : "—"}
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap font-semibold">
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
                           {r.closingDebitMinor > 0 ? formatKz(r.closingDebitMinor, { showCurrency: false }) : "—"}
                         </td>
-                        <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap font-semibold">
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
                           {r.closingCreditMinor > 0 ? formatKz(r.closingCreditMinor, { showCurrency: false }) : "—"}
                         </td>
                       </tr>
@@ -563,22 +563,22 @@ function RelatoriosInner() {
                       <td className="px-4 py-3 text-xs uppercase text-[#5A6578] whitespace-nowrap">
                         Totais (AOA / Kz)
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.openingDebitMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.openingCreditMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.periodDebitMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.periodCreditMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.closingDebitMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
+                      <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.closingCreditMinor, { showCurrency: false })}
                       </td>
                     </tr>
@@ -619,9 +619,9 @@ function RelatoriosInner() {
                       <th className="px-4 py-3">Lançamento</th>
                       <th className="px-4 py-3">Descrição</th>
                       <th className="px-4 py-3">Doc. Origem</th>
-                      <th className="px-4 py-3 text-right">Débito</th>
-                      <th className="px-4 py-3 text-right">Crédito</th>
-                      <th className="px-5 py-3 text-right">Saldo Acum.</th>
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Débito</th>
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Crédito</th>
+                      <th className="px-5 py-3 text-right whitespace-nowrap">Saldo Acum.</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ECE8DF]">
@@ -629,13 +629,13 @@ function RelatoriosInner() {
                       <td colSpan={4} className="px-5 py-2.5">
                         Saldo de abertura
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                         {ledgerData.opening.debitMinor > 0 ? formatKz(ledgerData.opening.debitMinor) : "—"}
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                         {ledgerData.opening.creditMinor > 0 ? formatKz(ledgerData.opening.creditMinor) : "—"}
                       </td>
-                      <td className="px-5 py-2.5 text-right tabular-nums whitespace-nowrap font-semibold">
+                      <td className="px-5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
                         {formatKz(ledgerData.opening.netMinor)}
                       </td>
                     </tr>
@@ -665,13 +665,13 @@ function RelatoriosInner() {
                             "—"
                           )}
                         </td>
-                        <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                           {m.debitMinor > 0 ? formatKz(m.debitMinor) : "—"}
                         </td>
-                        <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap">
+                        <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                           {m.creditMinor > 0 ? formatKz(m.creditMinor) : "—"}
                         </td>
-                        <td className="px-5 py-2.5 text-right tabular-nums whitespace-nowrap font-semibold">
+                        <td className="px-5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
                           {formatKz(m.runningBalanceMinor)}
                         </td>
                       </tr>
@@ -700,8 +700,8 @@ function RelatoriosInner() {
                   <th className="px-3 py-3">Conta</th>
                   <th className="px-3 py-3">Descrição</th>
                   <th className="px-3 py-3">Estado</th>
-                  <th className="px-3 py-3 text-right">Débito</th>
-                  <th className="px-4 py-3 text-right">Crédito</th>
+                  <th className="px-3 py-3 text-right whitespace-nowrap">Débito</th>
+                  <th className="px-4 py-3 text-right whitespace-nowrap">Crédito</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#ECE8DF]">
@@ -726,10 +726,10 @@ function RelatoriosInner() {
                     <td className="px-3 py-2.5">
                       <StatusBadge status={r.entryStatus} />
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums">
+                    <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                       {r.debitMinor > 0 ? formatKz(r.debitMinor) : "—"}
                     </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">
+                    <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                       {r.creditMinor > 0 ? formatKz(r.creditMinor) : "—"}
                     </td>
                   </tr>
@@ -740,10 +740,10 @@ function RelatoriosInner() {
                   <td colSpan={5} className="px-4 py-3 text-right text-xs uppercase text-[#5A6578]">
                     Totais do Diário
                   </td>
-                  <td className="px-3 py-3 text-right tabular-nums">
+                  <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                     {formatKz(journalData.totals.totalDebitMinor)}
                   </td>
-                  <td className="px-4 py-3 text-right tabular-nums">
+                  <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                     {formatKz(journalData.totals.totalCreditMinor)}
                   </td>
                 </tr>

@@ -465,7 +465,7 @@ export function AppShell({
       {/* =====================================================================
           Cabeçalho Duplo Command Top-Nav Full-Width (Branco no Claro · Preto Espacial no Escuro)
           ===================================================================== */}
-      <header className="no-print sticky top-0 z-30">
+      <header data-app-topbar="true" className="no-print sticky top-0 z-30">
         {/* Linha 1: Barra de Comando */}
         <div
           data-somaqui-command-bar="true"

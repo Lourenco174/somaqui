@@ -459,7 +459,7 @@ function EscritorioInner() {
                   <td className="px-3 py-2.5 font-medium">
                     {p.companyName} <span className="font-mono text-[#5A6578]">({p.nif})</span>
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono">
+                  <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                     <span>{formatKz(p.monthlyRetainerMinor)}</span>
                     <button
                       type="button"
@@ -488,8 +488,8 @@ function EscritorioInner() {
                   <td className="px-3 py-2.5 text-center">
                     {p.completedObligations} / {p.totalObligations}
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono">{p.totalHours} h</td>
-                  <td className="px-3 py-2.5 text-right font-mono font-semibold text-[#0F967D]">
+                  <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">{p.totalHours} h</td>
+                  <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold text-[#0F967D]">
                     {p.effectiveHourlyRateMinor !== null ? formatKz(p.effectiveHourlyRateMinor) : "—"}
                   </td>
                 </tr>

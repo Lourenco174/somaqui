@@ -2,8 +2,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --font-sans: var(--font-sans), "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
@@ -52,7 +52,15 @@ body {
 }
 
 .tabular-nums {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+/* Alinhamento tabular consistente em todas as colunas numéricas das tabelas */
+table th.text-right,
+table td.text-right {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
 }
 
 /* Foco acessível cirúrgico em Azul Orbital */
@@ -489,23 +497,112 @@ html.dark .google-docs-sheet {
 }
 
 /* Impressão A4 sempre limpa em papel branco com tinta preta */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+
 @media print {
+  html,
   html.dark,
   html.dark body,
   body {
     background: #ffffff !important;
     color: #090d14 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
+
   aside,
-  header,
+  nav,
+  [data-app-topbar="true"],
   .no-print {
     display: none !important;
   }
+
+  main,
+  .google-workspace-canvas,
   .google-docs-sheet {
     background: #ffffff !important;
     color: #090d14 !important;
     box-shadow: none !important;
     border: none !important;
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 !important;
     padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .google-docs-sheet header {
+    display: block !important;
+  }
+
+  .overflow-x-auto,
+  .overflow-hidden {
+    overflow: visible !important;
+  }
+
+  /* Garante contraste preto-sobre-branco mesmo partindo do modo escuro */
+  html.dark .google-docs-sheet *,
+  html.dark main * {
+    color: #090d14 !important;
+    border-color: #d1d5db !important;
+  }
+
+  html.dark .google-docs-sheet table thead tr,
+  .google-docs-sheet table thead tr {
+    background-color: #e8f0fe !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 8.5pt !important;
+    table-layout: auto !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tfoot {
+    display: table-row-group;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  th,
+  td {
+    padding: 4pt 5pt !important;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
+  table th.text-right,
+  table td.text-right {
+    white-space: nowrap !important;
+    text-align: right !important;
+    font-family: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, SFMono-Regular, monospace !important;
+    font-variant-numeric: tabular-nums lining-nums !important;
+    font-feature-settings: "tnum" 1, "lnum" 1 !important;
+  }
+
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  footer {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

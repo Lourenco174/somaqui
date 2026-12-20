@@ -862,7 +862,7 @@ function LancamentosInner() {
                             );
                           }}
                           placeholder="0,00"
-                          className="w-full rounded border border-[#D8D3C8] px-2.5 py-1.5 text-xs text-right tabular-nums"
+                          className="w-full rounded border border-[#D8D3C8] px-2.5 py-1.5 text-xs text-right font-mono tabular-nums"
                         />
                       </td>
                       <td className="px-2.5 py-2">
@@ -880,7 +880,7 @@ function LancamentosInner() {
                             );
                           }}
                           placeholder="0,00"
-                          className="w-full rounded border border-[#D8D3C8] px-2.5 py-1.5 text-xs text-right tabular-nums"
+                          className="w-full rounded border border-[#D8D3C8] px-2.5 py-1.5 text-xs text-right font-mono tabular-nums"
                         />
                       </td>
                       <td className="px-2 py-2 text-center">
@@ -1059,7 +1059,7 @@ function LancamentosInner() {
                     <th className="px-4 py-3">Data / Período</th>
                     <th className="px-4 py-3">Empresa & Descrição</th>
                     <th className="px-4 py-3">Diário</th>
-                    <th className="px-4 py-3 text-right">Total (AOA)</th>
+                    <th className="px-4 py-3 text-right whitespace-nowrap">Total (AOA)</th>
                     <th className="px-4 py-3">Estado</th>
                     <th className="px-5 py-3 text-right">Detalhe</th>
                   </tr>
@@ -1082,7 +1082,7 @@ function LancamentosInner() {
                         <div className="text-xs text-[#5A6578]">{e.companyName}</div>
                       </td>
                       <td className="px-4 py-3 text-xs font-mono text-[#4A576B]">{e.journalCode}</td>
-                      <td className="px-4 py-3 text-right font-semibold tabular-nums whitespace-nowrap">
+                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
                         {formatKz(e.totalDebitMinor)}
                       </td>
                       <td className="px-4 py-3">

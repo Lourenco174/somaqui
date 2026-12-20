@@ -909,6 +909,7 @@ export async function generateWithholdingCertificatesPdf(
     subtitle: "Imposto Industrial 6,5% · Auto-Faturação · Imposto Predial 15% · IAC · Imposto de Selo",
     companyName: company.name,
     companyNif: company.nif,
+    orientation: "landscape",
     sections: [
       {
         type: "kpis",
@@ -922,22 +923,22 @@ export async function generateWithholdingCertificatesPdf(
       {
         type: "table",
         columns: [
-          { header: "Data", width: 58 },
-          { header: "Documento", width: 70 },
-          { header: "Beneficiário / NIF", width: 132 },
-          { header: "Imposto", width: 68 },
-          { header: "Base", width: 65, align: "right" },
-          { header: "Taxa", width: 38, align: "right" },
-          { header: "Retido", width: 84, align: "right" },
+          { header: "Data", width: 66, align: "center" },
+          { header: "Documento", width: 92 },
+          { header: "Beneficiário / NIF", width: 204 },
+          { header: "Imposto", width: 104 },
+          { header: "Base (Kz)", width: 112, align: "right" },
+          { header: "Taxa", width: 62, align: "right" },
+          { header: "Retido (Kz)", width: 122, align: "right" },
         ],
         rows: items.map((i) => [
           i.documentDate,
           i.documentNumber || "—",
           `${i.counterpartyName} (${i.counterpartyNif})`,
           i.taxType,
-          formatKz(i.grossMinor),
+          formatKz(i.grossMinor, { showCurrency: false }),
           `${(i.withholdingRateBps / 100).toFixed(1)}%`,
-          formatKz(i.withholdingMinor),
+          formatKz(i.withholdingMinor, { showCurrency: false }),
         ]),
       },
       {
@@ -1480,27 +1481,72 @@ export async function generatePayrollPdfReport(
       {
         type: "table",
         columns: [
-          { header: "Colaborador", width: 155 },
-          { header: "NIF", width: 80 },
-          { header: "Salário Base", width: 82, align: "right" },
-          { header: "Subsídios", width: 78, align: "right" },
-          { header: "Bruto", width: 82, align: "right" },
-          { header: "INSS 3%", width: 68, align: "right" },
-          { header: "Mat. IRT", width: 82, align: "right" },
-          { header: "IRT", width: 65, align: "right" },
-          { header: "Líquido", width: 70, align: "right" },
+          { header: "Colaborador", width: 142 },
+          { header: "NIF", width: 74 },
+          { header: "Salário Base", width: 78, align: "right" },
+          { header: "Subsídios", width: 74, align: "right" },
+          { header: "Bruto", width: 80, align: "right" },
+          { header: "INSS 3%", width: 70, align: "right" },
+          { header: "Mat. IRT", width: 80, align: "right" },
+          { header: "IRT", width: 76, align: "right" },
+          { header: "Líquido", width: 88, align: "right" },
         ],
-        rows: items.map((i) => [
-          i.employeeName,
-          i.employeeNif || "—",
-          formatKz(i.baseSalaryMinor),
-          formatKz(i.foodAllowanceMinor + i.transportAllowanceMinor + i.familyAllowanceMinor + i.otherTaxableMinor),
-          formatKz(i.grossMinor),
-          formatKz(i.inssEmployeeMinor),
-          formatKz(i.irtTaxableMinor),
-          formatKz(i.irtMinor),
-          { text: formatKz(i.netSalaryMinor), bold: true },
-        ]),
+        rows: [
+          ...items.map((i) => [
+            i.employeeName,
+            i.employeeNif || "—",
+            formatKz(i.baseSalaryMinor, { showCurrency: false }),
+            formatKz(
+              i.foodAllowanceMinor +
+                i.transportAllowanceMinor +
+                i.familyAllowanceMinor +
+                i.otherTaxableMinor,
+              { showCurrency: false }
+            ),
+            formatKz(i.grossMinor, { showCurrency: false }),
+            formatKz(i.inssEmployeeMinor, { showCurrency: false }),
+            formatKz(i.irtTaxableMinor, { showCurrency: false }),
+            formatKz(i.irtMinor, { showCurrency: false }),
+            { text: formatKz(i.netSalaryMinor, { showCurrency: false }), bold: true },
+          ]),
+          [
+            { text: "TOTAIS DA FOLHA (AOA)", bold: true },
+            "",
+            {
+              text: formatKz(
+                items.reduce((s, i) => s + i.baseSalaryMinor, 0),
+                { showCurrency: false }
+              ),
+              bold: true,
+            },
+            {
+              text: formatKz(
+                items.reduce(
+                  (s, i) =>
+                    s +
+                    i.foodAllowanceMinor +
+                    i.transportAllowanceMinor +
+                    i.familyAllowanceMinor +
+                    i.otherTaxableMinor,
+                  0
+                ),
+                { showCurrency: false }
+              ),
+              bold: true,
+            },
+            { text: formatKz(run.totalGrossMinor, { showCurrency: false }), bold: true },
+            { text: formatKz(run.totalInssEmployeeMinor, { showCurrency: false }), bold: true },
+            {
+              text: formatKz(
+                items.reduce((s, i) => s + i.irtTaxableMinor, 0),
+                { showCurrency: false }
+              ),
+              bold: true,
+            },
+            { text: formatKz(run.totalIrtMinor, { showCurrency: false }), bold: true },
+            { text: formatKz(run.totalNetMinor, { showCurrency: false }), bold: true },
+          ],
+        ],
       },
     ],
   });

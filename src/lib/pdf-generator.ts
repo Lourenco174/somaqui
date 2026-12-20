@@ -3,6 +3,13 @@
  * Estilo Google Docs Clean Paper: folha branca nítida, cabeçalho minimalista com acento
  * Google Blue (#0B57D0), tabelas arejadas (#E8F0FE), cartões KPI limpos (#F8FAFD) e
  * blocos de assinatura dupla prontos para arquivo ou submissão profissional.
+ *
+ * Medição tipográfica exacta segundo tabelas oficiais Adobe AFM para
+ * /Helvetica e /Helvetica-Bold (WinAnsiEncoding), garantindo:
+ * - alinhamento vertical rigoroso à direita em todas as colunas numéricas;
+ * - quebra de linha segura em títulos, parágrafos, avisos, cabeçalhos e células;
+ * - auto-ajuste de fonte em números grandes (sem truncar dígitos com "...");
+ * - zero texto fora das margens da página A4 (retrato ou paisagem).
  */
 
 export interface PdfTableColumn {
@@ -45,17 +52,92 @@ const GOOGLE_ALT_ROW: [number, number, number] = [0.988, 0.992, 0.998]; // #FCFD
 const GOOGLE_OUTLINE: [number, number, number] = [0.855, 0.863, 0.878]; // #DADCE0
 const GOOGLE_DIVIDER: [number, number, number] = [0.910, 0.918, 0.929]; // #E8EAED
 
-function toWinAnsiHexOrEscaped(input: string): string {
-  // Normaliza caracteres Unicode fora de WinAnsi para equivalentes seguros PT-AO
-  const normalized = input
-    .replace(/[\u2013\u2014]/g, "-")
+// Tabelas oficiais Adobe AFM (1/1000 em) para /Helvetica (WinAnsi 0x20..0x7E)
+const HELVETICA_ASCII_WIDTHS: number[] = [
+  /* 32..47  */ 278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+  /* 48..63  */ 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+  /* 64..79  */ 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+  /* 80..95  */ 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+  /* 96..111 */ 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+  /* 112..126 */ 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+
+// Tabelas oficiais Adobe AFM (1/1000 em) para /Helvetica-Bold (WinAnsi 0x20..0x7E)
+const HELVETICA_BOLD_ASCII_WIDTHS: number[] = [
+  /* 32..47  */ 278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278,
+  /* 48..63  */ 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611,
+  /* 64..79  */ 975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833, 722, 778,
+  /* 80..95  */ 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556,
+  /* 96..111 */ 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611,
+  /* 112..126 */ 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+];
+
+// WinAnsi 0xA0..0xFF (160..255) — Adobe AFM para /Helvetica
+const HELVETICA_WINANSI_HIGH_WIDTHS: number[] = [
+  /* 160..175 */ 278, 333, 556, 556, 556, 556, 260, 556, 333, 737, 370, 556, 584, 333, 737, 333,
+  /* 176..191 */ 400, 584, 333, 333, 333, 556, 537, 278, 333, 333, 365, 556, 834, 834, 834, 611,
+  /* 192..207 */ 667, 667, 667, 667, 667, 667, 1000, 722, 667, 667, 667, 667, 278, 278, 278, 278,
+  /* 208..223 */ 722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667, 611,
+  /* 224..239 */ 556, 556, 556, 556, 556, 556, 889, 500, 556, 556, 556, 556, 278, 278, 278, 278,
+  /* 240..255 */ 556, 556, 556, 556, 556, 556, 556, 584, 611, 556, 556, 556, 556, 500, 556, 500,
+];
+
+// WinAnsi 0xA0..0xFF (160..255) — Adobe AFM para /Helvetica-Bold
+const HELVETICA_BOLD_WINANSI_HIGH_WIDTHS: number[] = [
+  /* 160..175 */ 278, 333, 556, 556, 556, 556, 280, 556, 333, 737, 370, 556, 584, 333, 737, 333,
+  /* 176..191 */ 400, 584, 333, 333, 333, 611, 556, 278, 333, 333, 365, 556, 834, 834, 834, 611,
+  /* 192..207 */ 722, 722, 722, 722, 722, 722, 1000, 722, 667, 667, 667, 667, 278, 278, 278, 278,
+  /* 208..223 */ 722, 722, 778, 778, 778, 778, 778, 584, 778, 722, 722, 722, 722, 667, 667, 611,
+  /* 224..239 */ 556, 556, 556, 556, 556, 556, 889, 556, 556, 556, 556, 556, 278, 278, 278, 278,
+  /* 240..255 */ 611, 611, 611, 611, 611, 611, 611, 584, 611, 611, 611, 611, 611, 556, 611, 556,
+];
+
+function getGlyphWidthUnits(code: number, bold: boolean): number {
+  if (code >= 0x20 && code <= 0x7e) {
+    return (bold ? HELVETICA_BOLD_ASCII_WIDTHS : HELVETICA_ASCII_WIDTHS)[code - 0x20];
+  }
+  if (code >= 0xa0 && code <= 0xff) {
+    return (bold ? HELVETICA_BOLD_WINANSI_HIGH_WIDTHS : HELVETICA_WINANSI_HIGH_WIDTHS)[
+      code - 0xa0
+    ];
+  }
+  // Fallback para '?' (556 regular / 611 bold)
+  return bold ? 611 : 556;
+}
+
+/**
+ * Normaliza caracteres Unicode fora do conjunto seguro WinAnsi para equivalentes PT-AO,
+ * garantindo que a largura medida coincide exactamente com os bytes escritos no stream PDF.
+ */
+function normalizeForWinAnsi(input: string): string {
+  const mapped = input
+    .replace(/[\u2013\u2014\u2212]/g, "-")
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
     .replace(/\u2022/g, "*")
+    .replace(/\u2026/g, "...")
+    .replace(/\u2192/g, "->")
+    .replace(/\u2194/g, "<->")
+    .replace(/\u2265/g, ">=")
+    .replace(/\u2264/g, "<=")
     .replace(/\u00A0/g, " ")
     .replace(/\u20AC/g, "EUR")
     .replace(/[\r\n\t]+/g, " ");
 
+  let out = "";
+  for (let i = 0; i < mapped.length; i++) {
+    const code = mapped.charCodeAt(i);
+    if ((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff)) {
+      out += mapped[i];
+    } else {
+      out += "?";
+    }
+  }
+  return out;
+}
+
+function escapeWinAnsiLiteral(input: string): string {
+  const normalized = normalizeForWinAnsi(input);
   let out = "";
   for (let i = 0; i < normalized.length; i++) {
     const code = normalized.charCodeAt(i);
@@ -72,44 +154,126 @@ function toWinAnsiHexOrEscaped(input: string): string {
   return out;
 }
 
-function estimateTextWidth(text: string, fontSize: number, bold = false): number {
-  const factor = bold ? 0.56 : 0.52;
-  return text.length * fontSize * factor;
+/**
+ * Mede a largura exacta (em pontos PDF) de um texto renderizado em /Helvetica ou /Helvetica-Bold.
+ */
+export function measurePdfTextWidth(text: string, fontSize: number, bold = false): number {
+  const normalized = normalizeForWinAnsi(text);
+  let totalUnits = 0;
+  for (let i = 0; i < normalized.length; i++) {
+    totalUnits += getGlyphWidthUnits(normalized.charCodeAt(i), bold);
+  }
+  return (totalUnits * fontSize) / 1000;
+}
+
+function breakLongToken(
+  token: string,
+  maxWidth: number,
+  fontSize: number,
+  bold: boolean
+): string[] {
+  const chunks: string[] = [];
+  let buf = "";
+  for (let i = 0; i < token.length; i++) {
+    const ch = token[i];
+    const candidate = buf + ch;
+    if (buf.length > 0 && measurePdfTextWidth(candidate, fontSize, bold) > maxWidth) {
+      chunks.push(buf);
+      buf = ch;
+    } else {
+      buf = candidate;
+    }
+  }
+  if (buf) chunks.push(buf);
+  return chunks.length > 0 ? chunks : [""];
 }
 
 function wrapText(text: string, maxWidth: number, fontSize: number, bold = false): string[] {
-  const words = text.replace(/\s+/g, " ").trim().split(" ");
-  if (words.length === 0 || (words.length === 1 && words[0] === "")) return [""];
+  if (maxWidth <= 0) return [""];
+  const paragraphs = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
   const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    const candidate = current ? `${current} ${word}` : word;
-    if (estimateTextWidth(candidate, fontSize, bold) <= maxWidth) {
-      current = candidate;
-    } else {
-      if (current) lines.push(current);
-      if (estimateTextWidth(word, fontSize, bold) > maxWidth) {
-        const maxChars = Math.max(4, Math.floor(maxWidth / (fontSize * (bold ? 0.56 : 0.52))));
-        let rest = word;
-        while (rest.length > maxChars) {
-          lines.push(rest.slice(0, maxChars));
-          rest = rest.slice(maxChars);
-        }
-        current = rest;
+
+  for (const para of paragraphs) {
+    const cleaned = para.replace(/\t+/g, " ").replace(/ +/g, " ").trim();
+    if (!cleaned) {
+      if (paragraphs.length > 1) lines.push("");
+      continue;
+    }
+    const words = cleaned.split(" ");
+    let current = "";
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (measurePdfTextWidth(candidate, fontSize, bold) <= maxWidth) {
+        current = candidate;
       } else {
-        current = word;
+        if (current) {
+          lines.push(current);
+          current = "";
+        }
+        if (measurePdfTextWidth(word, fontSize, bold) > maxWidth) {
+          const parts = breakLongToken(word, maxWidth, fontSize, bold);
+          for (let p = 0; p < parts.length - 1; p++) {
+            lines.push(parts[p]);
+          }
+          current = parts[parts.length - 1];
+        } else {
+          current = word;
+        }
       }
     }
+    if (current) lines.push(current);
   }
-  if (current) lines.push(current);
-  return lines;
+
+  return lines.length > 0 ? lines : [""];
 }
 
-function truncateToWidth(text: string, maxWidth: number, fontSize: number, bold = false): string {
-  if (estimateTextWidth(text, fontSize, bold) <= maxWidth) return text;
-  const charW = fontSize * (bold ? 0.56 : 0.52);
-  const maxChars = Math.max(2, Math.floor(maxWidth / charW) - 1);
-  return text.slice(0, maxChars) + "...";
+function truncateToWidth(
+  text: string,
+  maxWidth: number,
+  fontSize: number,
+  bold = false
+): string {
+  const normalized = normalizeForWinAnsi(text);
+  if (measurePdfTextWidth(normalized, fontSize, bold) <= maxWidth) return normalized;
+  const ellipsis = "...";
+  const ellipsisW = measurePdfTextWidth(ellipsis, fontSize, bold);
+  if (maxWidth <= ellipsisW) return "";
+
+  let lo = 0;
+  let hi = normalized.length;
+  let best = "";
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const slice = normalized.slice(0, mid).trimEnd();
+    const candidate = slice + ellipsis;
+    if (measurePdfTextWidth(candidate, fontSize, bold) <= maxWidth) {
+      best = candidate;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best || ellipsis;
+}
+
+function fitFontSize(
+  text: string,
+  maxWidth: number,
+  preferredSize: number,
+  minSize: number,
+  bold = false
+): number {
+  let size = preferredSize;
+  while (size > minSize && measurePdfTextWidth(text, size, bold) > maxWidth) {
+    size = Math.round((size - 0.5) * 10) / 10;
+  }
+  return Math.max(minSize, size);
+}
+
+function formatNum(n: number): string {
+  // Evita "-0.0" e mantém precisão de 2 casas para alinhamento sub-ponto em tabelas
+  const v = Math.abs(n) < 0.005 ? 0 : n;
+  return v.toFixed(2);
 }
 
 export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
@@ -120,6 +284,7 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
   const marginTop = 44;
   const marginBottom = 44;
   const contentW = pageW - marginX * 2;
+  const minContentY = marginBottom + 16;
 
   const pages: string[][] = [];
   let cmds: string[] = [];
@@ -137,11 +302,12 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
     yPos: number,
     opts: { size?: number; bold?: boolean; color?: [number, number, number] } = {}
   ) => {
+    if (!text) return;
     const size = opts.size ?? 9;
     const font = opts.bold ? "/F2" : "/F1";
     const [r, g, b] = opts.color ?? GOOGLE_INK;
     cmds.push(
-      `BT ${font} ${size} Tf ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg 1 0 0 1 ${x.toFixed(1)} ${yPos.toFixed(1)} Tm (${toWinAnsiHexOrEscaped(text)}) Tj ET`
+      `BT ${font} ${size} Tf ${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)} rg 1 0 0 1 ${formatNum(x)} ${formatNum(yPos)} Tm (${escapeWinAnsiLiteral(text)}) Tj ET`
     );
   };
 
@@ -163,7 +329,7 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
       if (!op) op = "S";
     }
     if (op) {
-      cmds.push(`${x.toFixed(1)} ${yPos.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re ${op}`);
+      cmds.push(`${formatNum(x)} ${formatNum(yPos)} ${formatNum(w)} ${formatNum(h)} re ${op}`);
     }
   };
 
@@ -176,8 +342,16 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
     width = 0.6
   ) => {
     cmds.push(
-      `${color[0].toFixed(3)} ${color[1].toFixed(3)} ${color[2].toFixed(3)} RG ${width.toFixed(1)} w ${x1.toFixed(1)} ${y1.toFixed(1)} m ${x2.toFixed(1)} ${y2.toFixed(1)} l S`
+      `${color[0].toFixed(3)} ${color[1].toFixed(3)} ${color[2].toFixed(3)} RG ${width.toFixed(1)} w ${formatNum(x1)} ${formatNum(y1)} m ${formatNum(x2)} ${formatNum(y2)} l S`
     );
+  };
+
+  const clampLines = (lines: string[], maxLines: number, maxWidth: number, fontSize: number, bold: boolean): string[] => {
+    if (lines.length <= maxLines) return lines;
+    const kept = lines.slice(0, maxLines);
+    const remainder = lines.slice(maxLines - 1).join(" ");
+    kept[maxLines - 1] = truncateToWidth(remainder, maxWidth, fontSize, bold);
+    return kept;
   };
 
   const drawHeader = (isFirstPage: boolean) => {
@@ -185,41 +359,63 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
       // Cabeçalho limpo estilo Google Docs Clean Paper (fundo branco + acento #0B57D0)
       drawText("SOMAQUI", marginX, y - 10, { size: 10, bold: true, color: GOOGLE_BLUE });
       const tag = "CONTABILIDADE MULTIEMPRESA · ANGOLA";
-      const tagX = marginX + contentW - estimateTextWidth(tag, 7.5);
-      drawText(tag, Math.max(marginX + 80, tagX), y - 10, { size: 7.5, color: GOOGLE_SUBTLE });
+      const tagMaxW = Math.max(80, contentW - 90);
+      const tagFitted = truncateToWidth(tag, tagMaxW, 7.5, false);
+      const tagX = marginX + contentW - measurePdfTextWidth(tagFitted, 7.5, false);
+      drawText(tagFitted, Math.max(marginX + 80, tagX), y - 10, { size: 7.5, color: GOOGLE_SUBTLE });
 
-      drawText(truncateToWidth(doc.title, contentW, 13.5, true), marginX, y - 28, {
-        size: 13.5,
-        bold: true,
-        color: GOOGLE_INK,
-      });
+      let curY = y - 28;
+      const titleLines = clampLines(
+        wrapText(doc.title, contentW, 13, true),
+        2,
+        contentW,
+        13,
+        true
+      );
+      for (const line of titleLines) {
+        drawText(line, marginX, curY, { size: 13, bold: true, color: GOOGLE_INK });
+        curY -= 15.5;
+      }
 
-      let curY = y - 42;
       const subParts = [
         doc.companyName ? `Entidade: ${doc.companyName}` : null,
         doc.companyNif ? `NIF: ${doc.companyNif}` : null,
         doc.periodLabel ? `Período: ${doc.periodLabel}` : null,
-      ].filter(Boolean);
+      ].filter(Boolean) as string[];
       if (subParts.length > 0) {
-        drawText(truncateToWidth(subParts.join("  |  "), contentW, 8.5), marginX, curY, {
-          size: 8.5,
-          color: GOOGLE_MUTED,
-        });
-        curY -= 12;
+        const subLines = clampLines(
+          wrapText(subParts.join("  |  "), contentW, 8.5, false),
+          2,
+          contentW,
+          8.5,
+          false
+        );
+        for (const line of subLines) {
+          drawText(line, marginX, curY, { size: 8.5, color: GOOGLE_MUTED });
+          curY -= 11.5;
+        }
       }
       if (doc.subtitle) {
-        drawText(truncateToWidth(doc.subtitle, contentW, 8), marginX, curY, {
-          size: 8,
-          color: GOOGLE_SUBTLE,
-        });
-        curY -= 11;
+        const descLines = clampLines(
+          wrapText(doc.subtitle, contentW, 8, false),
+          2,
+          contentW,
+          8,
+          false
+        );
+        for (const line of descLines) {
+          drawText(line, marginX, curY, { size: 8, color: GOOGLE_SUBTLE });
+          curY -= 10.5;
+        }
       }
 
       // Linha de assinatura visual Google Blue (#0B57D0)
-      drawLine(marginX, curY - 2, marginX + contentW, curY - 2, GOOGLE_BLUE, 1.5);
-      y = curY - 14;
+      drawLine(marginX, curY - 1, marginX + contentW, curY - 1, GOOGLE_BLUE, 1.5);
+      y = curY - 13;
     } else {
-      drawText(`${doc.title}${doc.companyName ? ` — ${doc.companyName}` : ""}`, marginX, y - 10, {
+      const contRaw = `${doc.title}${doc.companyName ? ` — ${doc.companyName}` : ""}`;
+      const contText = truncateToWidth(contRaw, contentW, 8.5, true);
+      drawText(contText, marginX, y - 10, {
         size: 8.5,
         bold: true,
         color: GOOGLE_SUBTLE,
@@ -230,7 +426,7 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
   };
 
   const ensureSpace = (needed: number) => {
-    if (y - needed < marginBottom + 16) {
+    if (y - needed < minContentY) {
       pushPage();
       drawHeader(false);
     }
@@ -245,35 +441,63 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
     }
 
     if (section.type === "heading" && section.text) {
-      ensureSpace(24);
-      drawText(section.text, marginX, y - 12, { size: 10.5, bold: true, color: GOOGLE_BLUE });
-      drawLine(marginX, y - 16, marginX + contentW, y - 16, [0.824, 0.890, 0.988], 1.0);
-      y -= 24;
+      const lines = wrapText(section.text, contentW, 10.5, true);
+      const lineStep = 13;
+      const neededH = lines.length * lineStep + 12;
+      ensureSpace(neededH);
+      let curY = y - 11;
+      for (const line of lines) {
+        drawText(line, marginX, curY, { size: 10.5, bold: true, color: GOOGLE_BLUE });
+        curY -= lineStep;
+      }
+      const lineY = curY + 7;
+      drawLine(marginX, lineY, marginX + contentW, lineY, [0.824, 0.890, 0.988], 1.0);
+      y = lineY - 9;
       continue;
     }
 
     if (section.type === "paragraph" && section.text) {
-      const lines = wrapText(section.text, contentW, 9);
-      ensureSpace(lines.length * 12 + 6);
-      for (const line of lines) {
-        drawText(line, marginX, y - 9, { size: 9, color: GOOGLE_MUTED });
-        y -= 12;
+      const lines = wrapText(section.text, contentW, 9, false);
+      const lineStep = 12;
+      for (let i = 0; i < lines.length; i++) {
+        if (y - lineStep < minContentY) {
+          pushPage();
+          drawHeader(false);
+        }
+        drawText(lines[i], marginX, y - 9, { size: 9, color: GOOGLE_MUTED });
+        y -= lineStep;
       }
       y -= 4;
       continue;
     }
 
     if (section.type === "notice" && section.text) {
-      const lines = wrapText(section.text, contentW - 18, 8);
-      const boxH = lines.length * 11 + 12;
-      ensureSpace(boxH + 6);
-      drawRect(marginX, y - boxH, contentW, boxH, [0.996, 0.969, 0.878], [0.949, 0.788, 0.298]);
-      let ly = y - 13;
-      for (const line of lines) {
-        drawText(line, marginX + 9, ly, { size: 8, color: [0.478, 0.310, 0.004] });
-        ly -= 11;
+      const lines = wrapText(section.text, contentW - 18, 8, false);
+      const lineStep = 11;
+      const maxNoticeLinesPerPage = Math.max(2, Math.floor((pageH - marginTop - minContentY - 48) / lineStep));
+      let idx = 0;
+      while (idx < lines.length) {
+        const remainingH = y - minContentY - 14;
+        const canFit = Math.floor(remainingH / lineStep);
+        if (canFit < Math.min(2, lines.length - idx)) {
+          pushPage();
+          drawHeader(false);
+        }
+        const fitNow = Math.max(
+          1,
+          Math.min(lines.length - idx, maxNoticeLinesPerPage, Math.floor((y - minContentY - 14) / lineStep))
+        );
+        const chunk = lines.slice(idx, idx + fitNow);
+        const boxH = chunk.length * lineStep + 12;
+        drawRect(marginX, y - boxH, contentW, boxH, [0.996, 0.969, 0.878], [0.949, 0.788, 0.298]);
+        let ly = y - 13;
+        for (const line of chunk) {
+          drawText(line, marginX + 9, ly, { size: 8, color: [0.478, 0.310, 0.004] });
+          ly -= lineStep;
+        }
+        y -= boxH + 8;
+        idx += fitNow;
       }
-      y -= boxH + 8;
       continue;
     }
 
@@ -282,23 +506,26 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
       const gap = 8;
       const boxW = (contentW - gap * (cols - 1)) / cols;
       const boxH = 44;
+      const innerW = Math.max(20, boxW - 14);
       for (let i = 0; i < section.kpis.length; i += cols) {
         ensureSpace(boxH + 8);
         const chunk = section.kpis.slice(i, i + cols);
         chunk.forEach((kpi, idx) => {
           const bx = marginX + idx * (boxW + gap);
           drawRect(bx, y - boxH, boxW, boxH, GOOGLE_SURFACE, GOOGLE_OUTLINE);
-          drawText(truncateToWidth(kpi.label, boxW - 12, 7.5), bx + 7, y - 13, {
+          drawText(truncateToWidth(kpi.label, innerW, 7.5, false), bx + 7, y - 13, {
             size: 7.5,
             color: GOOGLE_SUBTLE,
           });
-          drawText(truncateToWidth(kpi.value, boxW - 12, 10.5, true), bx + 7, y - 28, {
-            size: 10.5,
+          const valSize = fitFontSize(kpi.value, innerW, 10.5, 7.5, true);
+          const valText = truncateToWidth(kpi.value, innerW, valSize, true);
+          drawText(valText, bx + 7, y - 28, {
+            size: valSize,
             bold: true,
             color: GOOGLE_INK,
           });
           if (kpi.hint) {
-            drawText(truncateToWidth(kpi.hint, boxW - 12, 7), bx + 7, y - 39, {
+            drawText(truncateToWidth(kpi.hint, innerW, 7, false), bx + 7, y - 39, {
               size: 7,
               color: GOOGLE_SUBTLE,
             });
@@ -314,67 +541,120 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
       const scale = totalDefinedW > 0 ? contentW / totalDefinedW : 1;
       const colWidths = section.columns.map((c) => c.width * scale);
 
+      const headerCellLines = section.columns.map((col, i) => {
+        const innerW = Math.max(8, colWidths[i] - 8);
+        return clampLines(wrapText(col.header, innerW, 8, true), 2, innerW, 8, true);
+      });
+      const maxHdrLines = Math.max(1, ...headerCellLines.map((l) => l.length));
+      const hdrH = maxHdrLines > 1 ? 28 : 19;
+
       const drawTableHeader = () => {
-        const hdrH = 19;
         drawRect(marginX, y - hdrH, contentW, hdrH, GOOGLE_TABLE_HDR);
         let cx = marginX;
         section.columns!.forEach((col, i) => {
           const w = colWidths[i];
-          const text = truncateToWidth(col.header, w - 8, 8, true);
-          let tx = cx + 4;
-          if (col.align === "right") {
-            tx = cx + w - 4 - estimateTextWidth(text, 8, true);
-          } else if (col.align === "center") {
-            tx = cx + (w - estimateTextWidth(text, 8, true)) / 2;
+          const lines = headerCellLines[i];
+          const totalTextH = (lines.length - 1) * 9.5;
+          let ly = y - (hdrH - totalTextH) / 2 - 2.6;
+          for (const line of lines) {
+            const lineW = measurePdfTextWidth(line, 8, true);
+            let tx = cx + 4;
+            if (col.align === "right") {
+              tx = cx + w - 4 - lineW;
+            } else if (col.align === "center") {
+              tx = cx + (w - lineW) / 2;
+            }
+            drawText(line, Math.max(cx + 2, tx), ly, {
+              size: 8,
+              bold: true,
+              color: GOOGLE_ON_CONTAINER,
+            });
+            ly -= 9.5;
           }
-          drawText(text, Math.max(cx + 2, tx), y - 13, {
-            size: 8,
-            bold: true,
-            color: GOOGLE_ON_CONTAINER,
-          });
           cx += w;
         });
         drawLine(marginX, y - hdrH, marginX + contentW, y - hdrH, [0.761, 0.906, 1.0], 0.8);
         y -= hdrH;
       };
 
-      ensureSpace(36);
+      ensureSpace(hdrH + 20);
       drawTableHeader();
 
       for (let rIdx = 0; rIdx < section.rows.length; rIdx++) {
         const row = section.rows[rIdx];
-        const rowH = 16;
-        if (y - rowH < marginBottom + 16) {
+        const isRowBold = row.some((c) => typeof c !== "string" && c.bold);
+
+        // Pré-calcula linhas/fontes de cada célula para dimensionar altura da linha
+        const prepared = section.columns.map((col, i) => {
+          const w = colWidths[i];
+          const innerW = Math.max(6, w - 8);
+          const rawCell = row[i] ?? "";
+          const cellText = typeof rawCell === "string" ? rawCell : rawCell.text;
+          const bold = typeof rawCell === "string" ? false : Boolean(rawCell.bold);
+
+          if (col.align === "right") {
+            // Valores numéricos: nunca truncar dígitos com "..." — ajustar fonte se necessário
+            const size = fitFontSize(cellText, innerW, 8, 6, bold);
+            const fitted =
+              measurePdfTextWidth(cellText, size, bold) <= innerW
+                ? cellText
+                : truncateToWidth(cellText, innerW, size, bold);
+            return { lines: [fitted], size, bold };
+          }
+
+          const lines = clampLines(
+            wrapText(cellText, innerW, 8, bold),
+            3,
+            innerW,
+            8,
+            bold
+          );
+          return { lines, size: 8, bold };
+        });
+
+        const maxLines = Math.max(1, ...prepared.map((p) => p.lines.length));
+        const rowH = Math.max(16, maxLines * 10.5 + 5.5);
+
+        if (y - rowH < minContentY) {
           pushPage();
           drawHeader(false);
           drawTableHeader();
         }
-        const isRowBold = row.some((c) => typeof c !== "string" && c.bold);
+
         if (isRowBold) {
           drawRect(marginX, y - rowH, contentW, rowH, GOOGLE_TOTAL_ROW);
         } else if (rIdx % 2 === 1) {
           drawRect(marginX, y - rowH, contentW, rowH, GOOGLE_ALT_ROW);
         }
+
         let cx = marginX;
         section.columns.forEach((col, i) => {
           const w = colWidths[i];
-          const rawCell = row[i] ?? "";
-          const cellText = typeof rawCell === "string" ? rawCell : rawCell.text;
-          const bold = typeof rawCell === "string" ? false : Boolean(rawCell.bold);
-          const fitted = truncateToWidth(cellText, w - 8, 8, bold);
-          let tx = cx + 4;
+          const { lines, size, bold } = prepared[i];
+          const color = bold ? GOOGLE_ON_CONTAINER : GOOGLE_INK;
+
           if (col.align === "right") {
-            tx = cx + w - 4 - estimateTextWidth(fitted, 8, bold);
-          } else if (col.align === "center") {
-            tx = cx + (w - estimateTextWidth(fitted, 8, bold)) / 2;
+            const text = lines[0];
+            const textW = measurePdfTextWidth(text, size, bold);
+            const tx = Math.max(cx + 2, cx + w - 4 - textW);
+            const baselineY = y - rowH / 2 - size * 0.32;
+            drawText(text, tx, baselineY, { size, bold, color });
+          } else {
+            const totalTextH = (lines.length - 1) * 10.5;
+            let ly = y - (rowH - totalTextH) / 2 - 2.6;
+            for (const line of lines) {
+              const lineW = measurePdfTextWidth(line, size, bold);
+              let tx = cx + 4;
+              if (col.align === "center") {
+                tx = cx + (w - lineW) / 2;
+              }
+              drawText(line, Math.max(cx + 2, tx), ly, { size, bold, color });
+              ly -= 10.5;
+            }
           }
-          drawText(fitted, Math.max(cx + 2, tx), y - 11, {
-            size: 8,
-            bold,
-            color: bold ? GOOGLE_ON_CONTAINER : GOOGLE_INK,
-          });
           cx += w;
         });
+
         drawLine(marginX, y - rowH, marginX + contentW, y - rowH, GOOGLE_DIVIDER, 0.5);
         y -= rowH;
       }
@@ -391,13 +671,21 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
       section.signatures.forEach((sig, i) => {
         const bx = marginX + i * (blockW + gap);
         drawLine(bx, y - 24, bx + blockW, y - 24, GOOGLE_SUBTLE, 0.7);
-        drawText(sig.role, bx, y - 36, { size: 8, bold: true, color: GOOGLE_INK });
-        drawText(sig.name || "____________________________", bx, y - 47, {
+        drawText(truncateToWidth(sig.role, blockW, 8, true), bx, y - 36, {
+          size: 8,
+          bold: true,
+          color: GOOGLE_INK,
+        });
+        const sigName = sig.name || "____________________________";
+        drawText(truncateToWidth(sigName, blockW, 8, false), bx, y - 47, {
           size: 8,
           color: GOOGLE_MUTED,
         });
         if (sig.credential) {
-          drawText(sig.credential, bx, y - 57, { size: 7.5, color: GOOGLE_SUBTLE });
+          drawText(truncateToWidth(sig.credential, blockW, 7.5, false), bx, y - 57, {
+            size: 7.5,
+            color: GOOGLE_SUBTLE,
+          });
         }
       });
       y -= 66;
@@ -417,16 +705,22 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
     const pCmds = pages[p];
     const fy = 22;
     pCmds.push(
-      `${GOOGLE_OUTLINE[0].toFixed(3)} ${GOOGLE_OUTLINE[1].toFixed(3)} ${GOOGLE_OUTLINE[2].toFixed(3)} RG 0.5 w ${marginX.toFixed(1)} ${(fy + 10).toFixed(1)} m ${(marginX + contentW).toFixed(1)} ${(fy + 10).toFixed(1)} l S`
-    );
-    const leftText = `${footerBase} (${generatedAt})`;
-    pCmds.push(
-      `BT /F1 7 Tf ${GOOGLE_SUBTLE[0].toFixed(3)} ${GOOGLE_SUBTLE[1].toFixed(3)} ${GOOGLE_SUBTLE[2].toFixed(3)} rg 1 0 0 1 ${marginX.toFixed(1)} ${fy.toFixed(1)} Tm (${toWinAnsiHexOrEscaped(truncateToWidth(leftText, contentW - 80, 7))}) Tj ET`
+      `${GOOGLE_OUTLINE[0].toFixed(3)} ${GOOGLE_OUTLINE[1].toFixed(3)} ${GOOGLE_OUTLINE[2].toFixed(3)} RG 0.5 w ${formatNum(marginX)} ${formatNum(fy + 10)} m ${formatNum(marginX + contentW)} ${formatNum(fy + 10)} l S`
     );
     const pageLabel = `Página ${p + 1} de ${totalPages}`;
-    const px = marginX + contentW - estimateTextWidth(pageLabel, 7);
+    const pageLabelW = measurePdfTextWidth(pageLabel, 7, false);
+    const px = marginX + contentW - pageLabelW;
+    const leftText = truncateToWidth(
+      `${footerBase} (${generatedAt})`,
+      Math.max(40, contentW - pageLabelW - 16),
+      7,
+      false
+    );
     pCmds.push(
-      `BT /F1 7 Tf ${GOOGLE_SUBTLE[0].toFixed(3)} ${GOOGLE_SUBTLE[1].toFixed(3)} ${GOOGLE_SUBTLE[2].toFixed(3)} rg 1 0 0 1 ${px.toFixed(1)} ${fy.toFixed(1)} Tm (${toWinAnsiHexOrEscaped(pageLabel)}) Tj ET`
+      `BT /F1 7 Tf ${GOOGLE_SUBTLE[0].toFixed(3)} ${GOOGLE_SUBTLE[1].toFixed(3)} ${GOOGLE_SUBTLE[2].toFixed(3)} rg 1 0 0 1 ${formatNum(marginX)} ${formatNum(fy)} Tm (${escapeWinAnsiLiteral(leftText)}) Tj ET`
+    );
+    pCmds.push(
+      `BT /F1 7 Tf ${GOOGLE_SUBTLE[0].toFixed(3)} ${GOOGLE_SUBTLE[1].toFixed(3)} ${GOOGLE_SUBTLE[2].toFixed(3)} rg 1 0 0 1 ${formatNum(px)} ${formatNum(fy)} Tm (${escapeWinAnsiLiteral(pageLabel)}) Tj ET`
     );
   }
 

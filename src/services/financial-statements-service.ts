@@ -1976,11 +1976,11 @@ export async function exportFinancialStatementFile(params: {
     {
       type: "table",
       columns: [
-        { header: "Rubrica", width: 235, align: "left" },
+        { header: "Rubrica", width: 223, align: "left" },
         { header: "Nota", width: 42, align: "center" },
-        { header: "Período N", width: 92, align: "right" },
-        { header: "Período N-1", width: 86, align: "right" },
-        { header: "Var. %", width: 60, align: "right" },
+        { header: "Período N", width: 98, align: "right" },
+        { header: "Período N-1", width: 98, align: "right" },
+        { header: "Var. %", width: 54, align: "right" },
       ],
       rows: params.lines.map((l) => {
         const bold = Boolean(l.isTotal || l.isSubtotal || l.isSectionHeader);
@@ -2307,10 +2307,10 @@ export async function exportFinancialNotesFile(params: {
       sections.push({
         type: "table",
         columns: [
-          { header: "Conta", width: 70, align: "left" },
-          { header: tbl.title, width: 265, align: "left" },
-          { header: "Período N", width: 90, align: "right" },
-          { header: "Período N-1", width: 90, align: "right" },
+          { header: "Conta", width: 68, align: "left" },
+          { header: tbl.title, width: 247, align: "left" },
+          { header: "Período N", width: 100, align: "right" },
+          { header: "Período N-1", width: 100, align: "right" },
         ],
         rows: tbl.rows.map((r) => [
           { text: r.code, bold: Boolean(r.isTotal) },

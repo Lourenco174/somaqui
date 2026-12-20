@@ -1085,10 +1085,10 @@ function FiscalidadeInner() {
                     <th className="px-3 py-2 text-left">Data</th>
                     <th className="px-3 py-2 text-left">Beneficiário</th>
                     <th className="px-3 py-2 text-left">Imposto</th>
-                    <th className="px-3 py-2 text-right">Base</th>
-                    <th className="px-3 py-2 text-right">Retenção</th>
-                    <th className="px-3 py-2 text-right">IVA Cativo</th>
-                    <th className="px-3 py-2 text-right">Líquido</th>
+                    <th className="px-3 py-2 text-right whitespace-nowrap">Base</th>
+                    <th className="px-3 py-2 text-right whitespace-nowrap">Retenção</th>
+                    <th className="px-3 py-2 text-right whitespace-nowrap">IVA Cativo</th>
+                    <th className="px-3 py-2 text-right whitespace-nowrap">Líquido</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ECE8DF]">
@@ -1105,10 +1105,10 @@ function FiscalidadeInner() {
                           <div className="text-[11px] text-amber-800">Prazo 5d: {w.selfBillingDeadline}</div>
                         ) : null}
                       </td>
-                      <td className="px-3 py-2 text-right">{formatKz(w.grossMinor)}</td>
-                      <td className="px-3 py-2 text-right font-semibold">{formatKz(w.withholdingMinor)}</td>
-                      <td className="px-3 py-2 text-right">{formatKz(w.vatCaptiveMinor)}</td>
-                      <td className="px-3 py-2 text-right">{formatKz(w.netPayableMinor)}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{formatKz(w.grossMinor)}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap font-semibold">{formatKz(w.withholdingMinor)}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{formatKz(w.vatCaptiveMinor)}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{formatKz(w.netPayableMinor)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1436,12 +1436,12 @@ function FiscalidadeInner() {
                         <thead className="bg-white text-[#5F6368] border-b border-[#E8EAED]">
                           <tr>
                             <th className="px-3 py-2 text-left font-medium">Colaborador</th>
-                            <th className="px-3 py-2 text-right font-medium">Bruto</th>
-                            <th className="px-3 py-2 text-right font-medium">INSS Trab. (3%)</th>
-                            <th className="px-3 py-2 text-right font-medium">Matéria IRT</th>
-                            <th className="px-3 py-2 text-right font-medium">IRT</th>
-                            <th className="px-3 py-2 text-right font-medium">Líquido</th>
-                            <th className="px-3 py-2 text-right font-medium">INSS Emp. (8%)</th>
+                            <th className="px-3 py-2 text-right font-medium whitespace-nowrap">Bruto</th>
+                            <th className="px-3 py-2 text-right font-medium whitespace-nowrap">INSS Trab. (3%)</th>
+                            <th className="px-3 py-2 text-right font-medium whitespace-nowrap">Matéria IRT</th>
+                            <th className="px-3 py-2 text-right font-medium whitespace-nowrap">IRT</th>
+                            <th className="px-3 py-2 text-right font-medium whitespace-nowrap">Líquido</th>
+                            <th className="px-3 py-2 text-right font-medium whitespace-nowrap">INSS Emp. (8%)</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#F1F3F4]">
@@ -1806,10 +1806,10 @@ function FiscalidadeInner() {
                   <tr>
                     <th className="px-3 py-2 text-left">Código</th>
                     <th className="px-3 py-2 text-left">Bem</th>
-                    <th className="px-3 py-2 text-right">Custo</th>
-                    <th className="px-3 py-2 text-right">Taxa / Limite</th>
-                    <th className="px-3 py-2 text-right">Amort. Acumulada</th>
-                    <th className="px-3 py-2 text-right">Valor Líquido</th>
+                    <th className="px-3 py-2 text-right whitespace-nowrap">Custo</th>
+                    <th className="px-3 py-2 text-right whitespace-nowrap">Taxa / Limite</th>
+                    <th className="px-3 py-2 text-right whitespace-nowrap">Amort. Acumulada</th>
+                    <th className="px-3 py-2 text-right whitespace-nowrap">Valor Líquido</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ECE8DF]">
@@ -1817,15 +1817,15 @@ function FiscalidadeInner() {
                     <tr key={a.id}>
                       <td className="px-3 py-2 font-mono">{a.assetCode}</td>
                       <td className="px-3 py-2">{a.description}</td>
-                      <td className="px-3 py-2 text-right">{formatKz(a.acquisitionCostMinor)}</td>
-                      <td className="px-3 py-2 text-right">
+                      <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{formatKz(a.acquisitionCostMinor)}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                         {(a.accountingRateBps / 100).toFixed(2)}% / {(a.fiscalMaxRateBps / 100).toFixed(2)}%
                         {a.exceedsFiscalLimit ? (
                           <span className="ml-1 text-amber-700 font-semibold">(Excede)</span>
                         ) : null}
                       </td>
-                      <td className="px-3 py-2 text-right">{formatKz(a.accumulatedDeprMinor)}</td>
-                      <td className="px-3 py-2 text-right font-semibold">{formatKz(a.netBookValueMinor)}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{formatKz(a.accumulatedDeprMinor)}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap font-semibold">{formatKz(a.netBookValueMinor)}</td>
                     </tr>
                   ))}
                 </tbody>

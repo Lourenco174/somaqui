@@ -476,8 +476,8 @@ export default function EntryDetailPage() {
               <th className="px-5 py-3">#</th>
               <th className="px-4 py-3">Conta</th>
               <th className="px-4 py-3">Descrição</th>
-              <th className="px-4 py-3 text-right">Débito (AOA)</th>
-              <th className="px-5 py-3 text-right">Crédito (AOA)</th>
+              <th className="px-4 py-3 text-right whitespace-nowrap">Débito (AOA)</th>
+              <th className="px-5 py-3 text-right whitespace-nowrap">Crédito (AOA)</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#ECE8DF]">
@@ -494,10 +494,10 @@ export default function EntryDetailPage() {
                   </Link>
                 </td>
                 <td className="px-4 py-3 text-[#4A576B]">{l.description}</td>
-                <td className="px-4 py-3 text-right tabular-nums">
+                <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                   {l.debitMinor > 0 ? formatKz(l.debitMinor) : "—"}
                 </td>
-                <td className="px-5 py-3 text-right tabular-nums">
+                <td className="px-5 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                   {l.creditMinor > 0 ? formatKz(l.creditMinor) : "—"}
                 </td>
               </tr>
@@ -508,10 +508,10 @@ export default function EntryDetailPage() {
               <td colSpan={3} className="px-5 py-3 text-right text-xs uppercase text-[#5A6578]">
                 Totais do lançamento
               </td>
-              <td className="px-4 py-3 text-right tabular-nums">
+              <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                 {formatKz(entry.totalDebitMinor)}
               </td>
-              <td className="px-5 py-3 text-right tabular-nums">
+              <td className="px-5 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                 {formatKz(entry.totalCreditMinor)}
               </td>
             </tr>
