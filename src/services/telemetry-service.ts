@@ -15,7 +15,8 @@ export type ProductivityEventType =
   | "ENTRY_REVERSED"
   | "DUPLICATE_CAUGHT"
   | "MIGRATION_COMPLETED"
-  | "SAFT_AO_EXPORTED";
+  | "SAFT_AO_EXPORTED"
+  | "OCR_AUTO_ENTRY_CREATED";
 
 const ALLOWED_META_KEYS = new Set([
   "riskLevel",
@@ -28,6 +29,9 @@ const ALLOWED_META_KEYS = new Set([
   "discrepancyCount",
   "decision",
   "basis",
+  "extractionMethod",
+  "classificationSource",
+  "autoPosted",
 ]);
 
 function sanitizeTelemetryMeta(raw?: Record<string, unknown>): Record<string, unknown> {

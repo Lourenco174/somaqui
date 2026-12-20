@@ -98,8 +98,26 @@ const MORE_SHORTCUT_GROUPS = [
       {
         href: "/relatorios?tab=financial-statements",
         label: "Balanço & Demonstrações PGCA",
-        hint: "Balanço, DR, Fluxos de Caixa e Notas",
+        hint: "Balanço, DR, Fluxos de Caixa e DMCP",
         Icon: BarChart3,
+      },
+      {
+        href: "/relatorios?tab=financial-statements&kind=notes",
+        label: "Notas às Contas Automáticas",
+        hint: "PGCA (1–18) e IAS/IFRS (19–22) em PDF/Excel",
+        Icon: FileText,
+      },
+      {
+        href: "/relatorios?tab=ifrs",
+        label: "Normas Internacionais (IAS/IFRS)",
+        hint: "Reconciliação PGCA → IFRS e análise IAS 29",
+        Icon: BarChart3,
+      },
+      {
+        href: "/fecho?tab=mensal#autopilot",
+        label: "Piloto Automático Mensal",
+        hint: "Lançar OCR/QR, recorrentes, amortizações e IVA",
+        Icon: Sparkles,
       },
       {
         href: "/relatorios?tab=saft",

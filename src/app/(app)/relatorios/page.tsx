@@ -4,7 +4,8 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from "react
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Download, FileCode2, FileSpreadsheet, Gauge, History, Printer } from "lucide-react";
-import { FinancialStatementsPanel } from "@/components/financial-statements-panel";
+import { FinancialStatementsPanel, type StatementKind } from "@/components/financial-statements-panel";
+import { IfrsAngolaPanel } from "@/components/ifrs-angola-panel";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
 import { apiFetchJson } from "@/lib/client-api";
@@ -13,7 +14,7 @@ import { formatKz } from "@/lib/money";
 import { pickDefaultPeriod } from "@/lib/periods";
 import { StatusBadge } from "@/components/status-badge";
 
-type ReportTab = "trial-balance" | "financial-statements" | "ledger" | "journal" | "saft" | "telemetry" | "audit";
+type ReportTab = "trial-balance" | "financial-statements" | "ifrs" | "ledger" | "journal" | "saft" | "telemetry" | "audit";
 
 interface CompanyOpt {
   id: string;
@@ -43,6 +44,7 @@ function RelatoriosInner() {
   const [tab, setTab] = useState<ReportTab>(
     (searchParams.get("tab") as ReportTab) || "trial-balance"
   );
+  const urlKind = (searchParams.get("kind") as StatementKind | null) || undefined;
 
   useEffect(() => {
     const nextTab = searchParams.get("tab") as ReportTab | null;
@@ -259,7 +261,8 @@ function RelatoriosInner() {
       tab === "audit" ||
       tab === "saft" ||
       tab === "telemetry" ||
-      tab === "financial-statements"
+      tab === "financial-statements" ||
+      tab === "ifrs"
     )
       return null;
     const qs = new URLSearchParams({ companyId, format });
@@ -328,7 +331,8 @@ function RelatoriosInner() {
           {(
             [
               ["trial-balance", "Balancete"],
-              ["financial-statements", "Demonstrações (PGCA)"],
+              ["financial-statements", "Demonstrações & Notas"],
+              ["ifrs", "Normas IAS/IFRS"],
               ["ledger", "Razão"],
               ["journal", "Diário"],
               ["saft", "SAF-T (AO)"],
@@ -895,16 +899,22 @@ function RelatoriosInner() {
         </div>
       ) : null}
 
-      {/* CONTEÚDO: DEMONSTRAÇÕES FINANCEIRAS PGCA */}
+      {/* CONTEÚDO: DEMONSTRAÇÕES FINANCEIRAS PGCA & NOTAS AUTOMÁTICAS */}
       {tab === "financial-statements" && companyId ? (
         <FinancialStatementsPanel
           companyId={companyId}
           periodId={periodId}
+          initialKind={urlKind}
           onDrillDownAccount={(accId) => {
             setLedgerAccountId(accId);
             setTab("ledger");
           }}
         />
+      ) : null}
+
+      {/* CONTEÚDO: NORMAS INTERNACIONAIS (IAS/IFRS) NA CONTABILIDADE ANGOLANA */}
+      {tab === "ifrs" && companyId ? (
+        <IfrsAngolaPanel companyId={companyId} periodId={periodId} />
       ) : null}
 
       {/* CONTEÚDO: AUDITORIA */}

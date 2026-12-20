@@ -2,16 +2,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { handleApiError, ValidationError } from "@/lib/errors";
 import {
+  exportFinancialNotesFile,
   exportFinancialStatementFile,
   generateResultClosingDraft,
   getBalanceSheetReport,
   getCashFlowReport,
   getComparativeTrialBalance,
+  getEquityChangesReport,
   getIncomeStatementReport,
   getOrGenerateFinancialNotes,
   reopenResultClosingEntry,
+  resetFinancialStatementNotes,
   saveFinancialStatementNote,
 } from "@/services/financial-statements-service";
+import {
+  exportIfrsComplianceFile,
+  getIfrsAngolaComplianceReport,
+} from "@/services/ifrs-angola-service";
 
 export async function GET(req: NextRequest) {
   try {
@@ -22,6 +29,8 @@ export async function GET(req: NextRequest) {
     const rawFiscalYear = req.nextUrl.searchParams.get("fiscalYear");
     const fiscalYear = rawFiscalYear ? Number(rawFiscalYear) : undefined;
     const statement = req.nextUrl.searchParams.get("statement") ?? "balance_sheet";
+    const framework =
+      req.nextUrl.searchParams.get("framework") === "PGCA_IFRS" ? "PGCA_IFRS" : "PGCA";
     const format = (req.nextUrl.searchParams.get("format") ?? "json") as "json" | "pdf" | "xlsx" | "csv";
     const unit = (req.nextUrl.searchParams.get("unit") ?? "AOA") === "THOUSANDS" ? "THOUSANDS" : "AOA";
     const stage =
@@ -32,8 +41,50 @@ export async function GET(req: NextRequest) {
     if (!companyId) throw new ValidationError("Indique o parâmetro companyId.");
 
     if (statement === "notes") {
-      if (!periodId) throw new ValidationError("Seleccione um período para as Notas às Contas.");
-      const data = await getOrGenerateFinancialNotes(db, ctx, { companyId, periodId });
+      const data = await getOrGenerateFinancialNotes(db, ctx, {
+        companyId,
+        periodId,
+        fiscalYear,
+        framework,
+      });
+      if (format === "pdf" || format === "xlsx" || format === "csv") {
+        const file = await exportFinancialNotesFile({
+          company: data.company,
+          periodLabel: data.periodLabel,
+          framework: data.framework,
+          notes: data.notes,
+          format,
+        });
+        return new NextResponse(new Uint8Array(file.buffer), {
+          status: 200,
+          headers: {
+            "Content-Type": file.contentType,
+            "Content-Disposition": `attachment; filename="${file.filename}"`,
+            "Cache-Control": "no-store",
+          },
+        });
+      }
+      return NextResponse.json(data);
+    }
+
+    if (statement === "ifrs_compliance") {
+      const data = await getIfrsAngolaComplianceReport(db, ctx, {
+        companyId,
+        periodId,
+        fiscalYear,
+        unit,
+      });
+      if (format === "pdf" || format === "xlsx" || format === "csv") {
+        const file = await exportIfrsComplianceFile(data, format);
+        return new NextResponse(new Uint8Array(file.buffer), {
+          status: 200,
+          headers: {
+            "Content-Type": file.contentType,
+            "Content-Disposition": `attachment; filename="${file.filename}"`,
+            "Cache-Control": "no-store",
+          },
+        });
+      }
       return NextResponse.json(data);
     }
 
@@ -50,9 +101,17 @@ export async function GET(req: NextRequest) {
     let report:
       | Awaited<ReturnType<typeof getBalanceSheetReport>>
       | Awaited<ReturnType<typeof getIncomeStatementReport>>
-      | Awaited<ReturnType<typeof getCashFlowReport>>;
+      | Awaited<ReturnType<typeof getCashFlowReport>>
+      | Awaited<ReturnType<typeof getEquityChangesReport>>;
 
-    if (statement === "income_nature") {
+    if (statement === "equity_changes") {
+      report = await getEquityChangesReport(db, ctx, {
+        companyId,
+        periodId,
+        fiscalYear,
+        unit,
+      });
+    } else if (statement === "income_nature") {
       report = await getIncomeStatementReport(db, ctx, {
         companyId,
         periodId,
@@ -127,6 +186,15 @@ export async function POST(req: NextRequest) {
         editedContent: String(body.editedContent ?? ""),
       });
       return NextResponse.json({ note });
+    }
+
+    if (body.action === "reset_note") {
+      const res = await resetFinancialStatementNotes(db, ctx, {
+        companyId: String(body.companyId),
+        periodId: String(body.periodId),
+        noteNumber: body.noteNumber !== undefined ? Number(body.noteNumber) : undefined,
+      });
+      return NextResponse.json(res);
     }
 
     if (body.action === "generate_result_closing") {

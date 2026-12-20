@@ -174,6 +174,9 @@ export async function DashboardOverview({ ctx }: { ctx: AuthContext }) {
               links: [
                 { label: "Balancete, Razão & Diário", href: "/relatorios?tab=trial-balance" },
                 { label: "Balanço, DR & Fluxos (PGCA)", href: "/relatorios?tab=financial-statements" },
+                { label: "Notas às Contas Automáticas", href: "/relatorios?tab=financial-statements&kind=notes" },
+                { label: "Normas Internacionais (IAS/IFRS)", href: "/relatorios?tab=ifrs" },
+                { label: "Piloto Automático Mensal", href: "/fecho?tab=mensal#autopilot" },
                 { label: "Validar & Exportar SAF-T AO", href: "/relatorios?tab=saft" },
                 { label: "Fecho Mensal", href: "/fecho?tab=mensal" },
                 { label: "Fecho Anual (6/7→88→81)", href: "/fecho?tab=anual" },

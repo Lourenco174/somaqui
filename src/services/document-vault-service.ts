@@ -1,10 +1,14 @@
 import crypto from "crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { AppDb } from "@/db";
-import { companies, documentFiles, documents } from "@/db/schema";
+import { companies, documentFiles, documents, journalEntries } from "@/db/schema";
 import { assertCompanyAccess, assertRole, type AuthContext } from "@/lib/auth";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { formatKz } from "@/lib/money";
+import {
+  postVaultFileToAccounting,
+  type PostVaultFileResult,
+} from "./accountant-autopilot-service";
 import { recordAudit } from "./audit";
 import {
   extractInvoiceMetadataAsync,
@@ -202,14 +206,18 @@ export async function uploadDocumentFileToPrivateVault(
   input: {
     companyId: string;
     documentId?: string | null;
+    periodId?: string | null;
     filename: string;
     mimeType: string;
     buffer: Buffer;
     ingestionChannel?: "WEB_UPLOAD" | "EMAIL_INBOX" | "WHATSAPP" | "CLIENT_PORTAL";
+    clientQrHint?: string | null;
+    autoCreateEntry?: boolean;
+    autoPostHighConfidence?: boolean;
   }
 ) {
   assertRole(ctx, ["ADMIN", "ACCOUNTANT", "TECHNICIAN"], "carregar ficheiros para o arquivo digital");
-  await assertCompanyAccess(db, ctx, input.companyId);
+  const company = await assertCompanyAccess(db, ctx, input.companyId);
 
   if (input.documentId) {
     const [doc] = await db
@@ -241,7 +249,10 @@ export async function uploadDocumentFileToPrivateVault(
 
   const sha256 = crypto.createHash("sha256").update(input.buffer).digest("hex");
   const encrypted = encryptBufferAes256Gcm(input.buffer);
-  const extracted = await extractInvoiceMetadataAsync(input.buffer, input.filename, mime);
+  const extracted = await extractInvoiceMetadataAsync(input.buffer, input.filename, mime, {
+    ownCompanyNif: company.nif,
+    clientQrHint: input.clientQrHint ?? null,
+  });
 
   const semanticDup = await detectSemanticDuplicateDocument(db, ctx.workspace.id, input.companyId, {
     supplierName: extracted.supplierName.value,
@@ -299,17 +310,50 @@ export async function uploadDocumentFileToPrivateVault(
     after: { filename: saved.filename, sha256: saved.sha256, ocrConfidence: saved.ocrConfidence },
   });
 
+  // Lançamento automático imediato após leitura bem-sucedida de OCR/QR (quando solicitado)
+  let autoEntry: PostVaultFileResult | null = null;
+  let autoEntrySkippedReason: string | null = null;
+  let finalDocId = saved.documentId;
+  let finalOcrStatus = saved.ocrStatus;
+
+  if (input.autoCreateEntry && !saved.documentId) {
+    if (semanticDup) {
+      autoEntrySkippedReason = "Possível duplicado detectado — reveja antes de lançar.";
+    } else if (extracted.arithmeticMismatch) {
+      autoEntrySkippedReason = "Divergência aritmética Base+IVA≠Total — corrija antes de lançar.";
+    } else if (extracted.overallConfidence < 70 || !extracted.totalMinor.value || extracted.totalMinor.value <= 0) {
+      autoEntrySkippedReason = "Leitura OCR/QR incompleta (< 70% ou sem valor total) — reveja os campos.";
+    } else {
+      try {
+        const shouldAutoPost =
+          Boolean(input.autoPostHighConfidence) &&
+          extracted.overallConfidence >= 90 &&
+          (ctx.role === "ADMIN" || ctx.role === "ACCOUNTANT");
+        autoEntry = await postVaultFileToAccounting(db, ctx, {
+          fileId: saved.id,
+          periodId: input.periodId ?? undefined,
+          autoPost: shouldAutoPost,
+        });
+        finalDocId = autoEntry.documentId;
+        finalOcrStatus = shouldAutoPost ? "POSTED" : "EXTRACTED";
+      } catch (err) {
+        autoEntrySkippedReason =
+          err instanceof Error ? err.message : "Não foi possível gerar o lançamento automaticamente.";
+      }
+    }
+  }
+
   return {
     file: {
       id: saved.id,
       companyId: saved.companyId,
-      documentId: saved.documentId,
+      documentId: finalDocId,
       filename: saved.filename,
       mimeType: saved.mimeType,
       sizeBytes: saved.sizeBytes,
       sha256: saved.sha256,
       ingestionChannel: saved.ingestionChannel,
-      ocrStatus: saved.ocrStatus,
+      ocrStatus: finalOcrStatus,
       ocrConfidence: saved.ocrConfidence,
       ocrExtracted: extracted,
       ocrExtractedJson: extracted,
@@ -317,6 +361,234 @@ export async function uploadDocumentFileToPrivateVault(
       semanticDuplicateReason: saved.semanticDuplicateReason,
       signedUrl: signed.signedUrl,
       createdAt: saved.createdAt,
+      linkedEntry: autoEntry
+        ? {
+            id: autoEntry.entryId,
+            entryNumber: autoEntry.entryNumber,
+            status: autoEntry.status,
+          }
+        : null,
+      autoEntry,
+      autoEntrySkippedReason,
+    },
+  };
+}
+
+export async function reprocessVaultFileOcr(
+  db: AppDb,
+  ctx: AuthContext,
+  fileId: string
+) {
+  assertRole(ctx, ["ADMIN", "ACCOUNTANT", "TECHNICIAN"], "reprocessar OCR/QR de ficheiros");
+  const [row] = await db
+    .select()
+    .from(documentFiles)
+    .where(and(eq(documentFiles.id, fileId), eq(documentFiles.workspaceId, ctx.workspace.id)))
+    .limit(1);
+  if (!row) throw new NotFoundError("Ficheiro não encontrado.");
+  const company = await assertCompanyAccess(db, ctx, row.companyId);
+
+  const plain = decryptBufferAes256Gcm(
+    row.contentEncryptedBase64,
+    row.encryptionIv,
+    row.encryptionTag
+  );
+  const extracted = await extractInvoiceMetadataAsync(plain, row.filename, row.mimeType, {
+    ownCompanyNif: company.nif,
+  });
+
+  const semanticDup = await detectSemanticDuplicateDocument(db, ctx.workspace.id, row.companyId, {
+    supplierName: extracted.supplierName.value,
+    supplierNif: extracted.supplierNif.value,
+    invoiceNumber: extracted.invoiceNumber.value,
+    issueDate: extracted.issueDate.value,
+    totalMinor: extracted.totalMinor.value,
+  });
+
+  const nextOcrStatus = row.documentId
+    ? row.ocrStatus
+    : extracted.fieldsNeedingReview.length > 0 || extracted.arithmeticMismatch
+    ? "NEEDS_REVIEW"
+    : "EXTRACTED";
+
+  const [updated] = await db
+    .update(documentFiles)
+    .set({
+      ocrStatus: nextOcrStatus,
+      ocrExtractedJson: extracted,
+      ocrConfidence: extracted.overallConfidence,
+      semanticDuplicateOfId: semanticDup?.duplicateOfId ?? null,
+      semanticDuplicateReason: semanticDup?.reason ?? "",
+    })
+    .where(eq(documentFiles.id, row.id))
+    .returning();
+
+  return {
+    file: {
+      id: updated.id,
+      companyId: updated.companyId,
+      documentId: updated.documentId,
+      filename: updated.filename,
+      mimeType: updated.mimeType,
+      sizeBytes: updated.sizeBytes,
+      sha256: updated.sha256,
+      ingestionChannel: updated.ingestionChannel,
+      ocrStatus: updated.ocrStatus,
+      ocrConfidence: updated.ocrConfidence,
+      ocrExtracted: extracted,
+      ocrExtractedJson: extracted,
+      semanticDuplicateOfId: updated.semanticDuplicateOfId,
+      semanticDuplicateReason: updated.semanticDuplicateReason,
+      signedUrl: createSignedFileToken({
+        fileId: updated.id,
+        workspaceId: ctx.workspace.id,
+        companyId: updated.companyId,
+      }).signedUrl,
+      createdAt: updated.createdAt,
+    },
+  };
+}
+
+export async function updateVaultFileExtractedFields(
+  db: AppDb,
+  ctx: AuthContext,
+  input: {
+    fileId: string;
+    fields: {
+      supplierName?: string | null;
+      supplierNif?: string | null;
+      invoiceNumber?: string | null;
+      issueDate?: string | null;
+      baseMinor?: number | null;
+      vatRatePct?: number | null;
+      vatMinor?: number | null;
+      totalMinor?: number | null;
+    };
+  }
+) {
+  assertRole(ctx, ["ADMIN", "ACCOUNTANT", "TECHNICIAN"], "corrigir campos extraídos por OCR/QR");
+  const [row] = await db
+    .select()
+    .from(documentFiles)
+    .where(and(eq(documentFiles.id, input.fileId), eq(documentFiles.workspaceId, ctx.workspace.id)))
+    .limit(1);
+  if (!row) throw new NotFoundError("Ficheiro não encontrado.");
+  await assertCompanyAccess(db, ctx, row.companyId);
+
+  const prev = (row.ocrExtractedJson ?? {}) as ExtractedInvoiceFields;
+  const f = input.fields;
+
+  const setField = <T,>(next: T | undefined, current: { value: T | null; confidence: number } | undefined) => {
+    if (next === undefined) return current ?? { value: null, confidence: 0 };
+    if (next === null || (typeof next === "string" && !next.trim())) {
+      return { value: null, confidence: 0 };
+    }
+    return {
+      value: (typeof next === "string" ? next.trim() : next) as T,
+      confidence: 100,
+    };
+  };
+
+  const supplierName = setField(f.supplierName, prev.supplierName);
+  const supplierNif = setField(
+    f.supplierNif !== undefined ? (f.supplierNif ? f.supplierNif.toUpperCase() : null) : undefined,
+    prev.supplierNif
+  );
+  const invoiceNumber = setField(
+    f.invoiceNumber !== undefined ? (f.invoiceNumber ? f.invoiceNumber.toUpperCase() : null) : undefined,
+    prev.invoiceNumber
+  );
+  const issueDate = setField(f.issueDate, prev.issueDate);
+  const vatRatePct = setField(f.vatRatePct, prev.vatRatePct);
+
+  let baseMinor = setField(f.baseMinor, prev.baseMinor);
+  let vatMinor = setField(f.vatMinor, prev.vatMinor);
+  let totalMinor = setField(f.totalMinor, prev.totalMinor);
+
+  if (baseMinor.value === null && totalMinor.value !== null && vatMinor.value !== null && totalMinor.value >= vatMinor.value) {
+    baseMinor = { value: totalMinor.value - vatMinor.value, confidence: 100 };
+  } else if (totalMinor.value === null && baseMinor.value !== null && vatMinor.value !== null) {
+    totalMinor = { value: baseMinor.value + vatMinor.value, confidence: 100 };
+  }
+
+  let arithmeticMismatch = false;
+  let arithmeticNote = "Sem divergência aritmética detectada.";
+  if (baseMinor.value !== null && vatMinor.value !== null && totalMinor.value !== null) {
+    const diff = Math.abs(baseMinor.value + vatMinor.value - totalMinor.value);
+    if (diff > 100) {
+      arithmeticMismatch = true;
+      arithmeticNote = `Divergência aritmética: Base (${formatKz(baseMinor.value)}) + IVA (${formatKz(
+        vatMinor.value
+      )}) = ${formatKz(baseMinor.value + vatMinor.value)}, diferente do Total (${formatKz(totalMinor.value)}).`;
+    }
+  }
+
+  const fieldsNeedingReview: string[] = [];
+  if (!supplierNif.value) fieldsNeedingReview.push("NIF do fornecedor");
+  if (!invoiceNumber.value) fieldsNeedingReview.push("N.º da factura");
+  if (!issueDate.value) fieldsNeedingReview.push("Data de emissão");
+  if (totalMinor.value === null) fieldsNeedingReview.push("Valor total");
+  if (arithmeticMismatch) fieldsNeedingReview.push("Divergência aritmética Base+IVA≠Total");
+
+  const populated = [supplierNif.value, invoiceNumber.value, issueDate.value, totalMinor.value].filter(
+    (v) => v !== null
+  ).length;
+  const overallConfidence = Math.round((populated / 4) * 100);
+
+  const merged: ExtractedInvoiceFields = {
+    ...prev,
+    supplierName,
+    supplierNif,
+    invoiceNumber,
+    issueDate,
+    baseMinor,
+    vatRatePct,
+    vatMinor,
+    totalMinor,
+    arithmeticMismatch,
+    arithmeticNote,
+    overallConfidence,
+    fieldsNeedingReview,
+  };
+
+  const nextStatus = row.documentId
+    ? row.ocrStatus
+    : fieldsNeedingReview.length > 0 || arithmeticMismatch
+    ? "NEEDS_REVIEW"
+    : "EXTRACTED";
+
+  const [updated] = await db
+    .update(documentFiles)
+    .set({
+      ocrStatus: nextStatus,
+      ocrExtractedJson: merged,
+      ocrConfidence: overallConfidence,
+    })
+    .where(eq(documentFiles.id, row.id))
+    .returning();
+
+  return {
+    file: {
+      id: updated.id,
+      companyId: updated.companyId,
+      documentId: updated.documentId,
+      filename: updated.filename,
+      mimeType: updated.mimeType,
+      sizeBytes: updated.sizeBytes,
+      sha256: updated.sha256,
+      ingestionChannel: updated.ingestionChannel,
+      ocrStatus: updated.ocrStatus,
+      ocrConfidence: updated.ocrConfidence,
+      ocrExtracted: merged,
+      ocrExtractedJson: merged,
+      semanticDuplicateOfId: updated.semanticDuplicateOfId,
+      semanticDuplicateReason: updated.semanticDuplicateReason,
+      signedUrl: createSignedFileToken({
+        fileId: updated.id,
+        workspaceId: ctx.workspace.id,
+        companyId: updated.companyId,
+      }).signedUrl,
+      createdAt: updated.createdAt,
     },
   };
 }
@@ -355,10 +627,40 @@ export async function listPrivateDocumentFiles(db: AppDb, ctx: AuthContext, comp
     company?.inboxEmailAlias?.trim() ||
     (company ? `empresa-${company.nif.toLowerCase()}@inbox.somaqui.ao` : "");
 
+  const docIds = rows.map((r) => r.documentId).filter((id): id is string => Boolean(id));
+  const entryByDocId = new Map<string, { id: string; entryNumber: number; status: string }>();
+  if (docIds.length > 0) {
+    const linkedEntries = await db
+      .select({
+        id: journalEntries.id,
+        sourceDocumentId: journalEntries.sourceDocumentId,
+        entryNumber: journalEntries.entryNumber,
+        status: journalEntries.status,
+      })
+      .from(journalEntries)
+      .where(
+        and(
+          eq(journalEntries.workspaceId, ctx.workspace.id),
+          eq(journalEntries.companyId, companyId),
+          inArray(journalEntries.sourceDocumentId, docIds)
+        )
+      );
+    for (const e of linkedEntries) {
+      if (e.sourceDocumentId && !entryByDocId.has(e.sourceDocumentId)) {
+        entryByDocId.set(e.sourceDocumentId, {
+          id: e.id,
+          entryNumber: e.entryNumber,
+          status: e.status,
+        });
+      }
+    }
+  }
+
   return {
     inboxEmail,
     files: rows.map((r) => ({
       ...r,
+      linkedEntry: r.documentId ? entryByDocId.get(r.documentId) ?? null : null,
       signedUrl: createSignedFileToken({
         fileId: r.id,
         workspaceId: ctx.workspace.id,

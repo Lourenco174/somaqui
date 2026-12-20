@@ -25,6 +25,10 @@ export interface ExtractedInvoiceFields {
   vatRatePct: { value: number | null; confidence: number };
   vatMinor: { value: number | null; confidence: number };
   totalMinor: { value: number | null; confidence: number };
+  docType?: { value: string | null; confidence: number };
+  withholdingMinor?: { value: number | null; confidence: number };
+  currency?: string;
+  qrRaw?: string | null;
   suggestedWithholding: string | null;
   arithmeticMismatch: boolean;
   arithmeticNote: string;
@@ -123,34 +127,604 @@ export function parseKzNumberToMinor(raw: string): number | null {
   return Math.round(n * 100);
 }
 
+export interface RgbaImage {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+}
+
 /**
- * Tenta descodificar um QR Code real a partir dos pixéis de uma imagem PNG ou JPEG.
+ * Lê a tag EXIF Orientation (0x0112) de um buffer JPEG (segmento APP1 Exif\0\0).
+ * Devolve 1..8 (1 = normal).
  */
-export function decodeQrFromImageBuffer(buffer: Buffer, mimeType: string): string | null {
+export function readJpegExifOrientation(buffer: Buffer): number {
   try {
-    let data: Uint8ClampedArray;
-    let width: number;
-    let height: number;
+    if (buffer.length < 14 || buffer[0] !== 0xff || buffer[1] !== 0xd8) return 1;
+    let offset = 2;
+    while (offset + 4 < buffer.length) {
+      if (buffer[offset] !== 0xff) break;
+      const marker = buffer[offset + 1];
+      offset += 2;
+      if (marker === 0xd9 || marker === 0xda) break; // EOI / SOS
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+      const segLen = buffer.readUInt16BE(offset);
+      if (segLen < 2 || offset + segLen > buffer.length) break;
+      if (
+        marker === 0xe1 &&
+        segLen >= 16 &&
+        buffer.subarray(offset + 2, offset + 8).toString("latin1") === "Exif\0\0"
+      ) {
+        const tiffStart = offset + 8;
+        const byteOrder = buffer.subarray(tiffStart, tiffStart + 2).toString("latin1");
+        const isLittle = byteOrder === "II";
+        if (!isLittle && byteOrder !== "MM") return 1;
+        const readU16 = (pos: number) =>
+          isLittle ? buffer.readUInt16LE(pos) : buffer.readUInt16BE(pos);
+        const readU32 = (pos: number) =>
+          isLittle ? buffer.readUInt32LE(pos) : buffer.readUInt32BE(pos);
 
-    if (mimeType === "image/png") {
-      const parsed = PNG.sync.read(buffer);
-      data = new Uint8ClampedArray(parsed.data.buffer, parsed.data.byteOffset, parsed.data.byteLength);
-      width = parsed.width;
-      height = parsed.height;
-    } else if (mimeType === "image/jpeg" || mimeType === "image/jpg") {
-      const parsed = jpeg.decode(buffer, { useTArray: true });
-      data = new Uint8ClampedArray(parsed.data.buffer, parsed.data.byteOffset, parsed.data.byteLength);
-      width = parsed.width;
-      height = parsed.height;
-    } else {
-      return null;
+        if (readU16(tiffStart + 2) !== 0x002a) return 1;
+        const ifdOffset = readU32(tiffStart + 4);
+        const ifdStart = tiffStart + ifdOffset;
+        if (ifdStart + 2 > buffer.length) return 1;
+        const entryCount = readU16(ifdStart);
+        for (let i = 0; i < entryCount; i++) {
+          const entryPos = ifdStart + 2 + i * 12;
+          if (entryPos + 12 > buffer.length) break;
+          const tag = readU16(entryPos);
+          if (tag === 0x0112) {
+            const orient = readU16(entryPos + 8);
+            return orient >= 1 && orient <= 8 ? orient : 1;
+          }
+        }
+        return 1;
+      }
+      offset += segLen;
     }
+    return 1;
+  } catch {
+    return 1;
+  }
+}
 
-    const code = jsQR(data, width, height, { inversionAttempts: "attemptBoth" });
-    return code?.data?.trim() || null;
+/**
+ * Aplica orientação EXIF (1..8) a uma imagem RGBA.
+ */
+export function applyExifOrientation(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  orientation: number
+): RgbaImage {
+  if (orientation <= 1 || orientation > 8 || width <= 0 || height <= 0) {
+    return { data: rgba, width, height };
+  }
+
+  const swap = orientation >= 5 && orientation <= 8;
+  const outW = swap ? height : width;
+  const outH = swap ? width : height;
+  const out = new Uint8ClampedArray(outW * outH * 4);
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let nx = x;
+      let ny = y;
+      switch (orientation) {
+        case 2: // flip H
+          nx = width - 1 - x;
+          ny = y;
+          break;
+        case 3: // 180
+          nx = width - 1 - x;
+          ny = height - 1 - y;
+          break;
+        case 4: // flip V
+          nx = x;
+          ny = height - 1 - y;
+          break;
+        case 5: // transpose
+          nx = y;
+          ny = x;
+          break;
+        case 6: // 90 CW
+          nx = height - 1 - y;
+          ny = x;
+          break;
+        case 7: // transverse
+          nx = height - 1 - y;
+          ny = width - 1 - x;
+          break;
+        case 8: // 270 CW (90 CCW)
+          nx = y;
+          ny = width - 1 - x;
+          break;
+      }
+      const srcIdx = (y * width + x) * 4;
+      const dstIdx = (ny * outW + nx) * 4;
+      out[dstIdx] = rgba[srcIdx];
+      out[dstIdx + 1] = rgba[srcIdx + 1];
+      out[dstIdx + 2] = rgba[srcIdx + 2];
+      out[dstIdx + 3] = rgba[srcIdx + 3];
+    }
+  }
+
+  return { data: out, width: outW, height: outH };
+}
+
+function sniffImageKind(buffer: Buffer, mimeType: string): "png" | "jpeg" | null {
+  if (buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+    return "png";
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return "jpeg";
+  }
+  const mime = (mimeType || "").toLowerCase();
+  if (mime === "image/png") return "png";
+  if (mime === "image/jpeg" || mime === "image/jpg") return "jpeg";
+  return null;
+}
+
+/**
+ * Decodifica PNG/JPEG para RGBA com detecção por magic bytes e correcção EXIF automática.
+ */
+export function decodeImageToRgba(buffer: Buffer, mimeType: string): RgbaImage | null {
+  try {
+    const kind = sniffImageKind(buffer, mimeType);
+    if (kind === "png") {
+      const parsed = PNG.sync.read(buffer);
+      const data = new Uint8ClampedArray(parsed.data.buffer, parsed.data.byteOffset, parsed.data.byteLength);
+      // Copia segura se o buffer for sub-view partilhada
+      return { data: new Uint8ClampedArray(data), width: parsed.width, height: parsed.height };
+    }
+    if (kind === "jpeg") {
+      const orientation = readJpegExifOrientation(buffer);
+      const parsed = jpeg.decode(buffer, {
+        useTArray: true,
+        tolerantDecoding: true,
+        formatAsRGBA: true,
+      });
+      const raw = new Uint8ClampedArray(parsed.data.buffer, parsed.data.byteOffset, parsed.data.byteLength);
+      return applyExifOrientation(new Uint8ClampedArray(raw), parsed.width, parsed.height, orientation);
+    }
+    return null;
   } catch {
     return null;
   }
+}
+
+export function resizeRgbaBilinear(
+  src: Uint8ClampedArray,
+  srcW: number,
+  srcH: number,
+  dstW: number,
+  dstH: number
+): RgbaImage {
+  if (dstW === srcW && dstH === srcH) {
+    return { data: src, width: srcW, height: srcH };
+  }
+  const out = new Uint8ClampedArray(dstW * dstH * 4);
+  const xRatio = srcW > 1 && dstW > 1 ? (srcW - 1) / (dstW - 1) : 0;
+  const yRatio = srcH > 1 && dstH > 1 ? (srcH - 1) / (dstH - 1) : 0;
+
+  for (let y = 0; y < dstH; y++) {
+    const sy = y * yRatio;
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(srcH - 1, y0 + 1);
+    const fy = sy - y0;
+    const fyInv = 1 - fy;
+
+    for (let x = 0; x < dstW; x++) {
+      const sx = x * xRatio;
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(srcW - 1, x0 + 1);
+      const fx = sx - x0;
+      const fxInv = 1 - fx;
+
+      const i00 = (y0 * srcW + x0) * 4;
+      const i10 = (y0 * srcW + x1) * 4;
+      const i01 = (y1 * srcW + x0) * 4;
+      const i11 = (y1 * srcW + x1) * 4;
+
+      const w00 = fxInv * fyInv;
+      const w10 = fx * fyInv;
+      const w01 = fxInv * fy;
+      const w11 = fx * fy;
+
+      const o = (y * dstW + x) * 4;
+      out[o] = src[i00] * w00 + src[i10] * w10 + src[i01] * w01 + src[i11] * w11;
+      out[o + 1] = src[i00 + 1] * w00 + src[i10 + 1] * w10 + src[i01 + 1] * w01 + src[i11 + 1] * w11;
+      out[o + 2] = src[i00 + 2] * w00 + src[i10 + 2] * w10 + src[i01 + 2] * w01 + src[i11 + 2] * w11;
+      out[o + 3] = 255;
+    }
+  }
+  return { data: out, width: dstW, height: dstH };
+}
+
+export function cropRgba(
+  src: Uint8ClampedArray,
+  srcW: number,
+  srcH: number,
+  x: number,
+  y: number,
+  cropW: number,
+  cropH: number
+): RgbaImage {
+  const sx = Math.max(0, Math.min(srcW - 1, Math.round(x)));
+  const sy = Math.max(0, Math.min(srcH - 1, Math.round(y)));
+  const cw = Math.max(1, Math.min(srcW - sx, Math.round(cropW)));
+  const ch = Math.max(1, Math.min(srcH - sy, Math.round(cropH)));
+  const out = new Uint8ClampedArray(cw * ch * 4);
+  for (let row = 0; row < ch; row++) {
+    const srcStart = ((sy + row) * srcW + sx) * 4;
+    out.set(src.subarray(srcStart, srcStart + cw * 4), row * cw * 4);
+  }
+  return { data: out, width: cw, height: ch };
+}
+
+function toLuminanceArray(rgba: Uint8ClampedArray, w: number, h: number): Uint8Array {
+  const count = w * h;
+  const lum = new Uint8Array(count);
+  for (let i = 0, p = 0; p < count; i += 4, p++) {
+    const a = rgba[i + 3];
+    if (a < 128) {
+      // Fundo transparente → branco
+      lum[p] = 255;
+    } else {
+      lum[p] = Math.round(0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]);
+    }
+  }
+  return lum;
+}
+
+/**
+ * Converte para escala de cinza com normalização de contraste (percentis 2%..98%)
+ * e realce ligeiro de nitidez 3x3 (ideal para fotos de facturas com sombra).
+ */
+export function enhanceGrayscaleContrast(rgba: Uint8ClampedArray, w: number, h: number): RgbaImage {
+  const lum = toLuminanceArray(rgba, w, h);
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < lum.length; i++) hist[lum[i]]++;
+
+  const total = lum.length;
+  const lowTarget = Math.floor(total * 0.02);
+  const highTarget = Math.floor(total * 0.98);
+  let acc = 0;
+  let pLow = 0;
+  let pHigh = 255;
+  for (let v = 0; v < 256; v++) {
+    acc += hist[v];
+    if (acc >= lowTarget) {
+      pLow = v;
+      break;
+    }
+  }
+  acc = 0;
+  for (let v = 0; v < 256; v++) {
+    acc += hist[v];
+    if (acc >= highTarget) {
+      pHigh = v;
+      break;
+    }
+  }
+
+  const range = Math.max(20, pHigh - pLow);
+  const stretched = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    const val = Math.round(((lum[i] - pLow) * 255) / range);
+    stretched[i] = val < 0 ? 0 : val > 255 ? 255 : val;
+  }
+
+  // Sharpening leve 3x3 (kernel centro=5, vizinhos=-1 suavizado a 35%)
+  const out = new Uint8ClampedArray(total * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      let v = stretched[idx];
+      if (x > 0 && x < w - 1 && y > 0 && y < h - 1) {
+        const sharp =
+          5 * stretched[idx] -
+          stretched[idx - 1] -
+          stretched[idx + 1] -
+          stretched[idx - w] -
+          stretched[idx + w];
+        const blended = Math.round(v * 0.65 + sharp * 0.35);
+        v = blended < 0 ? 0 : blended > 255 ? 255 : blended;
+      }
+      const o = idx * 4;
+      out[o] = v;
+      out[o + 1] = v;
+      out[o + 2] = v;
+      out[o + 3] = 255;
+    }
+  }
+  return { data: out, width: w, height: h };
+}
+
+/**
+ * Binarização de Otsu (ideal para QR Codes de baixo contraste e talões térmicos desbotados).
+ */
+export function binarizeOtsu(rgba: Uint8ClampedArray, w: number, h: number): RgbaImage {
+  const lum = toLuminanceArray(rgba, w, h);
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < lum.length; i++) hist[lum[i]]++;
+
+  const total = lum.length;
+  let sum = 0;
+  for (let t = 0; t < 256; t++) sum += t * hist[t];
+
+  let sumB = 0;
+  let wB = 0;
+  let maxVar = -1;
+  let threshold = 128;
+
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (wB === 0) continue;
+    const wF = total - wB;
+    if (wF === 0) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > maxVar) {
+      maxVar = between;
+      threshold = t;
+    }
+  }
+
+  const out = new Uint8ClampedArray(total * 4);
+  for (let i = 0; i < total; i++) {
+    const v = lum[i] <= threshold ? 0 : 255;
+    const o = i * 4;
+    out[o] = v;
+    out[o + 1] = v;
+    out[o + 2] = v;
+    out[o + 3] = 255;
+  }
+  return { data: out, width: w, height: h };
+}
+
+export function encodeRgbaToPngBuffer(rgba: Uint8ClampedArray, width: number, height: number): Buffer {
+  const png = new PNG({ width, height });
+  png.data = Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength);
+  return PNG.sync.write(png);
+}
+
+function tryJsQr(img: RgbaImage): string | null {
+  if (img.width < 16 || img.height < 16) return null;
+  const code = jsQR(img.data, img.width, img.height, { inversionAttempts: "attemptBoth" });
+  return code?.data?.trim() || null;
+}
+
+function fitWithin(img: RgbaImage, maxDim: number): RgbaImage {
+  const longest = Math.max(img.width, img.height);
+  if (longest <= maxDim) return img;
+  const scale = maxDim / longest;
+  return resizeRgbaBilinear(
+    img.data,
+    img.width,
+    img.height,
+    Math.max(1, Math.round(img.width * scale)),
+    Math.max(1, Math.round(img.height * scale))
+  );
+}
+
+/**
+ * Descodificador multi-escala e multi-região de QR Code para imagens PNG/JPEG
+ * (incluindo correcção EXIF, fotos grandes, 4 cantos + faixas topo/rodapé e binarização Otsu).
+ */
+export function decodeQrFromImageBuffer(buffer: Buffer, mimeType: string): string | null {
+  const img = decodeImageToRgba(buffer, mimeType);
+  if (!img) return null;
+
+  const { width: w, height: h } = img;
+  const longest = Math.max(w, h);
+
+  // Passagem 1: imagem completa (directa ou redimensionada a 1200px e 800px)
+  if (longest <= 1400) {
+    const direct = tryJsQr(img);
+    if (direct) return direct;
+  } else {
+    const r1200 = fitWithin(img, 1200);
+    const res1200 = tryJsQr(r1200);
+    if (res1200) return res1200;
+
+    const r800 = fitWithin(img, 800);
+    const res800 = tryJsQr(r800);
+    if (res800) return res800;
+  }
+
+  // Passagem 2: versão Otsu-binarizada da imagem completa redimensionada
+  const fullScaled = fitWithin(img, 1100);
+  const fullBin = binarizeOtsu(fullScaled.data, fullScaled.width, fullScaled.height);
+  const binRes = tryJsQr(fullBin);
+  if (binRes) return binRes;
+
+  // Passagem 3: 4 cantos (48% x 48%) + faixas superior/inferior (38% altura)
+  const cw = Math.round(w * 0.48);
+  const ch = Math.round(h * 0.48);
+  const regions: RgbaImage[] = [
+    cropRgba(img.data, w, h, w - cw, 0, cw, ch), // topo direito
+    cropRgba(img.data, w, h, w - cw, h - ch, cw, ch), // fundo direito
+    cropRgba(img.data, w, h, 0, h - ch, cw, ch), // fundo esquerdo
+    cropRgba(img.data, w, h, 0, 0, cw, ch), // topo esquerdo
+    cropRgba(img.data, w, h, 0, 0, w, Math.round(h * 0.38)), // faixa superior
+    cropRgba(img.data, w, h, 0, Math.round(h * 0.62), w, Math.round(h * 0.38)), // faixa inferior
+  ];
+
+  const scaledRegions = regions.map((r) => fitWithin(r, 900));
+  for (const r of scaledRegions) {
+    const found = tryJsQr(r);
+    if (found) return found;
+  }
+
+  // Passagem 4: versões binarizadas (Otsu) dos 4 cantos
+  for (let i = 0; i < 4; i++) {
+    const r = scaledRegions[i];
+    const rBin = binarizeOtsu(r.data, r.width, r.height);
+    const found = tryJsQr(rBin);
+    if (found) return found;
+  }
+
+  return null;
+}
+
+/**
+ * Extrai imagens embebidas (`/Subtype /Image`) de um PDF (JPEG `/DCTDecode` e FlateDecode RGB/Gray 8-bit)
+ * para suportar leitura de QR Codes em PDFs e OCR em PDFs digitalizados (fotografias em PDF).
+ */
+export function extractEmbeddedImagesFromPdf(buffer: Buffer): Array<{ buffer: Buffer; mimeType: string; pixels: number }> {
+  const MAX_IMAGES = 4;
+  const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+  const MAX_INFLATE_BYTES = 16 * 1024 * 1024;
+  const results: Array<{ buffer: Buffer; mimeType: string; pixels: number }> = [];
+  const streamTok = Buffer.from("stream");
+  const endStreamTok = Buffer.from("endstream");
+  let searchFrom = 0;
+
+  while (searchFrom < buffer.length && results.length < MAX_IMAGES * 2) {
+    const sIdx = buffer.indexOf(streamTok, searchFrom);
+    if (sIdx === -1) break;
+    if (sIdx >= 3 && buffer.subarray(sIdx - 3, sIdx).toString("latin1") === "end") {
+      searchFrom = sIdx + 6;
+      continue;
+    }
+
+    let dataStart = sIdx + 6;
+    if (buffer[dataStart] === 0x0d && buffer[dataStart + 1] === 0x0a) dataStart += 2;
+    else if (buffer[dataStart] === 0x0a) dataStart += 1;
+    else {
+      searchFrom = sIdx + 6;
+      continue;
+    }
+
+    const eIdx = buffer.indexOf(endStreamTok, dataStart);
+    if (eIdx === -1) break;
+    searchFrom = eIdx + 9;
+
+    const dictHeader = buffer.subarray(Math.max(0, sIdx - 768), sIdx).toString("latin1");
+    if (!/\/Subtype\s*\/Image\b/i.test(dictHeader)) continue;
+
+    let dataEnd = eIdx;
+    if (dataEnd > dataStart && buffer[dataEnd - 1] === 0x0a) dataEnd--;
+    if (dataEnd > dataStart && buffer[dataEnd - 1] === 0x0d) dataEnd--;
+    if (dataEnd <= dataStart) continue;
+
+    const rawSlice = buffer.subarray(dataStart, dataEnd);
+    if (rawSlice.length > MAX_IMAGE_BYTES) continue;
+
+    const wMatch = dictHeader.match(/\/Width\s+(\d+)/i);
+    const hMatch = dictHeader.match(/\/Height\s+(\d+)/i);
+    const width = wMatch ? Number(wMatch[1]) : 0;
+    const height = hMatch ? Number(hMatch[1]) : 0;
+    const pixels = width * height;
+
+    if (/\/DCTDecode\b/i.test(dictHeader)) {
+      results.push({
+        buffer: Buffer.from(rawSlice),
+        mimeType: "image/jpeg",
+        pixels: pixels > 0 ? pixels : rawSlice.length * 4,
+      });
+      continue;
+    }
+
+    if (
+      /\/FlateDecode\b|\/Fl\b/i.test(dictHeader) &&
+      width >= 32 &&
+      height >= 32 &&
+      width <= 5000 &&
+      height <= 5000 &&
+      /\/BitsPerComponent\s+8\b/i.test(dictHeader)
+    ) {
+      const isRgb = /\/ColorSpace\s*\/DeviceRGB\b/i.test(dictHeader);
+      const isGray = /\/ColorSpace\s*\/DeviceGray\b/i.test(dictHeader);
+      if (!isRgb && !isGray) continue;
+
+      try {
+        const inflated = zlib.inflateSync(rawSlice, { maxOutputLength: MAX_INFLATE_BYTES });
+        const channels = isRgb ? 3 : 1;
+        const expectedLen = width * height * channels;
+        if (inflated.length < expectedLen) continue;
+
+        const rgba = new Uint8ClampedArray(width * height * 4);
+        for (let p = 0; p < width * height; p++) {
+          const o = p * 4;
+          if (isRgb) {
+            rgba[o] = inflated[p * 3];
+            rgba[o + 1] = inflated[p * 3 + 1];
+            rgba[o + 2] = inflated[p * 3 + 2];
+          } else {
+            const g = inflated[p];
+            rgba[o] = g;
+            rgba[o + 1] = g;
+            rgba[o + 2] = g;
+          }
+          rgba[o + 3] = 255;
+        }
+        const pngBuf = encodeRgbaToPngBuffer(rgba, width, height);
+        results.push({ buffer: pngBuf, mimeType: "image/png", pixels });
+      } catch {
+        // ignora imagem FlateDecode inválida
+      }
+    }
+  }
+
+  return results.sort((a, b) => b.pixels - a.pixels).slice(0, MAX_IMAGES);
+}
+
+/**
+ * Pré-processa fotografias antes do Tesseract OCR:
+ * - Corrige orientação EXIF
+ * - Redimensiona fotos de telemóvel > 1800px (evita timeout) e amplia capturas pequenas < 700px
+ * - Aplica melhoria de contraste apenas em JPEGs/fotos grandes, preservando PNGs nítidos.
+ */
+export function preprocessImageForOcr(
+  buffer: Buffer,
+  mimeType: string,
+  opts: { forceBinarize?: boolean } = {}
+): Buffer {
+  const kind = sniffImageKind(buffer, mimeType);
+  if (!kind) return buffer;
+
+  const decoded = decodeImageToRgba(buffer, mimeType);
+  if (!decoded) return buffer;
+
+  let cur = decoded;
+  const longest = Math.max(cur.width, cur.height);
+
+  if (longest > 1800) {
+    const scale = 1800 / longest;
+    cur = resizeRgbaBilinear(
+      cur.data,
+      cur.width,
+      cur.height,
+      Math.max(1, Math.round(cur.width * scale)),
+      Math.max(1, Math.round(cur.height * scale))
+    );
+  } else if (longest < 700) {
+    const scale = 1100 / Math.max(1, longest);
+    cur = resizeRgbaBilinear(
+      cur.data,
+      cur.width,
+      cur.height,
+      Math.max(1, Math.round(cur.width * scale)),
+      Math.max(1, Math.round(cur.height * scale))
+    );
+  }
+
+  if (opts.forceBinarize) {
+    cur = binarizeOtsu(cur.data, cur.width, cur.height);
+    return encodeRgbaToPngBuffer(cur.data, cur.width, cur.height);
+  }
+
+  const shouldEnhance = kind === "jpeg" || longest > 1800;
+  if (shouldEnhance) {
+    cur = enhanceGrayscaleContrast(cur.data, cur.width, cur.height);
+    return encodeRgbaToPngBuffer(cur.data, cur.width, cur.height);
+  }
+
+  // PNG nítido e dentro da faixa ideal: devolve buffer original sem distorção
+  return buffer;
 }
 
 const WIN_ANSI_HIGH_MAP: Record<number, string> = {
@@ -383,9 +957,19 @@ function extractLinesFromPdfContentStream(content: string): string[] {
       continue;
     }
 
+    // Chaves { } fora de strings literais (evita loop infinito em operadores PDF)
+    if (ch === "{" || ch === "}") {
+      i++;
+      continue;
+    }
+
     // Operador textual (BT, ET, Tj, TJ, Td, TD, Tm, T*, etc.)
     let j = i;
     while (j < len && !/[\s()<>[\]{}/%]/.test(content[j])) j++;
+    if (j === i) {
+      i++;
+      continue;
+    }
     const op = content.slice(i, j);
     i = j;
 
@@ -518,8 +1102,8 @@ function extractRawPdfTextLines(buffer: Buffer): string[] {
     lines.push(...extractLinesFromPdfContentStream(content));
   }
 
-  // Fallback para PDFs minimalistas sem delimitador `stream` válido
-  if (lines.length === 0) {
+  // Fallback para PDFs minimalistas sem delimitador `stream` válido (evita ler bytes binários de imagens!)
+  if (lines.length === 0 && !/\/Subtype\s*\/Image\b/i.test(buffer.subarray(0, 200_000).toString("latin1"))) {
     const latin = buffer.subarray(0, 200_000).toString("latin1");
     if (latin.includes("Tj") || latin.includes("TJ")) {
       lines.push(...extractLinesFromPdfContentStream(latin));
@@ -617,16 +1201,18 @@ export async function extractTextFromPdfBuffer(buffer: Buffer): Promise<string> 
     return rawLines.join("\n");
   }
 
-  // Fallback final para PDFs simples não estruturados
+  // Fallback final para PDFs simples não estruturados (nunca devolve lixo binário de PDFs digitalizados!)
   const latin = buffer.toString("latin1");
-  const literalMatches = Array.from(latin.matchAll(/\(([^()\\]{2,240})\)\s*Tj/g)).map((m) => m[1]);
+  const literalMatches = Array.from(latin.matchAll(/\(([^()\\]{2,240})\)\s*Tj/g))
+    .map((m) => m[1])
+    .filter(isReadablePdfLine);
   if (literalMatches.length > 0) {
     return literalMatches.join(" ");
   }
-  return latin.slice(0, 60_000);
+  return "";
 }
 
-const OCR_HARD_TIMEOUT_MS = 9_000;
+const OCR_HARD_TIMEOUT_MS = 15_000;
 
 function resolvePorLangPath(): string | undefined {
   const candidates = [
@@ -1039,6 +1625,130 @@ export function parseStructuredCsvInvoice(
   };
 }
 
+export interface InvoiceParseOptions {
+  ownCompanyNif?: string;
+  clientQrHint?: string | null;
+}
+
+function normalizeNifCompact(raw: string | null | undefined): string {
+  return (raw ?? "").replace(/[^0-9A-Z]/gi, "").toUpperCase();
+}
+
+function extractStructuredQrPairs(rawText: string): { pairs: Record<string, string>; qrRaw: string } | null {
+  const trimmed = rawText.trim();
+  if (!trimmed) return null;
+
+  // 1. Formato JSON (ex.: {"nif":"5401234567","doc":"FT 2026/01","total":114000})
+  const jsonStart = trimmed.indexOf("{");
+  if (jsonStart >= 0) {
+    const jsonEnd = trimmed.lastIndexOf("}");
+    if (jsonEnd > jsonStart) {
+      try {
+        const obj = JSON.parse(trimmed.slice(jsonStart, jsonEnd + 1));
+        if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+          const pairs: Record<string, string> = {};
+          const str = (v: unknown) => (v !== undefined && v !== null ? String(v).trim() : "");
+          if (obj.nif || obj.supplierNif || obj.nifEmitente || obj.A) {
+            pairs.A = str(obj.nif ?? obj.supplierNif ?? obj.nifEmitente ?? obj.A);
+          }
+          if (obj.buyerNif || obj.nifAdquirente || obj.B) {
+            pairs.B = str(obj.buyerNif ?? obj.nifAdquirente ?? obj.B);
+          }
+          if (obj.docType || obj.tipo || obj.D) {
+            pairs.D = str(obj.docType ?? obj.tipo ?? obj.D);
+          }
+          if (obj.date || obj.data || obj.issueDate || obj.F) {
+            pairs.F = str(obj.date ?? obj.data ?? obj.issueDate ?? obj.F);
+          }
+          if (obj.doc || obj.numero || obj.invoiceNumber || obj.document || obj.G) {
+            pairs.G = str(obj.doc ?? obj.numero ?? obj.invoiceNumber ?? obj.document ?? obj.G);
+          }
+          if (obj.base !== undefined || obj.baseTributavel !== undefined || obj.I7 !== undefined) {
+            pairs.BASE = str(obj.base ?? obj.baseTributavel ?? obj.I7);
+          }
+          if (obj.iva !== undefined || obj.vat !== undefined || obj.N !== undefined) {
+            pairs.N = str(obj.iva ?? obj.vat ?? obj.N);
+          }
+          if (obj.total !== undefined || obj.montante !== undefined || obj.O !== undefined) {
+            pairs.O = str(obj.total ?? obj.montante ?? obj.O);
+          }
+          if (obj.supplier || obj.fornecedor || obj.name || obj.emitente) {
+            pairs.NAME = str(obj.supplier ?? obj.fornecedor ?? obj.name ?? obj.emitente);
+          }
+          if (pairs.A || pairs.G || pairs.O) {
+            return { pairs, qrRaw: trimmed.slice(jsonStart, jsonEnd + 1) };
+          }
+        }
+      } catch {
+        // não é JSON válido
+      }
+    }
+  }
+
+  // 2. Formato URL com parâmetros (ex.: https://agt.minfin.gov.ao/qr?nif=540...&doc=FT...&total=114000)
+  const urlMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
+  if (urlMatch) {
+    try {
+      const parsed = new URL(urlMatch[0]);
+      const getAny = (...keys: string[]) => {
+        for (const k of keys) {
+          const val = parsed.searchParams.get(k) ?? parsed.searchParams.get(k.toLowerCase()) ?? parsed.searchParams.get(k.toUpperCase());
+          if (val && val.trim()) return val.trim();
+        }
+        return "";
+      };
+      const pairs: Record<string, string> = {};
+      const a = getAny("A", "nif", "supplierNif", "nifEmitente", "tin", "emitter");
+      const b = getAny("B", "buyerNif", "nifAdquirente", "clienteNif");
+      const d = getAny("D", "docType", "tipo");
+      const f = getAny("F", "data", "date", "issueDate", "emissao");
+      const g = getAny("G", "doc", "numero", "invoiceNumber", "docNumber", "num");
+      const base = getAny("base", "subtotal", "I7", "taxable");
+      const n = getAny("N", "iva", "vat", "imposto", "tax", "I8");
+      const o = getAny("O", "total", "montante", "amount", "valor");
+      const name = getAny("fornecedor", "supplier", "emitente", "nome");
+      if (a) pairs.A = a;
+      if (b) pairs.B = b;
+      if (d) pairs.D = d;
+      if (f) pairs.F = f;
+      if (g) pairs.G = g;
+      if (base) pairs.BASE = base;
+      if (n) pairs.N = n;
+      if (o) pairs.O = o;
+      if (name) pairs.NAME = name;
+      if (pairs.A || pairs.G || pairs.O) {
+        return { pairs, qrRaw: urlMatch[0] };
+      }
+    } catch {
+      // ignora URL inválida
+    }
+  }
+
+  // 3. Formato AGT / AT chave:valor separado por *, ;, | ou quebra de linha
+  const agtLineMatch = rawText.match(/A\s*:\s*([0-9A-Z]{9,14})\s*[*;|\r\n][\s\S]{6,520}/i);
+  if (agtLineMatch) {
+    const rawSegment = agtLineMatch[0].split(/\r?\n\s*\r?\n/)[0].slice(0, 600);
+    const pairs: Record<string, string> = {};
+    const tokens = rawSegment.split(/[*;|\r\n]+/);
+    for (const seg of tokens) {
+      const idx = seg.indexOf(":");
+      if (idx <= 0) continue;
+      const k = seg.slice(0, idx).trim().toUpperCase();
+      const v = seg.slice(idx + 1).trim();
+      if (!k || !v) continue;
+      // Aceita apenas chaves curtas típicas AGT/AT (evita capturar linhas de texto comuns como "Fornecedor: X")
+      if (/^[A-Z][0-9]?$/.test(k)) {
+        pairs[k] = v;
+      }
+    }
+    if (pairs.A && (pairs.F || pairs.G || pairs.O || pairs.N)) {
+      return { pairs, qrRaw: rawSegment.trim() };
+    }
+  }
+
+  return null;
+}
+
 /**
  * Parser estruturado de facturas angolanas (AGT/PGCA) a partir de texto extraído
  * por QR Code, PDF, Tesseract OCR ou Vision IA. Nunca inventa campos inexistentes.
@@ -1047,7 +1757,8 @@ export function parseInvoiceFieldsFromText(
   rawText: string,
   filename: string,
   sourceMethod: ExtractionMethod,
-  engineConfidence?: number
+  engineConfidence?: number,
+  options: InvoiceParseOptions = {}
 ): ExtractedInvoiceFields {
   let supplierNif: string | null = null;
   let supplierName: string | null = null;
@@ -1058,32 +1769,56 @@ export function parseInvoiceFieldsFromText(
   let vatMinor: number | null = null;
   let totalMinor: number | null = null;
   let vatRatePct: number | null = null;
+  let docType: string | null = null;
+  let withholdingMinor: number | null = null;
+  let qrRaw: string | null = null;
   let method: ExtractionMethod = sourceMethod;
 
-  // 1. Primeiro verifica QR Code estruturado AGT/AT (A:NIF*...*F:AAAAMMDD*G:DOC*N:IVA*O:TOTAL)
-  const qrMatch = rawText.match(/A:([0-9A-Z]{9,14})\*[^\r\n]{10,450}/);
-  if (qrMatch) {
+  const ownNifCompact = normalizeNifCompact(options.ownCompanyNif);
+
+  // 1. Primeiro verifica QR Code estruturado AGT/AT, URL ou JSON
+  const qrParsed = extractStructuredQrPairs(rawText);
+  if (qrParsed) {
     method = "QR_AGT";
-    const pairs = Object.fromEntries(
-      qrMatch[0]
-        .split("*")
-        .map((seg) => {
-          const idx = seg.indexOf(":");
-          return idx > 0 ? [seg.slice(0, idx).trim(), seg.slice(idx + 1).trim()] : ["", ""];
-        })
-        .filter(([k]) => Boolean(k))
-    );
-    supplierNif = pairs.A ?? null;
-    invoiceNumber = pairs.G ?? null;
-    if (invoiceNumber) {
-      series = invoiceNumber.split("/")[0]?.trim() ?? null;
+    qrRaw = qrParsed.qrRaw;
+    const { pairs } = qrParsed;
+    if (pairs.A) {
+      const cleanA = normalizeNifCompact(pairs.A);
+      if (cleanA.length >= 9) supplierNif = cleanA;
     }
-    if (pairs.F && /^\d{8}$/.test(pairs.F)) {
-      issueDate = `${pairs.F.slice(0, 4)}-${pairs.F.slice(4, 6)}-${pairs.F.slice(6, 8)}`;
+    if (pairs.NAME) supplierName = pairs.NAME;
+    if (pairs.D) docType = pairs.D.toUpperCase().slice(0, 6);
+    if (pairs.G) {
+      invoiceNumber = pairs.G.replace(/\s+/g, " ").trim().toUpperCase();
+      series = invoiceNumber.split(/[\/-]/)[0]?.trim() ?? null;
+      if (!docType) {
+        const dtM = invoiceNumber.match(/^(FT|FR|FA|FS|NC|ND|VD|REC|PP)\b/);
+        if (dtM) docType = dtM[1];
+      }
     }
+    if (pairs.F) {
+      if (/^\d{8}$/.test(pairs.F)) {
+        issueDate = `${pairs.F.slice(0, 4)}-${pairs.F.slice(4, 6)}-${pairs.F.slice(6, 8)}`;
+      } else {
+        issueDate = extractRawDate(pairs.F);
+      }
+    }
+    // Bases e IVA por taxa (I3/I5/I7 = bases; I4/I6/I8 = IVAs)
+    const baseParts = [pairs.I3, pairs.I5, pairs.I7]
+      .map((v) => (v ? parseKzNumberToMinor(v) : null))
+      .filter((v): v is number => v !== null);
+    const vatParts = [pairs.I4, pairs.I6, pairs.I8]
+      .map((v) => (v ? parseKzNumberToMinor(v) : null))
+      .filter((v): v is number => v !== null);
+
+    if (pairs.BASE) baseMinor = parseKzNumberToMinor(pairs.BASE);
+    else if (baseParts.length > 0) baseMinor = baseParts.reduce((s, n) => s + n, 0);
+
     if (pairs.N) vatMinor = parseKzNumberToMinor(pairs.N);
+    else if (vatParts.length > 0) vatMinor = vatParts.reduce((s, n) => s + n, 0);
+
     if (pairs.O) totalMinor = parseKzNumberToMinor(pairs.O);
-    if (totalMinor !== null && vatMinor !== null) {
+    if (baseMinor === null && totalMinor !== null && vatMinor !== null && totalMinor >= vatMinor) {
       baseMinor = Math.max(0, totalMinor - vatMinor);
     }
   }
@@ -1096,14 +1831,38 @@ export function parseInvoiceFieldsFromText(
     .map((l) => l.trim())
     .filter(Boolean);
 
+  // Normaliza apenas rótulos OCR comuns (sem alterar nomes de fornecedores nem números!)
+  const textForLabels = textClean
+    .replace(/\bN[\s.]*[1Il][\s.]*F\.?\b/g, "NIF")
+    .replace(/\bT[0O]TAL\b/gi, "TOTAL")
+    .replace(/\bFACTVRA\b/gi, "FACTURA")
+    .replace(/\b[1Il]VA\b/g, "IVA");
+
+  // Detecta moeda explícita (AOA por omissão em Angola)
+  let currency = "AOA";
+  if (/\bUSD\b|\bUS\$\b/i.test(textClean) && !/\b(?:KZ|AOA|AKZ)\b/i.test(textClean)) {
+    currency = "USD";
+  } else if (/\bEUR\b|€/i.test(textClean) && !/\b(?:KZ|AOA|AKZ)\b/i.test(textClean)) {
+    currency = "EUR";
+  }
+
+  // NIF do fornecedor — ignora o NIF da própria empresa quando existem vários NIFs na factura
   if (!supplierNif) {
-    const nifM =
-      searchable.match(
-        /(?:NIF|N\.?I\.?F\.?|CONTRIBUINTE)[^0-9A-Z]{0,12}(5\d{9}|\d{9}[A-Z]{2}\d{3}|\d{10})/i
-      ) || searchable.match(/\b(5\d{9})\b/);
-    if (nifM) {
-      supplierNif = nifM[1].toUpperCase();
-    }
+    const labeledMatches = Array.from(
+      `${textForLabels}\n${filename}`.matchAll(
+        /(?:NIF|CONTRIBUINTE)[^0-9A-Z]{0,14}((?:5[\s.]?\d{3}[\s.]?\d{3}[\s.]?\d{3})|(?:\d{9}[A-Z]{2}\d{3})|(?:\d{10}))/gi
+      )
+    ).map((m) => normalizeNifCompact(m[1]));
+
+    const all5Matches = Array.from(
+      searchable.matchAll(/\b(5\d{2}[\s.]?\d{3}[\s.]?\d{4}|5\d{9}|\d{9}[A-Z]{2}\d{3})\b/gi)
+    ).map((m) => normalizeNifCompact(m[1]));
+
+    const candidates = [...labeledMatches, ...all5Matches].filter((n) => n.length >= 10);
+    const nonOwn = ownNifCompact
+      ? candidates.find((n) => n !== ownNifCompact)
+      : candidates[0];
+    supplierNif = nonOwn ?? candidates[0] ?? null;
   }
 
   if (!supplierName) {
@@ -1118,7 +1877,7 @@ export function parseInvoiceFieldsFromText(
         (l) =>
           !l.includes(";") &&
           !l.includes("\t") &&
-          /(?:LDA\.?|S\.?A\.?|SOCIEDADE|COM[EÉ]RCIO|SERVI[CÇ]OS|ENDE|UNITEL|ZAP|ANGOLA\s+TELECOM|EPAL|SONANGOL)/i.test(
+          /(?:LDA\.?|S\.?A\.?|SOCIEDADE|COM[EÉ]RCIO|SERVI[CÇ]OS|ENDE|UNITEL|ZAP|ANGOLA\s+TELECOM|EPAL|SONANGOL|PUMANGOL|TAAG|NCR|SISTEC)/i.test(
             l
           ) &&
           !/^(?:FACTURA|FATURA|RECIBO|NIF|DATA|TOTAL|IVA)/i.test(l)
@@ -1130,16 +1889,22 @@ export function parseInvoiceFieldsFromText(
   }
 
   if (!invoiceNumber) {
+    const docSearch = `${textForLabels}\n${filename}`;
     const docM =
-      searchable.match(
-        /(?:FACTURA|FATURA|DOC(?:UMENTO)?|RECIBO)\s*(?:N\.?[º°o]?|NUM(?:ERO)?)?\s*[:#\-]?\s*((?:FT|FR|FA|NC|ND|VD|REC|PP)?\s*[A-Z0-9]{0,8}\/\d{1,8})/i
+      docSearch.match(
+        /(?:FACTURA|FATURA|DOC(?:UMENTO)?|RECIBO)\s*(?:N\.?[º°o]?|NUM(?:ERO)?)?\s*[:#\-]?\s*((?:FT|FR|FA|FS|NC|ND|VD|REC|PP)?\s*[A-Z0-9]{0,8}\/\d{1,8})/i
       ) ||
-      searchable.match(/\b((?:FT|FR|FA|NC|ND|VD|REC)\s?[A-Z0-9]{0,8}\/\d{1,8})\b/i) ||
-      searchable.match(/\b((?:FT|FR|FA|NC|ND|VD|REC)[\s-]+\d{4}[\/-]\d{1,8})\b/i);
+      docSearch.match(/\b((?:FT|FR|FA|FS|NC|ND|VD|REC)\s?[A-Z0-9]{0,8}\/\d{1,8})\b/i) ||
+      docSearch.match(/\b((?:FT|FR|FA|FS|NC|ND|VD|REC)[\s-]+\d{4}[\/-]\d{1,8})\b/i);
     if (docM) {
       invoiceNumber = docM[1].replace(/\s+/g, " ").trim().toUpperCase();
       series = invoiceNumber.split(/[\/-]/)[0]?.trim() ?? null;
     }
+  }
+
+  if (!docType && invoiceNumber) {
+    const dtM = invoiceNumber.match(/^(FT|FR|FA|FS|NC|ND|VD|REC|PP)\b/);
+    if (dtM) docType = dtM[1];
   }
 
   if (!issueDate) {
@@ -1147,22 +1912,25 @@ export function parseInvoiceFieldsFromText(
   }
 
   // Rejunta números quebrados por quebra de linha após etiqueta monetária quando a continuação começa por 0xx (ex.: "Total 114\n000,00")
-  const textForAmounts = textClean.replace(
-    /(\b(?:TOTAL|BASE|IVA|SUB-?TOTAL)\b[^\n]{0,30}\b\d{1,3})\s*\n\s*(0\d{2}(?:[.,]\d{1,2})?\b)/gi,
-    "$1 $2"
-  );
+  // E também permite rótulo numa linha e valor na linha seguinte (ex.: "Total a Pagar\n114.000,00 Kz")
+  const textForAmounts = textForLabels
+    .replace(
+      /(\b(?:TOTAL|BASE|IVA|SUB-?TOTAL|RETEN[CÇ][AÃ]O)\b[^\n]{0,30}\b\d{1,3})\s*\n\s*(0\d{2}(?:[.,]\d{1,2})?\b)/gi,
+      "$1 $2"
+    );
 
   // Número monetário sem atravessar quebras de linha nem engolir percentagens/outros valores adjacentes
   // Suporta espaços Unicode (NBSP, narrow NBSP \u202F, thin space \u2009), múltiplos espaços e separadores PT/AO/EN
   const hSpace = "[ \\t\\u00A0\\u202F\\u2009\\u2007]";
   const thouSep = `(?:${hSpace}+|${hSpace}*[.,']${hSpace}*)`;
   const numPattern = `([0-9]{1,3}(?:${thouSep}[0-9]{3})+(?:[.,][0-9]{1,3})?|[0-9]+(?:[.,][0-9]{1,3})?)`;
-  const curOpt = `(?:\\(?\\s*(?:KZ|AOA|AKZ)\\s*\\)?)?`;
+  const curOpt = `(?:\\(?\\s*(?:KZ|AOA|AKZ|USD|EUR)\\s*\\)?)?`;
+  const labelToValSep = `(?:\\s*${curOpt}\\s*[:\\-]?\\s*(?:\\n\\s*)?${curOpt}\\s*)`;
 
   if (baseMinor === null) {
     const baseM = textForAmounts.match(
       new RegExp(
-        `(?:\\bBASE\\s*(?:TRIBUT[AÁ]VEL|IMPON[IÍ]VEL)?\\b|\\bSUB-?TOTAL\\b|VALOR\\s*(?:L[IÍ]QUIDO|BASE|IL[IÍ]QUIDO)|INCID[EÊ]NCIA)\\s*${curOpt}\\s*[:\\-]?\\s*${curOpt}\\s*${numPattern}`,
+        `(?:\\bBASE\\s*(?:TRIBUT[AÁ]VEL|IMPON[IÍ]VEL)?\\b|\\bSUB-?TOTAL\\b|VALOR\\s*(?:L[IÍ]QUIDO|BASE|IL[IÍ]QUIDO)|INCID[EÊ]NCIA)${labelToValSep}${numPattern}`,
         "i"
       )
     );
@@ -1172,7 +1940,7 @@ export function parseInvoiceFieldsFromText(
   if (vatMinor === null) {
     const vatM = textForAmounts.match(
       new RegExp(
-        `(?:\\bIVA\\b|IMPOSTO\\s+SOBRE\\s+VALOR\\s+ACRESCENTADO)\\s*(?:\\(?\\s*(14|7|5|1|0)(?:[.,]0+)?\\s*%\\s*\\)?)?\\s*${curOpt}\\s*[:\\-]?\\s*${curOpt}\\s*${numPattern}`,
+        `(?:\\bIVA\\b|IMPOSTO\\s+SOBRE\\s+VALOR\\s+ACRESCENTADO)\\s*(?:\\(?\\s*(14|7|5|1|0)(?:[.,]0+)?\\s*%\\s*\\)?)?${labelToValSep}${numPattern}`,
         "i"
       )
     );
@@ -1182,9 +1950,22 @@ export function parseInvoiceFieldsFromText(
     }
   }
 
+  if (withholdingMinor === null) {
+    const retM = textForAmounts.match(
+      new RegExp(
+        `(?:RETEN[CÇ][AÃ]O(?:\\s+NA\\s+FONTE)?(?:\\s+(?:II|IP|IRT))?(?:\\s*\\(?\\s*6[.,]5\\s*%\\s*\\)?)?)${labelToValSep}${numPattern}`,
+        "i"
+      )
+    );
+    if (retM) {
+      const parsedRet = parseKzNumberToMinor(retM[1]);
+      if (parsedRet !== null && parsedRet > 0) withholdingMinor = parsedRet;
+    }
+  }
+
   if (totalMinor === null) {
     // Preferir "TOTAL A PAGAR" / "TOTAL GERAL", depois início de linha, depois "Total <valor>" inline (excluindo "Subtotal")
-    const totalQual = `(?:\\s*(?:c\\/\\s*IVA|com\\s+IVA|em\\s+(?:KZ|AOA|AKZ)))?\\s*${curOpt}\\s*[:\\-]?\\s*${curOpt}\\s*`;
+    const totalQual = `(?:\\s*(?:c\\/\\s*IVA|com\\s+IVA|em\\s+(?:KZ|AOA|AKZ|USD|EUR)))?${labelToValSep}`;
     const totM =
       textForAmounts.match(
         new RegExp(
@@ -1231,7 +2012,9 @@ export function parseInvoiceFieldsFromText(
     `${textClean.slice(0, 15_000)} ${filename}`
   );
   const suggestedWithholding =
-    isServiceHint && (baseMinor ?? totalMinor ?? 0) >= 2_000_000
+    withholdingMinor !== null
+      ? `Retenção detectada no documento: ${formatKz(withholdingMinor)} — confirme enquadramento legal.`
+      : isServiceHint && (baseMinor ?? totalMinor ?? 0) >= 2_000_000
       ? "Possível retenção II 6,5% (serviço ≥ 20.000 Kz) — confirme enquadramento legal."
       : null;
 
@@ -1283,6 +2066,10 @@ export function parseInvoiceFieldsFromText(
     vatRatePct: { value: vatRatePct, confidence: fieldConf(vatRatePct) },
     vatMinor: { value: vatMinor, confidence: fieldConf(vatMinor) },
     totalMinor: { value: totalMinor, confidence: fieldConf(totalMinor) },
+    docType: { value: docType, confidence: fieldConf(docType) },
+    withholdingMinor: { value: withholdingMinor, confidence: fieldConf(withholdingMinor) },
+    currency,
+    qrRaw,
     suggestedWithholding,
     arithmeticMismatch,
     arithmeticNote,
@@ -1293,16 +2080,28 @@ export function parseInvoiceFieldsFromText(
   };
 }
 
+function countCoreFields(res: ExtractedInvoiceFields): number {
+  return [
+    res.supplierNif.value,
+    res.invoiceNumber.value,
+    res.issueDate.value,
+    res.totalMinor.value,
+  ].filter((v) => v !== null).length;
+}
+
 /**
  * Pipeline assíncrono real de extracção documental:
- * 1. Imagens (PNG/JPEG/WEBP): tenta QR Code real (`jsQR`) → Vision IA (se chave configurada) → OCR Tesseract Português (`@tesseract.js-data/por`).
- * 2. PDF (`application/pdf`): extrai texto real via `unpdf` (e descodifica QR AGT textual se presente).
- * 3. TXT / CSV / XML: leitura directa UTF-8 + detecção de QR AGT ou texto estruturado.
+ * 1. TXT / CSV / XML: leitura directa UTF-8 + detecção de QR AGT ou texto estruturado.
+ * 2. PDF (`application/pdf`): texto real (`unpdf` + unclipped stream) + busca de QR Code em imagens embebidas
+ *    + fallback OCR Tesseract sobre imagens embebidas para PDFs digitalizados / fotografias em PDF!
+ * 3. Imagens (PNG/JPEG/WEBP): QR Code multi-escala/cantos com EXIF → Vision IA opcional → OCR Tesseract PT
+ *    pré-processado (com 2ª passagem Otsu quando confiança < 60% ou < 2 campos).
  */
 export async function extractInvoiceMetadataAsync(
   buffer: Buffer,
   filename: string,
-  mimeType: string
+  mimeType: string,
+  options: InvoiceParseOptions = {}
 ): Promise<ExtractedInvoiceFields> {
   const mime = (mimeType || "").toLowerCase();
 
@@ -1322,24 +2121,97 @@ export async function extractInvoiceMetadataAsync(
       const parsedCsv = parseStructuredCsvInvoice(text, filename);
       if (parsedCsv) return parsedCsv;
     }
-    return parseInvoiceFieldsFromText(text, filename, "TEXT_PARSER");
+    return parseInvoiceFieldsFromText(text, filename, "TEXT_PARSER", undefined, options);
   }
 
-  // 2. PDF: extracção real de texto embebido via unpdf
+  // 2. PDF: texto embebido + QR em imagens embebidas + OCR em PDFs digitalizados
   if (mime === "application/pdf" || filename.toLowerCase().endsWith(".pdf")) {
     const pdfText = await extractTextFromPdfBuffer(buffer);
-    if (pdfText.trim().length > 0) {
-      return parseInvoiceFieldsFromText(pdfText, filename, "PDF_TEXT");
+    const embeddedImages = extractEmbeddedImagesFromPdf(buffer);
+
+    let qrText: string | null = options.clientQrHint?.trim() || null;
+    if (!qrText) {
+      for (const img of embeddedImages) {
+        const found = decodeQrFromImageBuffer(img.buffer, img.mimeType);
+        if (found) {
+          qrText = found;
+          break;
+        }
+      }
     }
-    return parseInvoiceFieldsFromText("", filename, "FILENAME_HEURISTIC");
+
+    const hasText = pdfText.trim().length > 0;
+    const combinedDirect = [qrText, hasText ? pdfText : null].filter(Boolean).join("\n");
+    const directParsed = combinedDirect
+      ? parseInvoiceFieldsFromText(
+          combinedDirect,
+          filename,
+          qrText ? "QR_AGT" : "PDF_TEXT",
+          qrText ? 96 : undefined,
+          options
+        )
+      : null;
+
+    // Se já temos texto PDF/QR suficientemente completo (≥ 2 campos principais), devolve logo
+    if (directParsed && (qrText || countCoreFields(directParsed) >= 2)) {
+      return directParsed;
+    }
+
+    // PDF digitalizado / foto convertida em PDF: corre OCR Tesseract sobre até 2 imagens maiores
+    if (embeddedImages.length > 0) {
+      const ocrChunks: string[] = [];
+      let bestConf = 0;
+      let anyTimeout = false;
+      for (const img of embeddedImages.slice(0, 2)) {
+        const pre = preprocessImageForOcr(img.buffer, img.mimeType);
+        const ocr = await extractTextWithTesseract(pre, OCR_HARD_TIMEOUT_MS);
+        if (ocr?.timedOut) {
+          anyTimeout = true;
+          break;
+        }
+        if (ocr && ocr.text.trim().length > 0) {
+          ocrChunks.push(ocr.text);
+          if (ocr.confidence > bestConf) bestConf = ocr.confidence;
+        }
+      }
+
+      if (ocrChunks.length > 0) {
+        const combined = [qrText, hasText ? pdfText : null, ...ocrChunks].filter(Boolean).join("\n");
+        return parseInvoiceFieldsFromText(
+          combined,
+          filename,
+          qrText ? "QR_AGT" : "OCR_TESSERACT",
+          qrText ? 96 : bestConf,
+          options
+        );
+      }
+
+      if (directParsed) {
+        if (anyTimeout) directParsed.ocrTimedOut = true;
+        return directParsed;
+      }
+
+      if (anyTimeout) {
+        const fallback = parseInvoiceFieldsFromText("", filename, "FILENAME_HEURISTIC", undefined, options);
+        fallback.ocrTimedOut = true;
+        fallback.fieldsNeedingReview.push(
+          "OCR do PDF digitalizado atingiu o limite rápido (ficheiro guardado — reveja os campos)"
+        );
+        return fallback;
+      }
+    }
+
+    if (directParsed) return directParsed;
+    return parseInvoiceFieldsFromText("", filename, "FILENAME_HEURISTIC", undefined, options);
   }
 
-  // 3. Imagens (PNG / JPEG / WEBP): QR Code real → Vision IA opcional → OCR Tesseract PT real (timeout duro 9s)
+  // 3. Imagens (PNG / JPEG / WEBP): QR Code multi-escala/EXIF → Vision IA opcional → OCR Tesseract PT pré-processado (2 passagens)
   if (mime.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(filename)) {
-    const qrText = decodeQrFromImageBuffer(buffer, mime);
+    const clientQr = options.clientQrHint?.trim() || null;
+    const qrText = clientQr || decodeQrFromImageBuffer(buffer, mime);
     if (qrText) {
-      const parsedQr = parseInvoiceFieldsFromText(qrText, filename, "QR_AGT", 96);
-      if (parsedQr.overallConfidence >= 70) {
+      const parsedQr = parseInvoiceFieldsFromText(qrText, filename, "QR_AGT", 96, options);
+      if (parsedQr.overallConfidence >= 70 && countCoreFields(parsedQr) >= 3) {
         return parsedQr;
       }
     }
@@ -1347,21 +2219,65 @@ export async function extractInvoiceMetadataAsync(
     const visionText = await extractTextWithOpenAiVision(buffer, mime);
     if (visionText) {
       const combined = qrText ? `${qrText}\n${visionText}` : visionText;
-      return parseInvoiceFieldsFromText(combined, filename, "OCR_VISION", 92);
+      return parseInvoiceFieldsFromText(combined, filename, "OCR_VISION", 92, options);
     }
 
-    const ocr = await extractTextWithTesseract(buffer);
-    if (ocr && !ocr.timedOut && ocr.text.trim().length > 0) {
-      const combined = qrText ? `${qrText}\n${ocr.text}` : ocr.text;
-      return parseInvoiceFieldsFromText(combined, filename, "OCR_TESSERACT", ocr.confidence);
+    const t0 = Date.now();
+    const pass1Buf = preprocessImageForOcr(buffer, mime);
+    const ocr1 = await extractTextWithTesseract(pass1Buf, OCR_HARD_TIMEOUT_MS);
+
+    let bestOcrText = ocr1 && !ocr1.timedOut ? ocr1.text : "";
+    let bestOcrConf = ocr1 && !ocr1.timedOut ? ocr1.confidence : 0;
+    let bestParsed =
+      bestOcrText.trim().length > 0
+        ? parseInvoiceFieldsFromText(
+            qrText ? `${qrText}\n${bestOcrText}` : bestOcrText,
+            filename,
+            qrText ? "QR_AGT" : "OCR_TESSERACT",
+            qrText ? 96 : bestOcrConf,
+            options
+          )
+        : null;
+
+    // 2ª passagem com binarização de Otsu se a 1ª leitura ficou fraca e ainda há tempo no orçamento
+    const elapsedMs = Date.now() - t0;
+    const needsRetry =
+      !ocr1?.timedOut &&
+      elapsedMs < 7_500 &&
+      (!bestParsed || bestOcrConf < 60 || countCoreFields(bestParsed) < 2);
+
+    if (needsRetry) {
+      const remainingMs = Math.max(4_000, OCR_HARD_TIMEOUT_MS - elapsedMs);
+      const pass2Buf = preprocessImageForOcr(buffer, mime, { forceBinarize: true });
+      const ocr2 = await extractTextWithTesseract(pass2Buf, remainingMs);
+      if (ocr2 && !ocr2.timedOut && ocr2.text.trim().length > 0) {
+        const parsed2 = parseInvoiceFieldsFromText(
+          qrText ? `${qrText}\n${ocr2.text}` : ocr2.text,
+          filename,
+          qrText ? "QR_AGT" : "OCR_TESSERACT",
+          qrText ? 96 : ocr2.confidence,
+          options
+        );
+        const score1 = bestParsed ? countCoreFields(bestParsed) * 100 + bestOcrConf : -1;
+        const score2 = countCoreFields(parsed2) * 100 + ocr2.confidence;
+        if (score2 > score1) {
+          bestParsed = parsed2;
+          bestOcrText = ocr2.text;
+          bestOcrConf = ocr2.confidence;
+        }
+      }
+    }
+
+    if (bestParsed) {
+      return bestParsed;
     }
 
     if (qrText) {
-      return parseInvoiceFieldsFromText(qrText, filename, "QR_AGT", 90);
+      return parseInvoiceFieldsFromText(qrText, filename, "QR_AGT", 90, options);
     }
 
-    if (ocr?.timedOut) {
-      const fallback = parseInvoiceFieldsFromText("", filename, "FILENAME_HEURISTIC");
+    if (ocr1?.timedOut) {
+      const fallback = parseInvoiceFieldsFromText("", filename, "FILENAME_HEURISTIC", undefined, options);
       fallback.ocrTimedOut = true;
       fallback.fieldsNeedingReview.push(
         "OCR de imagem atingiu o limite rápido (ficheiro guardado — reveja os campos)"
@@ -1370,5 +2286,5 @@ export async function extractInvoiceMetadataAsync(
     }
   }
 
-  return parseInvoiceFieldsFromText("", filename, "FILENAME_HEURISTIC");
+  return parseInvoiceFieldsFromText("", filename, "FILENAME_HEURISTIC", undefined, options);
 }

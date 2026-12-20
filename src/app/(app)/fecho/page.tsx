@@ -18,6 +18,7 @@ import {
   Send,
   ShieldCheck,
 } from "lucide-react";
+import { AccountantAutopilotPanel } from "@/components/accountant-autopilot-panel";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
 import { ACTIVE_COMPANY_EVENT, getStoredCompanyId } from "@/lib/active-company";
@@ -388,6 +389,21 @@ function FechoMultiempresaInner() {
           <div className="p-6 text-sm text-[#5A6578]">A carregar carteira de fecho mensal...</div>
         ) : !data ? null : (
           <div className="space-y-5">
+            {(() => {
+              const target =
+                visibleMonthlyPortfolio.find((it: any) => it.period?.status === "OPEN") ??
+                visibleMonthlyPortfolio[0] ??
+                null;
+              if (!target?.companyId || !target?.period?.id) return null;
+              return (
+                <AccountantAutopilotPanel
+                  companyId={target.companyId}
+                  periodId={target.period.id}
+                  periodName={`${target.companyName} · ${target.period.name}`}
+                  onExecuted={loadMonthly}
+                />
+              );
+            })()}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs flex-1">
                 <div className="rounded-xl border border-[#E5E1D7] bg-white p-4">

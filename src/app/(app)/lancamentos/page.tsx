@@ -108,6 +108,7 @@ function LancamentosInner() {
   const initialCompany = searchParams.get("companyId") ?? "";
   const initialStatus = searchParams.get("status") ?? "ALL";
   const fromDocId = searchParams.get("fromDoc") ?? "";
+  const fromVaultFileId = searchParams.get("fromVaultFile") ?? "";
 
   const [entries, setEntries] = useState<EntrySummary[]>([]);
   const [companies, setCompanies] = useState<CompanyOption[]>([]);
@@ -119,7 +120,7 @@ function LancamentosInner() {
   const [statusFilter, setStatusFilter] = useState(initialStatus);
 
   // Composer state (único painel com abas Rápido / Completo)
-  const [showComposer, setShowComposer] = useState(Boolean(fromDocId));
+  const [showComposer, setShowComposer] = useState(Boolean(fromDocId || fromVaultFileId));
   const [composerMode, setComposerMode] = useState<"complete" | "fast">("complete");
   const [fCompanyId, setFCompanyId] = useState(initialCompany);
   const [fPeriodId, setFPeriodId] = useState(searchParams.get("periodId") ?? "");
@@ -214,19 +215,23 @@ function LancamentosInner() {
     setTemplates([]);
     setCompanyDocs([]);
     (async () => {
-      const [aRes, jRes, tRes, dRes, cpRes] = await Promise.all([
+      const [aRes, jRes, tRes, dRes, cpRes, vfRes] = await Promise.all([
         fetch(`/api/accounts?companyId=${fCompanyId}`),
         fetch(`/api/journals?companyId=${fCompanyId}`),
         fetch(`/api/templates?companyId=${fCompanyId}`),
         fetch(`/api/documents?companyId=${fCompanyId}`),
         fetch(`/api/counterparties?companyId=${fCompanyId}`),
+        fromVaultFileId
+          ? fetch(`/api/documents/files?companyId=${fCompanyId}`, { cache: "no-store" })
+          : Promise.resolve(null),
       ]);
-      const [aJson, jJson, tJson, dJson, cpJson] = await Promise.all([
+      const [aJson, jJson, tJson, dJson, cpJson, vfJson] = await Promise.all([
         aRes.json(),
         jRes.json(),
         tRes.json(),
         dRes.json(),
         cpRes.json().catch(() => ({ counterparties: [] })),
+        vfRes ? vfRes.json().catch(() => ({ files: [] })) : Promise.resolve({ files: [] }),
       ]);
       if (!active) return;
       // Exclui contas inactivas e contas integradoras (AGGREGATION) do selector de lançamento
@@ -245,7 +250,77 @@ function LancamentosInner() {
       setFCounterpartyId((prev) => (prev && cps.some((c) => c.id === prev) ? prev : ""));
       setFDocId((prev) => (prev && docs.some((d) => d.id === prev) ? prev : ""));
 
-      if (fromDocId) {
+      if (fromVaultFileId && !fromDocId) {
+        const vFiles: any[] = vfJson.files ?? [];
+        const matchedVf = vFiles.find((f) => f.id === fromVaultFileId);
+        if (matchedVf) {
+          const ex = matchedVf.ocrExtractedJson ?? matchedVf.ocrExtracted ?? {};
+          const supName = ex.supplierName?.value || ex.supplierNif?.value || matchedVf.filename;
+          const invNum = ex.invoiceNumber?.value || "";
+          const issueDt = ex.issueDate?.value || "";
+          const totalM = Number(ex.totalMinor?.value ?? 0);
+          const vatM = Number(ex.vatMinor?.value ?? 0);
+          const baseM =
+            ex.baseMinor?.value != null ? Number(ex.baseMinor.value) : Math.max(0, totalM - vatM);
+
+          if (/^\d{4}-\d{2}-\d{2}$/.test(issueDt)) {
+            setFDate(issueDt);
+          }
+          setFDesc(`${invNum ? `${invNum} — ` : ""}${supName}`);
+          const findByPriority = (codes: string[]) => {
+            for (const c of codes) {
+              const exAcc = accs.find((a) => a.code === c);
+              if (exAcc) return exAcc.id;
+            }
+            for (const c of codes) {
+              const pAcc = accs.find((a) => a.code.startsWith(`${c}.`));
+              if (pAcc) return pAcc.id;
+            }
+            return "";
+          };
+          const expAccId = findByPriority(["75.2.19", "75.2", "71.1"]) || accs[0]?.id || "";
+          const vatAccId = findByPriority(["34.5.2.3", "34.5.2.2", "34.5.2.1", "34.5.1.3"]);
+          const supAccId = findByPriority(["32.1.2.1", "32.1.2", "32.1.1", "32.1"]) || accs[1]?.id || "";
+
+          const draftLines: DraftLine[] = [];
+          if (vatM > 0 && vatAccId && baseM > 0) {
+            draftLines.push({
+              accountId: expAccId,
+              description: `${supName}${invNum ? ` (${invNum})` : ""}`,
+              debitText: minorToInputString(baseM),
+              creditText: "",
+            });
+            draftLines.push({
+              accountId: vatAccId,
+              description: `IVA dedutível${ex.vatRatePct?.value != null ? ` ${ex.vatRatePct.value}%` : ""} ${invNum}`,
+              debitText: minorToInputString(vatM),
+              creditText: "",
+            });
+            draftLines.push({
+              accountId: supAccId,
+              description: `${supName} ${invNum}`.trim(),
+              debitText: "",
+              creditText: minorToInputString(baseM + vatM),
+            });
+          } else if (totalM > 0) {
+            draftLines.push({
+              accountId: expAccId,
+              description: `${supName}${invNum ? ` (${invNum})` : ""}`,
+              debitText: minorToInputString(totalM),
+              creditText: "",
+            });
+            draftLines.push({
+              accountId: supAccId,
+              description: `${supName} ${invNum}`.trim(),
+              debitText: "",
+              creditText: minorToInputString(totalM),
+            });
+          }
+          if (draftLines.length >= 2) {
+            setLines(draftLines);
+          }
+        }
+      } else if (fromDocId) {
         const matched = docs.find((d) => d.id === fromDocId);
         if (matched) {
           setFDocId(matched.id);
@@ -272,7 +347,7 @@ function LancamentosInner() {
     return () => {
       active = false;
     };
-  }, [fCompanyId, fromDocId]);
+  }, [fCompanyId, fromDocId, fromVaultFileId]);
 
   const companyPeriods = periods.filter((p) => p.companyId === fCompanyId);
   const selectedPeriod = companyPeriods.find((p) => p.id === fPeriodId) ?? null;
