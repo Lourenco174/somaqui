@@ -32,6 +32,7 @@ import { createCompany, listAccounts, listJournals, listPeriods } from "@/servic
 import {
   exportFinancialStatementFile,
   generateResultClosingDraft,
+  getAccountBalanceSnapshots,
   getBalanceSheetReport,
   getCashFlowReport,
   getIncomeStatementReport,
@@ -578,5 +579,102 @@ describe("Fase 1 — Conformidade Fiscal Angola (2026–2027) e Demonstrações 
     });
     expect(suggestion.suggestedWithholdingsCreditMinor).toBe(9_750_000); // 65.000 + 32.500 = 97.500 Kz
     expect(suggestion.accounts.map((a) => a.code)).toEqual(["34.1.1", "34.1.3"]);
+  });
+
+  it("8. Regressão somaqui.online: apuramento de IVA zera exactamente 34.5.3.1 e 34.5.2.3 sem criar 34.5.3.1.1", async () => {
+    const coVat = await createCompany(db, adminCtx, {
+      name: "EMPRESA TESTE IVA EXACTA, Lda.",
+      nif: "5001531328",
+      province: "Luanda",
+      municipality: "Luanda",
+      regimeIva: "GERAL",
+      regimeImpostoIndustrial: "GERAL",
+      provisionFiscalSubaccounts: false,
+    });
+    const periodsVat = await listPeriods(db, adminCtx, coVat.id);
+    const pVat = periodsVat[0];
+    const jVat = (await listJournals(db, adminCtx, coVat.id))[0];
+    const accsBefore = await listAccounts(db, adminCtx, coVat.id);
+    const mapBefore = new Map(accsBefore.map((a) => [a.code, a.id]));
+
+    expect(mapBefore.has("34.5.3.1.1")).toBe(false);
+    expect(mapBefore.has("34.5.3.1")).toBe(true);
+    expect(mapBefore.has("34.5.2.3")).toBe(true);
+
+    // Venda: 11.400.000 = 10.000.000 + IVA 1.400.000 (na conta 34.5.3.1)
+    const sale = await createJournalEntry(db, adminCtx, {
+      companyId: coVat.id,
+      periodId: pVat.id,
+      journalId: jVat.id,
+      entryDate: pVat.startDate,
+      description: "Venda 10M + IVA 1,4M em 34.5.3.1",
+      lines: [
+        { accountId: mapBefore.get("43.1.1")!, description: "Recebimento banco", debitMinor: 1_140_000_000, creditMinor: 0 },
+        { accountId: mapBefore.get("62.1.1")!, description: "Serviços prestados", debitMinor: 0, creditMinor: 1_000_000_000 },
+        { accountId: mapBefore.get("34.5.3.1")!, description: "IVA Liquidado 14%", debitMinor: 0, creditMinor: 140_000_000 },
+      ],
+    });
+    await postJournalEntry(db, adminCtx, sale.id);
+
+    // Compra: 5.700.000 = 5.000.000 + IVA dedutível 700.000 (na conta 34.5.2.3)
+    const purchase = await createJournalEntry(db, adminCtx, {
+      companyId: coVat.id,
+      periodId: pVat.id,
+      journalId: jVat.id,
+      entryDate: pVat.startDate,
+      description: "Compra 5M + IVA 700k em 34.5.2.3",
+      lines: [
+        { accountId: mapBefore.get("75.2.19")!, description: "Serviços fornecedor", debitMinor: 500_000_000, creditMinor: 0 },
+        { accountId: mapBefore.get("34.5.2.3")!, description: "IVA Dedutível 14%", debitMinor: 70_000_000, creditMinor: 0 },
+        { accountId: mapBefore.get("43.1.1")!, description: "Pagamento banco", debitMinor: 0, creditMinor: 570_000_000 },
+      ],
+    });
+    await postJournalEntry(db, adminCtx, purchase.id);
+
+    // Apuramento de IVA: gera rascunho e lança
+    const draft = await generateVatSettlementDraft(db, adminCtx, {
+      companyId: coVat.id,
+      periodId: pVat.id,
+    });
+    await postJournalEntry(db, adminCtx, draft.entry.id);
+
+    // 1. Não pode ter criado 34.5.3.1.1
+    const accsAfter = await listAccounts(db, adminCtx, coVat.id);
+    expect(accsAfter.some((a) => a.code === "34.5.3.1.1")).toBe(false);
+
+    // 2. Linhas do apuramento usam exactamente 34.5.3.1 e 34.5.2.3 (nunca 34.5.2.1 nem 34.5.3.1.1)
+    const detail = await getJournalEntryDetail(db, adminCtx, draft.entry.id);
+    const byCode = new Map(detail.lines.map((l) => [l.accountCode, l]));
+    expect(byCode.get("34.5.3.1")?.debitMinor).toBe(140_000_000);
+    expect(byCode.get("34.5.2.3")?.creditMinor).toBe(70_000_000);
+    expect(byCode.get("34.5.6.1")?.creditMinor).toBe(70_000_000);
+    expect(byCode.has("34.5.2.1")).toBe(false);
+    expect(byCode.has("34.5.3.1.1")).toBe(false);
+
+    // 3. Saldos finais das contas transitórias de IVA devem ser exactamente 0
+    const snaps = await getAccountBalanceSnapshots(
+      db,
+      adminCtx.workspace.id,
+      coVat.id,
+      pVat.startDate,
+      pVat.endDate
+    );
+    const snapByCode = new Map(snaps.map((s) => [s.code, s.closingNetMinor]));
+    expect(snapByCode.get("34.5.3.1") ?? 0).toBe(0);
+    expect(snapByCode.get("34.5.2.3") ?? 0).toBe(0);
+    expect(snapByCode.get("34.5.2.1") ?? 0).toBe(0);
+    expect(snapByCode.get("34.5.5.1") ?? 0).toBe(0);
+    expect(snapByCode.get("34.5.6.1")).toBe(-70_000_000); // 700 000 Kz a crédito
+
+    // 4. Balanço: Activo 5.700.000 = Capital Próprio 5.000.000 + IVA a Pagar 700.000
+    const bs = await getBalanceSheetReport(db, adminCtx, {
+      companyId: coVat.id,
+      periodId: pVat.id,
+    });
+    expect(bs.summary.isBalanced).toBe(true);
+    expect(bs.summary.totalActivoMinor).toBe(570_000_000);
+    expect(bs.summary.totalCpPassivoMinor).toBe(570_000_000);
+    expect(bs.summary.totalCapitalProprioMinor).toBe(500_000_000);
+    expect(bs.summary.totalPassivoMinor).toBe(70_000_000);
   });
 });

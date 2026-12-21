@@ -17,10 +17,14 @@ export async function GET(
     const data = await resolveClientPortalByToken(db, token);
     return NextResponse.json({
       officeName: data.officeName,
+      officeContact: data.officeContact,
+      linkMeta: data.linkMeta,
       company: data.company,
       activePeriod: data.activePeriod,
       simpleHealth: data.simpleHealth,
       upcomingObligations: data.upcomingObligations,
+      recentUploads: data.recentUploads,
+      documentStats: data.documentStats,
     });
   } catch (err) {
     return handleApiError(err);
@@ -46,6 +50,11 @@ export async function POST(
       mimeType: file.type || "application/pdf",
       buffer: buf,
     });
+    const extracted = (uploaded.file.ocrExtracted ?? {}) as {
+      supplierName?: { value?: string | null };
+      invoiceNumber?: { value?: string | null };
+      totalMinor?: { value?: number | null };
+    };
     return NextResponse.json(
       {
         uploaded: {
@@ -53,6 +62,10 @@ export async function POST(
           filename: uploaded.file.filename,
           ocrConfidence: uploaded.file.ocrConfidence,
           ocrStatus: uploaded.file.ocrStatus,
+          extractedSupplier: extracted.supplierName?.value ?? null,
+          extractedInvoiceNumber: extracted.invoiceNumber?.value ?? null,
+          extractedTotalMinor:
+            typeof extracted.totalMinor?.value === "number" ? extracted.totalMinor.value : null,
         },
       },
       { status: 201 }

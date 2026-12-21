@@ -386,7 +386,9 @@ export async function getVatPeriodSummary(
 }
 
 /**
- * Gera rascunho contabilístico auditável de apuramento mensal de IVA (34.5.1 -> 34.5.2 -> 34.5.5 -> 34.5.6.1 / 34.5.7.1)
+ * Gera rascunho contabilístico auditável de apuramento mensal de IVA
+ * zerando exactamente as subcontas movimentadas (34.5.1, 34.5.2, 34.5.3, 34.5.4, 34.5.7.2)
+ * sem criar subcontas novas automaticamente.
  */
 export async function generateVatSettlementDraft(
   db: AppDb,
@@ -394,13 +396,28 @@ export async function generateVatSettlementDraft(
   params: { companyId: string; periodId: string; proRataTaxablePct?: number }
 ) {
   assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "gerar rascunho de apuramento de IVA");
-  await ensureOperationalFiscalSubaccounts(db, ctx.workspace.id, params.companyId);
 
   const summary = await getVatPeriodSummary(db, ctx, params);
-  const coAccounts = await db
-    .select()
-    .from(accounts)
-    .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, params.companyId)));
+  const [coAccounts, snaps, [journal]] = await Promise.all([
+    db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, params.companyId))),
+    getAccountBalanceSnapshots(
+      db,
+      ctx.workspace.id,
+      params.companyId,
+      summary.period.startDate,
+      summary.period.endDate
+    ),
+    db
+      .select()
+      .from(journals)
+      .where(and(eq(journals.companyId, params.companyId), eq(journals.workspaceId, ctx.workspace.id)))
+      .orderBy(asc(journals.code))
+      .limit(1),
+  ]);
+  if (!journal) throw new ValidationError("Nenhum diário encontrado.");
 
   const findAcc = (codes: string[]) => {
     for (const code of codes) {
@@ -412,9 +429,6 @@ export async function generateVatSettlementDraft(
     return undefined;
   };
 
-  const acc3451 = findAcc(["34.5.1.1", "34.5.1.2", "34.5.1.3", "34.5.1"]);
-  const acc3452 = findAcc(["34.5.2.1", "34.5.2.2", "34.5.2.3", "34.5.2"]);
-  const acc3453 = findAcc(["34.5.3.1.1", "34.5.3.1", "34.5.3"]);
   const acc3455 = findAcc(
     summary.companyRegimeIva === "CAIXA"
       ? ["34.5.5.2", "34.5.5.1", "34.5.5"]
@@ -424,79 +438,187 @@ export async function generateVatSettlementDraft(
   const acc34571 = findAcc(["34.5.7.1", "34.5.7"]);
   const acc75312 = findAcc(["75.3.1.2", "75.3.1"]);
 
-  const [journal] = await db
-    .select()
-    .from(journals)
-    .where(and(eq(journals.companyId, params.companyId), eq(journals.workspaceId, ctx.workspace.id)))
-    .orderBy(asc(journals.code))
-    .limit(1);
-  if (!journal) throw new ValidationError("Nenhum diário encontrado.");
+  if (!acc3455) {
+    throw new ValidationError(
+      "Conta de apuramento de IVA (34.5.5.1 / 34.5.5) não encontrada ou não movimentável."
+    );
+  }
+
+  const matchesPrefix = (code: string, prefix: string) =>
+    code === prefix || code.startsWith(`${prefix}.`);
 
   const lines: Array<{ accountId: string; description: string; debitMinor: number; creditMinor: number }> = [];
   const m = summary.modelo7;
 
-  // Transferência de 34.5.1 (IVA suportado) para 34.5.2 (dedutível) e 75.3.1.2 (não dedutível)
-  if (m.ivaSuportado3451Minor > 0 && acc3451 && acc3452) {
-    const nonDed = Math.min(m.ivaSuportado3451Minor, m.ivaNaoDedutivelProRataMinor);
-    const ded = m.ivaSuportado3451Minor - nonDed;
-    lines.push({
-      accountId: acc3451.id,
-      description: "Saldar IVA Suportado (34.5.1) no apuramento mensal",
-      debitMinor: 0,
-      creditMinor: m.ivaSuportado3451Minor,
-    });
-    if (ded > 0) {
+  // 1. Saldar exactamente cada subconta de IVA Suportado (34.5.1.*) com saldo devedor
+  let total3451 = 0;
+  for (const s of snaps) {
+    if (!matchesPrefix(s.code, "34.5.1")) continue;
+    if (s.closingNetMinor > 0) {
       lines.push({
-        accountId: acc3452.id,
-        description: "Transferência de IVA suportado dedutível para 34.5.2",
-        debitMinor: ded,
-        creditMinor: 0,
+        accountId: s.accountId,
+        description: `Saldar IVA Suportado (${s.code}) no apuramento mensal`,
+        debitMinor: 0,
+        creditMinor: s.closingNetMinor,
       });
-    }
-    if (nonDed > 0 && acc75312) {
-      lines.push({
-        accountId: acc75312.id,
-        description: "IVA não dedutível (pró-rata) levado a custo fiscal 75.3.1.2",
-        debitMinor: nonDed,
-        creditMinor: 0,
-      });
+      total3451 += s.closingNetMinor;
     }
   }
 
-  // Apuramento final 34.5.3 / 34.5.2 -> 34.5.5 -> 34.5.6.1 ou 34.5.7.1
-  const totalDed = m.ivaDedutivelAposProRataMinor;
-  const totalLiq = m.ivaLiquidado3453Minor;
-  if (totalLiq > 0 && acc3453 && acc3455) {
+  // 2. Zerar exactamente cada subconta de IVA Dedutível (34.5.2.*) movimentada no período
+  let total3452 = 0;
+  for (const s of snaps) {
+    if (!matchesPrefix(s.code, "34.5.2")) continue;
+    const move = s.periodDebitMinor - s.periodCreditMinor;
+    if (move > 0) {
+      lines.push({
+        accountId: s.accountId,
+        description: `Transferência de IVA Dedutível (${s.code}) para Apuramento (${acc3455.code})`,
+        debitMinor: 0,
+        creditMinor: move,
+      });
+      total3452 += move;
+    } else if (move < 0) {
+      lines.push({
+        accountId: s.accountId,
+        description: `Regularização de IVA Dedutível (${s.code}) para Apuramento (${acc3455.code})`,
+        debitMinor: Math.abs(move),
+        creditMinor: 0,
+      });
+      total3452 += move;
+    }
+  }
+
+  // Contrapartida do IVA suportado + dedutível (com eventual pró-rata não dedutível)
+  const totalInput = total3451 + total3452;
+  const nonDed = acc75312 ? Math.min(Math.max(0, totalInput), m.ivaNaoDedutivelProRataMinor) : 0;
+  const dedTo3455 = totalInput - nonDed;
+  if (dedTo3455 > 0) {
     lines.push({
-      accountId: acc3453.id,
-      description: "Transferência de IVA Liquidado para Apuramento (34.5.5)",
-      debitMinor: totalLiq,
+      accountId: acc3455.id,
+      description: "Apuramento IVA — débito IVA Dedutível",
+      debitMinor: dedTo3455,
       creditMinor: 0,
     });
+  } else if (dedTo3455 < 0) {
+    lines.push({
+      accountId: acc3455.id,
+      description: "Apuramento IVA — regularização IVA Dedutível",
+      debitMinor: 0,
+      creditMinor: Math.abs(dedTo3455),
+    });
+  }
+  if (nonDed > 0 && acc75312) {
+    lines.push({
+      accountId: acc75312.id,
+      description: `IVA não dedutível (pró-rata) levado a custo fiscal ${acc75312.code}`,
+      debitMinor: nonDed,
+      creditMinor: 0,
+    });
+  }
+
+  // 3. Zerar exactamente cada subconta de IVA Liquidado (34.5.3.*) movimentada no período
+  let total3453 = 0;
+  for (const s of snaps) {
+    if (!matchesPrefix(s.code, "34.5.3")) continue;
+    const move = s.periodCreditMinor - s.periodDebitMinor;
+    if (move > 0) {
+      lines.push({
+        accountId: s.accountId,
+        description: `Transferência de IVA Liquidado (${s.code}) para Apuramento (${acc3455.code})`,
+        debitMinor: move,
+        creditMinor: 0,
+      });
+      total3453 += move;
+    } else if (move < 0) {
+      lines.push({
+        accountId: s.accountId,
+        description: `Regularização de IVA Liquidado (${s.code}) para Apuramento (${acc3455.code})`,
+        debitMinor: 0,
+        creditMinor: Math.abs(move),
+      });
+      total3453 += move;
+    }
+  }
+  if (total3453 > 0) {
     lines.push({
       accountId: acc3455.id,
       description: "Apuramento IVA — crédito IVA Liquidado",
       debitMinor: 0,
-      creditMinor: totalLiq,
+      creditMinor: total3453,
     });
-  }
-  if (totalDed > 0 && acc3452 && acc3455) {
+  } else if (total3453 < 0) {
     lines.push({
       accountId: acc3455.id,
-      description: "Apuramento IVA — débito IVA Dedutível",
-      debitMinor: totalDed,
+      description: "Apuramento IVA — regularização IVA Liquidado",
+      debitMinor: Math.abs(total3453),
       creditMinor: 0,
-    });
-    lines.push({
-      accountId: acc3452.id,
-      description: "Transferência de IVA Dedutível para Apuramento (34.5.5)",
-      debitMinor: 0,
-      creditMinor: totalDed,
     });
   }
 
-  const net = totalLiq - totalDed;
-  if (net > 0 && acc3455 && acc34561) {
+  // 4. Zerar exactamente cada subconta de Regularizações de IVA (34.5.4.*)
+  let total3454 = 0;
+  for (const s of snaps) {
+    if (!matchesPrefix(s.code, "34.5.4")) continue;
+    const move = s.periodCreditMinor - s.periodDebitMinor;
+    if (move !== 0) {
+      lines.push({
+        accountId: s.accountId,
+        description: `Transferência de Regularizações IVA (${s.code}) para Apuramento (${acc3455.code})`,
+        debitMinor: move > 0 ? move : 0,
+        creditMinor: move < 0 ? Math.abs(move) : 0,
+      });
+      total3454 += move;
+    }
+  }
+  if (total3454 > 0) {
+    lines.push({
+      accountId: acc3455.id,
+      description: "Apuramento IVA — regularizações a favor do Estado",
+      debitMinor: 0,
+      creditMinor: total3454,
+    });
+  } else if (total3454 < 0) {
+    lines.push({
+      accountId: acc3455.id,
+      description: "Apuramento IVA — regularizações a favor do sujeito passivo",
+      debitMinor: Math.abs(total3454),
+      creditMinor: 0,
+    });
+  }
+
+  // 5. Compensar IVA Cativo a Recuperar (34.5.7.2) se existir movimento no período
+  let total34572 = 0;
+  for (const s of snaps) {
+    if (!matchesPrefix(s.code, "34.5.7.2")) continue;
+    const move = s.periodDebitMinor - s.periodCreditMinor;
+    if (move > 0) {
+      lines.push({
+        accountId: s.accountId,
+        description: `Compensação de IVA Cativo a Recuperar (${s.code})`,
+        debitMinor: 0,
+        creditMinor: move,
+      });
+      total34572 += move;
+    }
+  }
+  if (total34572 > 0) {
+    lines.push({
+      accountId: acc3455.id,
+      description: "Apuramento IVA — compensação IVA Cativo a Recuperar",
+      debitMinor: total34572,
+      creditMinor: 0,
+    });
+  }
+
+  // 6. Transferência final de 34.5.5 para 34.5.6.1 (a pagar) ou 34.5.7.1 (a recuperar)
+  const net = total3453 + total3454 - dedTo3455 - total34572;
+  if (net > 0) {
+    if (!acc34561) {
+      throw new ValidationError(
+        "Conta de IVA a pagar de apuramento (34.5.6.1 / 34.5.6) não encontrada ou não movimentável."
+      );
+    }
     lines.push({
       accountId: acc3455.id,
       description: "Saldo apurado de IVA a pagar ao Estado",
@@ -509,7 +631,12 @@ export async function generateVatSettlementDraft(
       debitMinor: 0,
       creditMinor: net,
     });
-  } else if (net < 0 && acc3455 && acc34571) {
+  } else if (net < 0) {
+    if (!acc34571) {
+      throw new ValidationError(
+        "Conta de IVA a recuperar de apuramento (34.5.7.1 / 34.5.7) não encontrada ou não movimentável."
+      );
+    }
     const rec = Math.abs(net);
     lines.push({
       accountId: acc34571.id,

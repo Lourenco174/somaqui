@@ -127,6 +127,22 @@ describe("Fase 3 — Diferenciação: Portal do Cliente/WhatsApp, Calendário Fi
     expect(up.file.ingestionChannel).toBe("CLIENT_PORTAL");
     expect(up.file.ocrExtracted.totalMinor.value).toBe(5_700_000);
 
+    // Recarregar portal e validar novos campos (contactos, uploads recentes, facturação e resultado)
+    const refreshed = await resolveClientPortalByToken(db, created.rawToken);
+    expect(refreshed.officeContact.name).toBe("Consultoria & Contabilidade Luanda");
+    expect(refreshed.linkMeta.whatsappPhone).toBe("+244923111222");
+    expect(refreshed.simpleHealth.faturacaoPeriodoMinor).toBe(200_000_000);
+    expect(refreshed.simpleHealth.resultadoLiquidoMinor).toBe(200_000_000);
+    expect(refreshed.recentUploads.length).toBe(1);
+    expect(refreshed.recentUploads[0].filename).toBe("recibo-foto-cliente.txt");
+    expect(refreshed.recentUploads[0].extractedTotalMinor).toBe(5_700_000);
+    expect(refreshed.recentUploads[0].isLinkedToAccounting).toBe(false);
+    expect(refreshed.documentStats).toEqual({
+      totalUploaded: 1,
+      processedCount: 0,
+      pendingCount: 1,
+    });
+
     // Token inválido é recusado
     await expect(resolveClientPortalByToken(db, "token-falso-inexistente")).rejects.toThrow(
       NotFoundError

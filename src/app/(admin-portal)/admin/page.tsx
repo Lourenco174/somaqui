@@ -117,7 +117,7 @@ export default function AdminPortalPage() {
   const [planType, setPlanType] = useState<"TRIAL_7D" | "MONTHLY" | "ANNUAL">("TRIAL_7D");
   const [monthlyMonths, setMonthlyMonths] = useState("1");
   const [maxCompanies, setMaxCompanies] = useState("25");
-  const [maxUsers, setMaxUsers] = useState("10");
+  const [maxUsers, setMaxUsers] = useState("1000");
   const [priceKz, setPriceKz] = useState("0");
   const [licenseNotes, setLicenseNotes] = useState("");
   const [createInitialCompany, setCreateInitialCompany] = useState(true);
@@ -222,7 +222,7 @@ export default function AdminPortalPage() {
           planType,
           months: chosenMonths,
           maxCompanies: Number(maxCompanies) || 25,
-          maxUsers: Number(maxUsers) || 10,
+          maxUsers: Number(maxUsers) || 1000,
           priceMinor,
           licenseNotes,
           createInitialCompany,

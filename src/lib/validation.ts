@@ -378,7 +378,7 @@ export const adminCreateClientSchema = z.object({
   planType: z.enum(LICENSE_PLAN_VALUES),
   months: z.number().int().min(1, "Escolha pelo menos 1 mês.").max(36, "Máximo de 36 meses por emissão.").optional().default(1),
   maxCompanies: z.number().int().min(1).max(5000).optional().default(25),
-  maxUsers: z.number().int().min(1).max(1000).optional().default(10),
+  maxUsers: z.number().int().min(1).max(1000).optional().default(1000),
   priceMinor: z.number().int().nonnegative().optional().default(0),
   licenseNotes: z.string().trim().max(1000).optional().default(""),
   createInitialCompany: z.boolean().optional().default(true),

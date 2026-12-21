@@ -5,6 +5,7 @@ import {
   accountingPeriods,
   clientPortalLinks,
   companies,
+  documentFiles,
   fiscalObligations,
   payrollRuns,
   users,
@@ -184,7 +185,7 @@ export async function resolveClientPortalByToken(db: AppDb, rawToken: string) {
   };
 
   const activePeriod = pickDefaultPeriod(periods);
-  const [bs, dr, vat, recentPayroll, upcomingObligations] = await Promise.all([
+  const [bs, dr, vat, recentPayroll, upcomingObligations, uploadedFileRows] = await Promise.all([
     getBalanceSheetReport(db, portalCtx, { companyId: company.id, periodId: activePeriod?.id }),
     getIncomeStatementReport(db, portalCtx, { companyId: company.id, periodId: activePeriod?.id }),
     activePeriod
@@ -217,12 +218,71 @@ export async function resolveClientPortalByToken(db: AppDb, rawToken: string) {
       )
       .orderBy(asc(fiscalObligations.dueDate))
       .limit(8),
+    db
+      .select({
+        id: documentFiles.id,
+        filename: documentFiles.filename,
+        mimeType: documentFiles.mimeType,
+        sizeBytes: documentFiles.sizeBytes,
+        documentId: documentFiles.documentId,
+        ingestionChannel: documentFiles.ingestionChannel,
+        ocrStatus: documentFiles.ocrStatus,
+        ocrConfidence: documentFiles.ocrConfidence,
+        ocrExtractedJson: documentFiles.ocrExtractedJson,
+        createdAt: documentFiles.createdAt,
+      })
+      .from(documentFiles)
+      .where(
+        and(
+          eq(documentFiles.workspaceId, workspace.id),
+          eq(documentFiles.companyId, company.id)
+        )
+      )
+      .orderBy(desc(documentFiles.createdAt))
+      .limit(12),
   ]);
+
+  const recentUploads = uploadedFileRows.map((f) => {
+    const ext = (f.ocrExtractedJson ?? {}) as {
+      supplierName?: { value?: string | null };
+      invoiceNumber?: { value?: string | null };
+      totalMinor?: { value?: number | null };
+    };
+    return {
+      id: f.id,
+      filename: f.filename,
+      mimeType: f.mimeType,
+      sizeBytes: f.sizeBytes,
+      ingestionChannel: f.ingestionChannel,
+      ocrStatus: f.ocrStatus,
+      ocrConfidence: f.ocrConfidence,
+      isLinkedToAccounting: Boolean(f.documentId),
+      extractedSupplier: ext.supplierName?.value ?? null,
+      extractedInvoiceNumber: ext.invoiceNumber?.value ?? null,
+      extractedTotalMinor:
+        typeof ext.totalMinor?.value === "number" ? ext.totalMinor.value : null,
+      createdAt: f.createdAt,
+    };
+  });
+
+  const processedCount = recentUploads.filter((u) => u.isLinkedToAccounting).length;
 
   return {
     link,
     portalCtx,
     officeName: workspace.name,
+    officeContact: {
+      name: workspace.name,
+      phone: workspace.phone,
+      email: workspace.contactEmail,
+      accountantName: company.accountantName,
+      ocpcaNumber: company.ocpcaNumber,
+    },
+    linkMeta: {
+      label: link.label,
+      expiresAt: link.expiresAt,
+      whatsappPhone: link.whatsappPhone,
+    },
     company: {
       id: company.id,
       name: company.name,
@@ -243,6 +303,12 @@ export async function resolveClientPortalByToken(db: AppDb, rawToken: string) {
         (recentPayroll?.totalInssEmployeeMinor ?? 0) + (recentPayroll?.totalInssEmployerMinor ?? 0),
     },
     upcomingObligations,
+    recentUploads,
+    documentStats: {
+      totalUploaded: recentUploads.length,
+      processedCount,
+      pendingCount: recentUploads.length - processedCount,
+    },
   };
 }
 

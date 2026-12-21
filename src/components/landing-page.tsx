@@ -29,65 +29,53 @@ interface PlanItem {
   whatsappMessage: string;
 }
 
+const ALL_INCLUDED_FEATURES: string[] = [
+  "Utilizadores ilimitados com controlo de permissões",
+  "PGCA oficial (Dec. n.º 82/01), lançamentos rápidos e cofre OCR/QR",
+  "DP IVA (Mod. 7), folha salarial (IRT 2026 / INSS) e retenções 6,5%",
+  "Activos Fixos (DP 207/15), Imposto Industrial (Mod. 1) e SAF-T (AO)",
+  "Reconciliação dos 9 bancos AO, fecho mensal/anual e Piloto Automático",
+  "Demonstrações PGCA, Notas automáticas, IAS/IFRS e Portal do Cliente",
+];
+
 const MONTHLY_PLANS: PlanItem[] = [
   {
     id: "mensal-essencial",
     name: "Essencial",
-    subtitle: "Para contabilistas independentes e pequenas empresas.",
+    subtitle: "Todas as funcionalidades e utilizadores ilimitados para contabilistas e PMEs.",
     cycleLabel: "Mensal · 1 a 11 meses",
     priceMain: "25 000 Kz",
     priceUnit: "/ mês",
-    limits: "Até 5 empresas activas · Até 3 utilizadores",
-    features: [
-      "Até 5 empresas activas com dados isolados",
-      "Até 3 utilizadores com controlo de permissões",
-      "PGCA oficial (Decreto n.º 82/01) por empresa",
-      "Diários, lançamentos rápidos, balancete e razão",
-      "DP IVA, folha salarial (IRT 2026 / INSS) e retenções",
-      "Exportação SAF-T (AO) validada contra XSD oficial",
-    ],
+    limits: "Até 5 empresas activas · Utilizadores ilimitados",
+    features: ALL_INCLUDED_FEATURES,
     whatsappMessage:
-      "Olá DISRUPTA! Gostaria de activar o Plano Essencial Mensal (25 000 Kz/mês) do SOMAQUI.",
+      "Olá DISRUPTA! Gostaria de activar o Plano Essencial Mensal (25 000 Kz/mês — até 5 empresas activas, tudo incluído) do SOMAQUI.",
   },
   {
     id: "mensal-escritorio",
     name: "Escritório",
-    subtitle: "Para escritórios de contabilidade com carteira em crescimento.",
+    subtitle: "Todas as funcionalidades e utilizadores ilimitados para carteiras em crescimento.",
     badge: "Mais procurado",
     featured: true,
     cycleLabel: "Mensal · 1 a 11 meses",
     priceMain: "69 000 Kz",
     priceUnit: "/ mês",
-    limits: "Até 25 empresas activas · Até 10 utilizadores",
-    features: [
-      "Até 25 empresas activas · Até 10 utilizadores",
-      "Tudo o que está incluído no plano Essencial",
-      "Reconciliação bancária nativa (9 bancos angolanos)",
-      "Fecho mensal multiempresa e calendário fiscal AGT",
-      "Activos Fixos (DP 207/15) e Imposto Industrial Mod. 1",
-      "Demonstrações financeiras (Balanço, DR, DFC e Notas)",
-    ],
+    limits: "Até 25 empresas activas · Utilizadores ilimitados",
+    features: ALL_INCLUDED_FEATURES,
     whatsappMessage:
-      "Olá DISRUPTA! Gostaria de activar o Plano Escritório Mensal (69 000 Kz/mês) do SOMAQUI.",
+      "Olá DISRUPTA! Gostaria de activar o Plano Escritório Mensal (69 000 Kz/mês — até 25 empresas activas, tudo incluído) do SOMAQUI.",
   },
   {
     id: "mensal-corporativo",
     name: "Corporativo",
-    subtitle: "Para grandes gabinetes contabilísticos e grupos empresariais.",
+    subtitle: "Todas as funcionalidades e utilizadores ilimitados sem limite de empresas.",
     cycleLabel: "Mensal · 1 a 11 meses",
     priceMain: "179 000 Kz",
     priceUnit: "/ mês",
     limits: "Empresas ilimitadas · Utilizadores ilimitados",
-    features: [
-      "Empresas activas ilimitadas",
-      "Utilizadores ilimitados com segregação por equipa",
-      "Tudo o que está incluído no plano Escritório",
-      "Portal do Cliente e partilha organizada de documentos",
-      "Importação em lote e migração de saldos anteriores",
-      "Acompanhamento técnico dedicado",
-    ],
+    features: ALL_INCLUDED_FEATURES,
     whatsappMessage:
-      "Olá DISRUPTA! Gostaria de activar o Plano Corporativo Mensal (179 000 Kz/mês) do SOMAQUI.",
+      "Olá DISRUPTA! Gostaria de activar o Plano Corporativo Mensal (179 000 Kz/mês — empresas ilimitadas, tudo incluído) do SOMAQUI.",
   },
 ];
 
@@ -95,64 +83,43 @@ const ANNUAL_PLANS: PlanItem[] = [
   {
     id: "anual-essencial",
     name: "Essencial Anual",
-    subtitle: "12 meses completos (2 meses grátis) para contabilistas e PMEs.",
+    subtitle: "12 meses completos (2 meses grátis) com tudo incluído.",
     cycleLabel: "Anual · 12 meses (2 meses grátis)",
     priceMain: "250 000 Kz",
     priceUnit: "/ ano",
     savingsNote: "Poupe 50 000 Kz · equiv. 20 833 Kz/mês",
-    limits: "Até 5 empresas activas · Até 3 utilizadores",
-    features: [
-      "Até 5 empresas activas · Até 3 utilizadores",
-      "Todas as funcionalidades do Essencial Mensal",
-      "2 meses gratuitos na subscrição de 12 meses",
-      "Actualizações fiscais Angola 2026/2027 incluídas",
-      "Exportação SAF-T (AO) ilimitada durante o exercício",
-      "Suporte técnico por e-mail e WhatsApp",
-    ],
+    limits: "Até 5 empresas activas · Utilizadores ilimitados",
+    features: ALL_INCLUDED_FEATURES,
     whatsappMessage:
-      "Olá DISRUPTA! Gostaria de activar o Plano Essencial Anual (250 000 Kz/ano) do SOMAQUI.",
+      "Olá DISRUPTA! Gostaria de activar o Plano Essencial Anual (250 000 Kz/ano — até 5 empresas activas, tudo incluído) do SOMAQUI.",
   },
   {
     id: "anual-escritorio",
     name: "Escritório Anual",
-    subtitle: "12 meses completos (2 meses grátis) para escritórios de contabilidade.",
+    subtitle: "12 meses completos (2 meses grátis) com tudo incluído.",
     badge: "Mais vantajoso",
     featured: true,
     cycleLabel: "Anual · 12 meses (2 meses grátis)",
     priceMain: "690 000 Kz",
     priceUnit: "/ ano",
     savingsNote: "Poupe 138 000 Kz · equiv. 57 500 Kz/mês",
-    limits: "Até 25 empresas activas · Até 10 utilizadores",
-    features: [
-      "Até 25 empresas activas · Até 10 utilizadores",
-      "Todas as funcionalidades do Escritório Mensal",
-      "2 meses gratuitos na subscrição de 12 meses",
-      "Formação inicial incluída para a equipa do escritório",
-      "Reconciliação bancária dos 9 bancos angolanos",
-      "Suporte técnico prioritário durante todo o ano",
-    ],
+    limits: "Até 25 empresas activas · Utilizadores ilimitados",
+    features: ALL_INCLUDED_FEATURES,
     whatsappMessage:
-      "Olá DISRUPTA! Gostaria de activar o Plano Escritório Anual (690 000 Kz/ano) do SOMAQUI.",
+      "Olá DISRUPTA! Gostaria de activar o Plano Escritório Anual (690 000 Kz/ano — até 25 empresas activas, tudo incluído) do SOMAQUI.",
   },
   {
     id: "anual-corporativo",
     name: "Corporativo Anual",
-    subtitle: "12 meses completos (2 meses grátis) para gabinetes de elevada escala.",
+    subtitle: "12 meses completos (2 meses grátis) com tudo incluído.",
     cycleLabel: "Anual · 12 meses (2 meses grátis)",
     priceMain: "1 790 000 Kz",
     priceUnit: "/ ano",
     savingsNote: "Poupe 358 000 Kz · equiv. 149 167 Kz/mês",
     limits: "Empresas ilimitadas · Utilizadores ilimitados",
-    features: [
-      "Empresas activas ilimitadas · Utilizadores ilimitados",
-      "Todas as funcionalidades do Corporativo Mensal",
-      "2 meses gratuitos na subscrição de 12 meses",
-      "Migração assistida de empresas, contas e saldos iniciais",
-      "Formação dedicada para contabilistas e técnicos",
-      "Gestor de suporte dedicado durante os 12 meses",
-    ],
+    features: ALL_INCLUDED_FEATURES,
     whatsappMessage:
-      "Olá DISRUPTA! Gostaria de activar o Plano Corporativo Anual (1 790 000 Kz/ano) do SOMAQUI.",
+      "Olá DISRUPTA! Gostaria de activar o Plano Corporativo Anual (1 790 000 Kz/ano — empresas ilimitadas, tudo incluído) do SOMAQUI.",
   },
 ];
 
@@ -382,7 +349,9 @@ export function LandingPage() {
                 Preços simples e transparentes em Kwanzas (AOA)
               </h2>
               <p className="text-sm text-pretty text-[#525E70] dark:text-[#94A3B8]">
-                Valores em AOA (Kz), sem IVA se aplicável. Na modalidade anual beneficia de{" "}
+                Em <strong className="text-[#090D14] dark:text-white">todos os planos</strong> tem acesso a{" "}
+                <strong className="text-[#090D14] dark:text-white">todas as funcionalidades e utilizadores ilimitados</strong>{" "}
+                — a única diferença é o número de empresas activas. Na modalidade anual beneficia de{" "}
                 <strong className="text-[#090D14] dark:text-white">2 meses grátis</strong>.
               </p>
 
@@ -461,7 +430,7 @@ export function LandingPage() {
                           Escolha 1, 2, 3 ou mais meses conforme a sua necessidade
                         </p>
                       )}
-                      <p className="text-xs font-medium text-[#090D14] dark:text-[#E2E8F0] pt-1">
+                      <p className="inline-flex items-center rounded-md border border-[#005288]/20 dark:border-[#1D9BF0]/30 bg-[#E6F0F8] dark:bg-[#1D9BF0]/15 px-2.5 py-1 text-xs font-semibold text-[#005288] dark:text-[#7DD3FC] mt-1">
                         {plan.limits}
                       </p>
                     </div>
@@ -506,28 +475,22 @@ export function LandingPage() {
               ))}
             </div>
 
-            {/* Extras opcionais (Essencial e Escritório) */}
+            {/* Extra opcional (apenas empresa adicional — utilizadores e funcionalidades já incluídos) */}
             <div className="rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] p-5 sm:p-6">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-sm font-semibold text-[#090D14] dark:text-white">
-                    Extras opcionais (Planos Essencial e Escritório)
+                    Empresa adicional (Planos Essencial e Escritório)
                   </h3>
                   <p className="text-xs text-[#525E70] dark:text-[#8B95A5] mt-0.5">
-                    Expanda a sua carteira a qualquer momento sem mudar de escalão.
+                    Todos os módulos e utilizadores ilimitados já estão incluídos em qualquer plano — adicione empresas sempre que precisar.
                   </p>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="text-xs shrink-0">
                   <div className="rounded-lg border border-[#E8EAED] dark:border-[#1B2332] bg-[#F8F9FA] dark:bg-[#080B12] px-4 py-2.5">
                     <p className="font-medium text-[#090D14] dark:text-white">Empresa adicional</p>
                     <p className="font-mono tabular-nums text-[#005288] dark:text-[#38BDF8] mt-0.5 whitespace-nowrap">
                       + 2 500 Kz / mês <span className="text-[#525E70] dark:text-[#8B95A5]">(25 000 Kz / ano)</span>
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-[#E8EAED] dark:border-[#1B2332] bg-[#F8F9FA] dark:bg-[#080B12] px-4 py-2.5">
-                    <p className="font-medium text-[#090D14] dark:text-white">Utilizador adicional</p>
-                    <p className="font-mono tabular-nums text-[#005288] dark:text-[#38BDF8] mt-0.5 whitespace-nowrap">
-                      + 5 000 Kz / mês <span className="text-[#525E70] dark:text-[#8B95A5]">(50 000 Kz / ano)</span>
                     </p>
                   </div>
                 </div>
