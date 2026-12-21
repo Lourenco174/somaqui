@@ -14,6 +14,7 @@ export function SomaquiWordmark({
 }) {
   const uid = useId().replace(/:/g, "");
   const gradId = `sq-orbit-${uid}`;
+  const aClipId = `sq-a-clip-${uid}`;
 
   const strokeColor = variant === "inverse" ? "#FFFFFF" : "#090D14";
   const inkClass = variant === "color" ? "somaqui-wordmark-ink" : undefined;
@@ -33,6 +34,9 @@ export function SomaquiWordmark({
           <stop offset="0%" stopColor={arcStart} className={variant === "color" ? "somaqui-orbit-start" : undefined} />
           <stop offset="100%" stopColor={arcEnd} className={variant === "color" ? "somaqui-orbit-end" : undefined} />
         </linearGradient>
+        <clipPath id={aClipId}>
+          <rect x="196" y="21.8" width="74" height="38.4" />
+        </clipPath>
       </defs>
 
       <g
@@ -53,10 +57,14 @@ export function SomaquiWordmark({
         <rect x="74" y="25" width="46" height="32" rx="6.5" />
 
         {/* M — geometria larga de engenharia */}
-        <path d="M 139 60 V 25 H 141.5 L 165 50.5 L 188.5 25 H 191 V 60" strokeLinecap="butt" />
+        <path d="M 139 60.2 V 25 H 141.5 L 165 50.5 L 188.5 25 H 191 V 60.2" strokeLinecap="butt" />
 
         {/* A — apex limpo e espaçado */}
-        <path d="M 209 60 L 231 25 H 235 L 257 60" strokeLinecap="butt" />
+        <path
+          d="M 207.8 62 L 231 25 H 235 L 258.2 62"
+          strokeLinecap="butt"
+          clipPath={`url(#${aClipId})`}
+        />
         <path d="M 218.5 48.5 H 247.5" strokeLinecap="butt" />
 
         {/* Q — corpo largo com perna diagonal precisa */}
@@ -65,12 +73,12 @@ export function SomaquiWordmark({
 
         {/* U — caixa alta estendida */}
         <path
-          d="M 340 22 V 50.5 C 340 54.6 342.5 57 347 57 H 379 C 383.5 57 386 54.6 386 50.5 V 22"
+          d="M 340 21.8 V 50.5 C 340 54.6 342.5 57 347 57 H 379 C 383.5 57 386 54.6 386 50.5 V 21.8"
           strokeLinecap="butt"
         />
 
         {/* I — vertical precisa */}
-        <path d="M 408 22 V 60" strokeLinecap="butt" />
+        <path d="M 405 21.8 V 60.2" strokeLinecap="butt" />
       </g>
 
       {/* Arco Orbital SpaceX — nasce no interior inferior do Q e rasga em curva ascendente sobre UI */}

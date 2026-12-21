@@ -1094,7 +1094,7 @@ function FiscalidadeInner() {
                 <tbody className="divide-y divide-[#ECE8DF]">
                   {withholdingsData.items.map((w: any) => (
                     <tr key={w.id}>
-                      <td className="px-3 py-2">{w.documentDate}</td>
+                      <td className="px-3 py-2 font-mono whitespace-nowrap">{w.documentDate}</td>
                       <td className="px-3 py-2">
                         <div className="font-medium">{w.counterpartyName}</div>
                         <div className="text-[11px] text-[#5A6578]">{w.counterpartyNif}</div>
@@ -1301,10 +1301,10 @@ function FiscalidadeInner() {
                       <th className="px-3 py-2 text-left font-medium">Colaborador</th>
                       <th className="px-3 py-2 text-left font-medium">Categoria</th>
                       <th className="px-3 py-2 text-left font-medium">NIF / BI</th>
-                      <th className="px-3 py-2 text-right font-medium">Salário Base</th>
-                      <th className="px-3 py-2 text-right font-medium">Sub. Alim.</th>
-                      <th className="px-3 py-2 text-right font-medium">Sub. Transp.</th>
-                      <th className="px-3 py-2 text-right font-medium">Abono Fam.</th>
+                      <th className="px-3 py-2 text-right font-medium whitespace-nowrap">Salário Base</th>
+                      <th className="px-3 py-2 text-right font-medium whitespace-nowrap">Sub. Alim.</th>
+                      <th className="px-3 py-2 text-right font-medium whitespace-nowrap">Sub. Transp.</th>
+                      <th className="px-3 py-2 text-right font-medium whitespace-nowrap">Abono Fam.</th>
                       <th className="px-3 py-2 text-left font-medium">IRT</th>
                     </tr>
                   </thead>
@@ -1815,7 +1815,7 @@ function FiscalidadeInner() {
                 <tbody className="divide-y divide-[#ECE8DF]">
                   {assetsData.assets.map((a: any) => (
                     <tr key={a.id}>
-                      <td className="px-3 py-2 font-mono">{a.assetCode}</td>
+                      <td className="px-3 py-2 font-mono whitespace-nowrap">{a.assetCode}</td>
                       <td className="px-3 py-2">{a.description}</td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{formatKz(a.acquisitionCostMinor)}</td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">

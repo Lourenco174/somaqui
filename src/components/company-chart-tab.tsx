@@ -400,7 +400,7 @@ export function CompanyChartTab({
                       <tr>
                         <th className="px-3 py-1.5">Código antigo</th>
                         <th className="px-3 py-1.5">Destino PGC</th>
-                        <th className="px-3 py-1.5">Linhas lanç.</th>
+                        <th className="px-3 py-1.5 text-right whitespace-nowrap">Linhas lanç.</th>
                         <th className="px-3 py-1.5">Justificação</th>
                       </tr>
                     </thead>
@@ -413,7 +413,7 @@ export function CompanyChartTab({
                           <td className="px-3 py-1.5 font-mono text-[#0E8A73] font-semibold">
                             {m.targetCode} — {m.targetName}
                           </td>
-                          <td className="px-3 py-1.5">{m.entryLineCount}</td>
+                          <td className="px-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">{m.entryLineCount}</td>
                           <td className="px-3 py-1.5 text-[#5A6578]">{m.rationale}</td>
                         </tr>
                       ))}

@@ -111,10 +111,11 @@ function getGlyphWidthUnits(code: number, bold: boolean): number {
  */
 function normalizeForWinAnsi(input: string): string {
   const mapped = input
+    .normalize("NFC")
     .replace(/[\u2013\u2014\u2212]/g, "-")
     .replace(/[\u2018\u2019]/g, "'")
     .replace(/[\u201C\u201D]/g, '"')
-    .replace(/\u2022/g, "*")
+    .replace(/\u2022/g, "\u00B7")
     .replace(/\u2026/g, "...")
     .replace(/\u2192/g, "->")
     .replace(/\u2194/g, "<->")
@@ -414,12 +415,27 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
       y = curY - 13;
     } else {
       const contRaw = `${doc.title}${doc.companyName ? ` — ${doc.companyName}` : ""}`;
-      const contText = truncateToWidth(contRaw, contentW, 8.5, true);
-      drawText(contText, marginX, y - 10, {
-        size: 8.5,
-        bold: true,
-        color: GOOGLE_SUBTLE,
-      });
+      if (doc.periodLabel) {
+        const periodFitted = truncateToWidth(doc.periodLabel, Math.min(180, contentW * 0.35), 7.5, false);
+        const periodW = measurePdfTextWidth(periodFitted, 7.5, false);
+        const contText = truncateToWidth(contRaw, Math.max(80, contentW - periodW - 16), 8.5, true);
+        drawText(contText, marginX, y - 10, {
+          size: 8.5,
+          bold: true,
+          color: GOOGLE_SUBTLE,
+        });
+        drawText(periodFitted, marginX + contentW - periodW, y - 10, {
+          size: 7.5,
+          color: GOOGLE_SUBTLE,
+        });
+      } else {
+        const contText = truncateToWidth(contRaw, contentW, 8.5, true);
+        drawText(contText, marginX, y - 10, {
+          size: 8.5,
+          bold: true,
+          color: GOOGLE_SUBTLE,
+        });
+      }
       drawLine(marginX, y - 16, marginX + contentW, y - 16, GOOGLE_OUTLINE, 0.6);
       y -= 28;
     }
@@ -513,13 +529,17 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
         chunk.forEach((kpi, idx) => {
           const bx = marginX + idx * (boxW + gap);
           drawRect(bx, y - boxH, boxW, boxH, GOOGLE_SURFACE, GOOGLE_OUTLINE);
-          drawText(truncateToWidth(kpi.label, innerW, 7.5, false), bx + 7, y - 13, {
-            size: 7.5,
+          const labelSize = fitFontSize(kpi.label, innerW, 7.5, 6.5, false);
+          const labelText = truncateToWidth(kpi.label, innerW, labelSize, false);
+          const labelY = kpi.hint ? y - 13 : y - 15;
+          const valueY = kpi.hint ? y - 28 : y - 31;
+          drawText(labelText, bx + 7, labelY, {
+            size: labelSize,
             color: GOOGLE_SUBTLE,
           });
           const valSize = fitFontSize(kpi.value, innerW, 10.5, 7.5, true);
           const valText = truncateToWidth(kpi.value, innerW, valSize, true);
-          drawText(valText, bx + 7, y - 28, {
+          drawText(valText, bx + 7, valueY, {
             size: valSize,
             bold: true,
             color: GOOGLE_INK,
@@ -541,23 +561,33 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
       const scale = totalDefinedW > 0 ? contentW / totalDefinedW : 1;
       const colWidths = section.columns.map((c) => c.width * scale);
 
-      const headerCellLines = section.columns.map((col, i) => {
+      const headerCells = section.columns.map((col, i) => {
         const innerW = Math.max(8, colWidths[i] - 8);
-        return clampLines(wrapText(col.header, innerW, 8, true), 2, innerW, 8, true);
+        const trimmed = col.header.trim();
+        if (trimmed && !/\s/.test(trimmed) && measurePdfTextWidth(trimmed, 8, true) > innerW) {
+          const hdrSize = fitFontSize(trimmed, innerW, 8, 6.5, true);
+          if (measurePdfTextWidth(trimmed, hdrSize, true) <= innerW) {
+            return { lines: [trimmed], size: hdrSize };
+          }
+        }
+        return {
+          lines: clampLines(wrapText(col.header, innerW, 8, true), 2, innerW, 8, true),
+          size: 8,
+        };
       });
-      const maxHdrLines = Math.max(1, ...headerCellLines.map((l) => l.length));
+      const maxHdrLines = Math.max(1, ...headerCells.map((c) => c.lines.length));
       const hdrH = maxHdrLines > 1 ? 28 : 19;
 
       const drawTableHeader = () => {
         drawRect(marginX, y - hdrH, contentW, hdrH, GOOGLE_TABLE_HDR);
+        const bottomBaselineY = y - hdrH + 6.5;
         let cx = marginX;
         section.columns!.forEach((col, i) => {
           const w = colWidths[i];
-          const lines = headerCellLines[i];
-          const totalTextH = (lines.length - 1) * 9.5;
-          let ly = y - (hdrH - totalTextH) / 2 - 2.6;
+          const { lines, size } = headerCells[i];
+          let ly = bottomBaselineY + (lines.length - 1) * 9.5;
           for (const line of lines) {
-            const lineW = measurePdfTextWidth(line, 8, true);
+            const lineW = measurePdfTextWidth(line, size, true);
             let tx = cx + 4;
             if (col.align === "right") {
               tx = cx + w - 4 - lineW;
@@ -565,7 +595,7 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
               tx = cx + (w - lineW) / 2;
             }
             drawText(line, Math.max(cx + 2, tx), ly, {
-              size: 8,
+              size,
               bold: true,
               color: GOOGLE_ON_CONTAINER,
             });
@@ -602,6 +632,19 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
             return { lines: [fitted], size, bold };
           }
 
+          const trimmed = cellText.trim();
+          if (
+            !cellText.includes("\n") &&
+            trimmed.length > 0 &&
+            !/\s/.test(trimmed) &&
+            measurePdfTextWidth(trimmed, 8, bold) > innerW
+          ) {
+            const fittedSize = fitFontSize(trimmed, innerW, 8, 6.5, bold);
+            if (measurePdfTextWidth(trimmed, fittedSize, bold) <= innerW) {
+              return { lines: [trimmed], size: fittedSize, bold };
+            }
+          }
+
           const lines = clampLines(
             wrapText(cellText, innerW, 8, bold),
             3,
@@ -627,6 +670,7 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
           drawRect(marginX, y - rowH, contentW, rowH, GOOGLE_ALT_ROW);
         }
 
+        const firstBaselineY = y - 10.6;
         let cx = marginX;
         section.columns.forEach((col, i) => {
           const w = colWidths[i];
@@ -637,11 +681,9 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
             const text = lines[0];
             const textW = measurePdfTextWidth(text, size, bold);
             const tx = Math.max(cx + 2, cx + w - 4 - textW);
-            const baselineY = y - rowH / 2 - size * 0.32;
-            drawText(text, tx, baselineY, { size, bold, color });
+            drawText(text, tx, firstBaselineY, { size, bold, color });
           } else {
-            const totalTextH = (lines.length - 1) * 10.5;
-            let ly = y - (rowH - totalTextH) / 2 - 2.6;
+            let ly = firstBaselineY;
             for (const line of lines) {
               const lineW = measurePdfTextWidth(line, size, bold);
               let tx = cx + 4;
@@ -671,21 +713,22 @@ export function generatePdfBuffer(doc: PdfDocumentInput): Buffer {
       section.signatures.forEach((sig, i) => {
         const bx = marginX + i * (blockW + gap);
         drawLine(bx, y - 24, bx + blockW, y - 24, GOOGLE_SUBTLE, 0.7);
-        drawText(truncateToWidth(sig.role, blockW, 8, true), bx, y - 36, {
-          size: 8,
-          bold: true,
-          color: GOOGLE_INK,
-        });
+        const drawCenteredSigText = (
+          raw: string,
+          yPos: number,
+          size: number,
+          bold: boolean,
+          color: [number, number, number]
+        ) => {
+          const fitted = truncateToWidth(raw, blockW, size, bold);
+          const textX = Math.max(bx, bx + (blockW - measurePdfTextWidth(fitted, size, bold)) / 2);
+          drawText(fitted, textX, yPos, { size, bold, color });
+        };
+        drawCenteredSigText(sig.role, y - 36, 8, true, GOOGLE_INK);
         const sigName = sig.name || "____________________________";
-        drawText(truncateToWidth(sigName, blockW, 8, false), bx, y - 47, {
-          size: 8,
-          color: GOOGLE_MUTED,
-        });
+        drawCenteredSigText(sigName, y - 47, 8, false, GOOGLE_MUTED);
         if (sig.credential) {
-          drawText(truncateToWidth(sig.credential, blockW, 7.5, false), bx, y - 57, {
-            size: 7.5,
-            color: GOOGLE_SUBTLE,
-          });
+          drawCenteredSigText(sig.credential, y - 57, 7.5, false, GOOGLE_SUBTLE);
         }
       });
       y -= 66;

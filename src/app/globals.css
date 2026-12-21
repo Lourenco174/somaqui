@@ -42,6 +42,41 @@ html.dark {
   box-sizing: border-box;
 }
 
+@layer base {
+  html,
+  body {
+    text-rendering: optimizeLegibility;
+    font-kerning: normal;
+    font-synthesis-weight: none;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  table {
+    border-collapse: collapse;
+    text-align: left;
+  }
+
+  table th {
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  table td {
+    text-align: left;
+    vertical-align: middle;
+    overflow-wrap: break-word;
+  }
+}
+
 html,
 body {
   background-color: var(--sq-bg);
@@ -569,6 +604,10 @@ html.dark .google-docs-sheet {
     display: table-header-group;
   }
 
+  table thead th {
+    vertical-align: bottom !important;
+  }
+
   tfoot {
     display: table-row-group;
   }
@@ -581,8 +620,15 @@ html.dark .google-docs-sheet {
   th,
   td {
     padding: 4pt 5pt !important;
+    vertical-align: top !important;
+    text-align: left;
     overflow-wrap: break-word;
     word-break: normal;
+  }
+
+  table th.text-center,
+  table td.text-center {
+    text-align: center !important;
   }
 
   table th.text-right,

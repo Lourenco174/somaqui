@@ -360,7 +360,7 @@ export async function generateFixedAssetsMapPdf(db: AppDb, ctx: AuthContext, com
         type: "table",
         columns: [
           { header: "Código", width: 58 },
-          { header: "Descrição do Bem", width: 175 },
+          { header: "Descrição do Bem", width: 161 },
           { header: "Cat.", width: 42 },
           { header: "Início Uso", width: 65 },
           { header: "Custo Aquisição", width: 92, align: "right" },
@@ -368,7 +368,7 @@ export async function generateFixedAssetsMapPdf(db: AppDb, ctx: AuthContext, com
           { header: "Lim. Fiscal", width: 56, align: "right" },
           { header: "Amort. Acum.", width: 92, align: "right" },
           { header: "Valor Líquido", width: 92, align: "right" },
-          { header: "Estado", width: 34, align: "center" },
+          { header: "Estado", width: 48, align: "center" },
         ],
         rows: assets.map((a) => [
           a.assetCode,

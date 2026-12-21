@@ -87,11 +87,11 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
               className="inline-flex items-center gap-2.5 focus-visible:outline-2 rounded"
             >
               <SomaquiWordmark variant="color" className="h-5 sm:h-[22px] w-auto" />
-              <span className="rounded border border-[#005288]/30 dark:border-[#1D9BF0]/40 bg-[#E6F0F8] dark:bg-[#1D9BF0]/15 text-[#005288] dark:text-[#7DD3FC] px-2 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-widest">
+              <span className="inline-flex items-center leading-none rounded border border-[#005288]/30 dark:border-[#1D9BF0]/40 bg-[#E6F0F8] dark:bg-[#1D9BF0]/15 text-[#005288] dark:text-[#7DD3FC] px-2 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-widest">
                 Admin
               </span>
             </Link>
-            <span className="hidden md:inline-flex items-center gap-1.5 rounded border border-emerald-300 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 px-2.5 py-0.5 text-[11px] font-mono">
+            <span className="hidden md:inline-flex items-center gap-1.5 rounded border border-emerald-300 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 px-2.5 py-0.5 text-[11px] font-mono leading-none whitespace-nowrap">
               <ShieldCheck className="h-3 w-3" aria-hidden="true" />
               {storage.isPersistent ? "Produção activa" : storage.label}
             </span>
@@ -112,7 +112,7 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
                 setSaveOk(null);
                 setAccountOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#161E2E] px-2.5 py-1.5 h-8 text-xs font-medium text-[#090D14] dark:text-[#E2E8F0] cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#161E2E] px-2.5 py-1.5 h-8 text-xs font-medium text-[#090D14] dark:text-[#E2E8F0] whitespace-nowrap leading-none cursor-pointer transition-colors"
             >
               <Settings className="h-3.5 w-3.5 text-[#525E70] dark:text-[#8B95A5]" aria-hidden="true" />
               <span className="hidden sm:inline">Minha conta</span>
@@ -124,7 +124,7 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
               disabled={loggingOut}
               onClick={handleLogout}
               aria-label="Terminar sessão"
-              className="inline-flex items-center gap-1.5 rounded-md border border-transparent hover:border-[#DFE4EC] dark:hover:border-[#1E2738] hover:bg-[#F4F6F9] dark:hover:bg-[#161E2E] px-2.5 py-1.5 h-8 text-xs text-[#525E70] dark:text-[#94A3B8] hover:text-[#090D14] dark:hover:text-white cursor-pointer disabled:opacity-50 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-md border border-transparent hover:border-[#DFE4EC] dark:hover:border-[#1E2738] hover:bg-[#F4F6F9] dark:hover:bg-[#161E2E] px-2.5 py-1.5 h-8 text-xs text-[#525E70] dark:text-[#94A3B8] hover:text-[#090D14] dark:hover:text-white whitespace-nowrap leading-none cursor-pointer disabled:opacity-50 transition-colors"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">{loggingOut ? "A sair..." : "Sair"}</span>
@@ -153,7 +153,7 @@ export function AdminShell({ user, storage, children }: AdminShellProps) {
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-lg font-normal text-[#202124]">Minha conta Admin</h2>
+                <h2 className="text-lg font-semibold tracking-tight text-left text-[#202124]">Minha conta Admin</h2>
                 <p className="text-xs text-[#5F6368] mt-0.5">
                   Actualize o seu e-mail de acesso ou defina uma nova palavra-passe.
                 </p>

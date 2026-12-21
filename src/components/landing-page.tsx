@@ -177,16 +177,16 @@ export function LandingPage() {
             aria-label="Navegação da página"
             className="hidden md:flex items-center gap-8 text-sm text-[#525E70] dark:text-[#94A3B8]"
           >
-            <a href="#funcionalidades" className="hover:text-[#090D14] dark:hover:text-white transition-colors">
+            <a href="#funcionalidades" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white transition-colors">
               Funcionalidades
             </a>
-            <a href="#fiscalidade" className="hover:text-[#090D14] dark:hover:text-white transition-colors">
+            <a href="#fiscalidade" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white transition-colors">
               Fiscalidade AO
             </a>
-            <a href="#planos" className="hover:text-[#090D14] dark:hover:text-white transition-colors">
+            <a href="#planos" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white transition-colors">
               Planos
             </a>
-            <a href="#contactos" className="hover:text-[#090D14] dark:hover:text-white transition-colors">
+            <a href="#contactos" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white transition-colors">
               Contactos
             </a>
           </nav>
@@ -195,7 +195,7 @@ export function LandingPage() {
             <ThemeToggle />
             <Link
               href="/login"
-              className="h-9 inline-flex items-center justify-center rounded-full border border-[#DADCE0] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-4 text-sm font-medium text-[#090D14] dark:text-white transition-colors"
+              className="h-9 inline-flex items-center justify-center rounded-full border border-[#DADCE0] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-4 text-sm font-medium text-[#090D14] dark:text-white whitespace-nowrap leading-none transition-colors"
             >
               Entrar
             </Link>
@@ -203,7 +203,7 @@ export function LandingPage() {
               href={trialWhatsAppUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden sm:inline-flex h-9 items-center justify-center rounded-full bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] px-5 text-sm font-medium text-white transition-colors"
+              className="hidden sm:inline-flex h-9 items-center justify-center rounded-full bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] px-5 text-sm font-medium text-white whitespace-nowrap leading-none transition-colors"
             >
               Teste 7 dias
             </a>
@@ -218,11 +218,11 @@ export function LandingPage() {
             Software de Contabilidade Multiempresa · Angola
           </p>
 
-          <h1 className="text-4xl sm:text-5xl md:text-[54px] font-semibold tracking-tight text-[#090D14] dark:text-white leading-[1.08]">
+          <h1 className="text-4xl sm:text-5xl md:text-[54px] font-semibold tracking-tight text-balance text-[#090D14] dark:text-white leading-[1.08]">
             Contabilidade simples e de precisão para escritórios em Angola
           </h1>
 
-          <p className="text-base sm:text-lg text-[#525E70] dark:text-[#94A3B8] max-w-2xl mx-auto leading-relaxed">
+          <p className="text-base sm:text-lg text-pretty text-[#525E70] dark:text-[#94A3B8] max-w-2xl mx-auto leading-relaxed">
             PGCA oficial (Decreto n.º 82/01), isolamento total entre empresas-clientes, mapas fiscais
             AGT, reconciliação bancária e exportação SAF-T (AO) numa única plataforma.
           </p>
@@ -230,13 +230,13 @@ export function LandingPage() {
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
             <a
               href="#planos"
-              className="h-11 inline-flex items-center justify-center rounded-full bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] px-7 text-sm font-medium text-white transition-colors"
+              className="h-11 inline-flex items-center justify-center rounded-full bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] px-7 text-sm font-medium text-white whitespace-nowrap leading-none transition-colors"
             >
               Ver planos Mensais e Anuais
             </a>
             <Link
               href="/login"
-              className="h-11 inline-flex items-center justify-center rounded-full border border-[#DADCE0] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-7 text-sm font-medium text-[#090D14] dark:text-white transition-colors"
+              className="h-11 inline-flex items-center justify-center rounded-full border border-[#DADCE0] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-7 text-sm font-medium text-[#090D14] dark:text-white whitespace-nowrap leading-none transition-colors"
             >
               Entrar na minha conta
             </Link>
@@ -272,13 +272,13 @@ export function LandingPage() {
               <p className="text-xs font-mono uppercase tracking-[0.16em] text-[#005288] dark:text-[#38BDF8]">
                 Funcionalidades
               </p>
-              <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#090D14] dark:text-white">
+              <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-balance text-[#090D14] dark:text-white">
                 Tudo o que o seu escritório de contabilidade precisa
               </h2>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              <article className="rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] p-6 space-y-3">
+              <article className="text-left rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] p-6 space-y-3">
                 <p className="text-xs font-mono text-[#005288] dark:text-[#38BDF8]">01</p>
                 <h3 className="text-base font-semibold text-[#090D14] dark:text-white">
                   PGCA &amp; Lançamentos Rápidos
@@ -290,7 +290,7 @@ export function LandingPage() {
                 </p>
               </article>
 
-              <article className="rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] p-6 space-y-3">
+              <article className="text-left rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] p-6 space-y-3">
                 <p className="text-xs font-mono text-[#005288] dark:text-[#38BDF8]">02</p>
                 <h3 className="text-base font-semibold text-[#090D14] dark:text-white">
                   Fiscalidade AO &amp; SAF-T (AO)
@@ -302,7 +302,7 @@ export function LandingPage() {
                 </p>
               </article>
 
-              <article className="rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] p-6 space-y-3">
+              <article className="text-left rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] p-6 space-y-3">
                 <p className="text-xs font-mono text-[#005288] dark:text-[#38BDF8]">03</p>
                 <h3 className="text-base font-semibold text-[#090D14] dark:text-white">
                   Multiempresa &amp; Isolamento Total
@@ -323,12 +323,12 @@ export function LandingPage() {
             <p className="text-xs font-mono uppercase tracking-[0.16em] text-[#005288] dark:text-[#38BDF8]">
               Conformidade Angola
             </p>
-            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#090D14] dark:text-white">
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-balance text-[#090D14] dark:text-white">
               Construído para o rigor contabilístico e fiscal angolano
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 border-t border-[#E8EAED] dark:border-[#1B2332] pt-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 border-t border-[#E8EAED] dark:border-[#1B2332] pt-8 text-left">
             <div className="space-y-1.5">
               <h3 className="text-sm font-semibold text-[#090D14] dark:text-white">
                 Folha Salarial PGCA
@@ -378,10 +378,10 @@ export function LandingPage() {
               <p className="text-xs font-mono uppercase tracking-[0.16em] text-[#005288] dark:text-[#38BDF8]">
                 Planos SOMAQUI
               </p>
-              <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#090D14] dark:text-white">
+              <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-balance text-[#090D14] dark:text-white">
                 Preços simples e transparentes em Kwanzas (AOA)
               </h2>
-              <p className="text-sm text-[#525E70] dark:text-[#94A3B8]">
+              <p className="text-sm text-pretty text-[#525E70] dark:text-[#94A3B8]">
                 Valores em AOA (Kz), sem IVA se aplicável. Na modalidade anual beneficia de{" "}
                 <strong className="text-[#090D14] dark:text-white">2 meses grátis</strong>.
               </p>
@@ -438,7 +438,7 @@ export function LandingPage() {
                       <h3 className="text-xl font-semibold text-[#090D14] dark:text-white mt-1">
                         {plan.name}
                       </h3>
-                      <p className="text-xs text-[#525E70] dark:text-[#94A3B8] mt-1 leading-relaxed">
+                      <p className="text-xs text-[#525E70] dark:text-[#94A3B8] mt-1 leading-relaxed lg:min-h-[2.5rem]">
                         {plan.subtitle}
                       </p>
                     </div>
@@ -453,11 +453,11 @@ export function LandingPage() {
                         </span>
                       </div>
                       {plan.savingsNote ? (
-                        <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                        <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 lg:min-h-[2.25rem]">
                           {plan.savingsNote}
                         </p>
                       ) : (
-                        <p className="text-xs text-[#525E70] dark:text-[#8B95A5]">
+                        <p className="text-xs text-[#525E70] dark:text-[#8B95A5] lg:min-h-[2.25rem]">
                           Escolha 1, 2, 3 ou mais meses conforme a sua necessidade
                         </p>
                       )}
@@ -520,13 +520,13 @@ export function LandingPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div className="rounded-lg border border-[#E8EAED] dark:border-[#1B2332] bg-[#F8F9FA] dark:bg-[#080B12] px-4 py-2.5">
                     <p className="font-medium text-[#090D14] dark:text-white">Empresa adicional</p>
-                    <p className="font-mono text-[#005288] dark:text-[#38BDF8] mt-0.5 whitespace-nowrap">
+                    <p className="font-mono tabular-nums text-[#005288] dark:text-[#38BDF8] mt-0.5 whitespace-nowrap">
                       + 2 500 Kz / mês <span className="text-[#525E70] dark:text-[#8B95A5]">(25 000 Kz / ano)</span>
                     </p>
                   </div>
                   <div className="rounded-lg border border-[#E8EAED] dark:border-[#1B2332] bg-[#F8F9FA] dark:bg-[#080B12] px-4 py-2.5">
                     <p className="font-medium text-[#090D14] dark:text-white">Utilizador adicional</p>
-                    <p className="font-mono text-[#005288] dark:text-[#38BDF8] mt-0.5 whitespace-nowrap">
+                    <p className="font-mono tabular-nums text-[#005288] dark:text-[#38BDF8] mt-0.5 whitespace-nowrap">
                       + 5 000 Kz / mês <span className="text-[#525E70] dark:text-[#8B95A5]">(50 000 Kz / ano)</span>
                     </p>
                   </div>
@@ -546,10 +546,10 @@ export function LandingPage() {
               <p className="text-xs font-mono uppercase tracking-[0.16em] text-[#005288] dark:text-[#38BDF8]">
                 Atendimento Comercial · DISRUPTA
               </p>
-              <h2 className="text-xl sm:text-2xl font-semibold text-[#090D14] dark:text-white">
+              <h2 className="text-xl sm:text-2xl font-semibold text-balance text-[#090D14] dark:text-white">
                 Pronto para testar o SOMAQUI durante 7 dias?
               </h2>
-              <p className="text-sm text-[#525E70] dark:text-[#94A3B8]">
+              <p className="text-sm text-pretty text-[#525E70] dark:text-[#94A3B8]">
                 Fale directamente com a equipa da DISRUPTA por WhatsApp ou e-mail para activar a
                 conta do seu escritório e receber o link de acesso imediato.
               </p>
@@ -581,30 +581,30 @@ export function LandingPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <SomaquiWordmark variant="color" className="h-5 w-auto" />
             <div className="flex flex-wrap items-center gap-6 text-xs text-[#525E70] dark:text-[#8B95A5]">
-              <a href="#funcionalidades" className="hover:text-[#090D14] dark:hover:text-white">
+              <a href="#funcionalidades" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white">
                 Funcionalidades
               </a>
-              <a href="#fiscalidade" className="hover:text-[#090D14] dark:hover:text-white">
+              <a href="#fiscalidade" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white">
                 Fiscalidade AO
               </a>
-              <a href="#planos" className="hover:text-[#090D14] dark:hover:text-white">
+              <a href="#planos" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white">
                 Planos
               </a>
               <a
                 href={`https://wa.me/${DISRUPTA_WHATSAPP_NUMBER}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hover:text-[#090D14] dark:hover:text-white"
+                className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white"
               >
                 {DISRUPTA_WHATSAPP_DISPLAY}
               </a>
               <a
                 href={`mailto:${DISRUPTA_EMAIL}`}
-                className="hover:text-[#090D14] dark:hover:text-white"
+                className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white"
               >
                 {DISRUPTA_EMAIL}
               </a>
-              <Link href="/login" className="hover:text-[#090D14] dark:hover:text-white">
+              <Link href="/login" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white">
                 Entrar
               </Link>
             </div>

@@ -87,29 +87,29 @@ export default function ClientPortalPage() {
 
         {/* Saúde financeira em linguagem simples */}
         <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="rounded-xl border border-[#E5E1D7] bg-white p-4">
+          <div className="flex flex-col justify-between rounded-xl border border-[#E5E1D7] bg-white p-4">
             <div className="text-xs text-[#5A6578] flex items-center gap-1.5">
               <Wallet className="h-3.5 w-3.5 text-[#0F967D]" aria-hidden="true" />
               Saldo real em Caixa e Bancos
             </div>
-            <div className="text-2xl font-bold mt-1 text-[#0F967D]">
+            <div className="text-2xl font-bold font-mono tabular-nums whitespace-nowrap mt-1 text-[#0F967D]">
               {formatKz(h.saldoCaixaBancosMinor)}
             </div>
           </div>
-          <div className="rounded-xl border border-[#E5E1D7] bg-white p-4">
+          <div className="flex flex-col justify-between rounded-xl border border-[#E5E1D7] bg-white p-4">
             <div className="text-xs text-[#5A6578]">Quanto lhe devem (Clientes)</div>
-            <div className="text-2xl font-bold mt-1">{formatKz(h.quemDeveClientesMinor)}</div>
+            <div className="text-2xl font-bold font-mono tabular-nums whitespace-nowrap mt-1">{formatKz(h.quemDeveClientesMinor)}</div>
           </div>
-          <div className="rounded-xl border border-[#E5E1D7] bg-white p-4">
+          <div className="flex flex-col justify-between rounded-xl border border-[#E5E1D7] bg-white p-4">
             <div className="text-xs text-[#5A6578]">O que tem a pagar (Fornecedores / Estado)</div>
-            <div className="text-2xl font-bold mt-1">{formatKz(h.oQueTemPagarMinor)}</div>
+            <div className="text-2xl font-bold font-mono tabular-nums whitespace-nowrap mt-1">{formatKz(h.oQueTemPagarMinor)}</div>
           </div>
-          <div className="rounded-xl border border-[#E5E1D7] bg-white p-4">
+          <div className="flex flex-col justify-between rounded-xl border border-[#E5E1D7] bg-white p-4">
             <div className="text-xs text-[#5A6578]">Previsão de Impostos do Mês (IVA + IRT + INSS)</div>
-            <div className="text-2xl font-bold mt-1 text-amber-800">
+            <div className="text-2xl font-bold font-mono tabular-nums whitespace-nowrap mt-1 text-amber-800">
               {formatKz(h.previsaoIvaPagarMinor + h.previsaoIrtMinor + h.previsaoInssMinor)}
             </div>
-            <div className="text-[11px] text-[#5A6578] mt-1">
+            <div className="text-[11px] font-mono tabular-nums text-[#5A6578] mt-1">
               IVA: {formatKz(h.previsaoIvaPagarMinor)} · IRT: {formatKz(h.previsaoIrtMinor)} · INSS:{" "}
               {formatKz(h.previsaoInssMinor)}
             </div>
@@ -153,12 +153,12 @@ export default function ClientPortalPage() {
           {data.upcomingObligations?.length > 0 ? (
             <ul className="divide-y divide-[#ECE8DF] text-xs">
               {data.upcomingObligations.map((ob: any) => (
-                <li key={ob.id} className="py-2.5 flex items-center justify-between gap-2">
-                  <div>
+                <li key={ob.id} className="py-2.5 flex items-baseline justify-between gap-2">
+                  <div className="min-w-0">
                     <div className="font-semibold text-[#17243A]">{ob.title}</div>
                     <div className="text-[#5A6578]">{ob.legalBasis}</div>
                   </div>
-                  <span className="font-mono font-semibold text-[#0F967D] shrink-0">
+                  <span className="font-mono font-semibold tabular-nums whitespace-nowrap text-[#0F967D] shrink-0">
                     {ob.extendedDueDate || ob.dueDate}
                   </span>
                 </li>

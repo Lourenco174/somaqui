@@ -378,4 +378,166 @@ describe("Exportações PDF (A4) e Microsoft Excel (.xlsx) — Google Workspace 
     expect(numCmd!.text).not.toContain("...");
     expect(Math.abs(numCmd!.rightX - (40 + 515 - 4))).toBeLessThanOrEqual(0.3);
   });
+
+  it("8. PDF alinha esquerda, centro, direita, baseline da 1.ª linha e assinaturas centradas", () => {
+    const colWidths = [55, 290, 70, 100]; // sum = 515pt, marginX = 40
+    const colStartX = [40, 95, 385, 455];
+    const pdf = generatePdfBuffer({
+      title: "Relatório de Alinhamento Tipográfico",
+      periodLabel: "2026",
+      sections: [
+        {
+          type: "table",
+          columns: [
+            { header: "Código", width: colWidths[0], align: "left" },
+            { header: "Descrição Detalhada", width: colWidths[1], align: "left" },
+            { header: "Estado", width: colWidths[2], align: "center" },
+            { header: "Valor (Kz)", width: colWidths[3], align: "right" },
+          ],
+          rows: [
+            ["11.1", "Linha simples", "ACT", "1 250,00 Kz"],
+            [
+              "75.2.1",
+              "Descrição extensa propositadamente para gerar múltiplas linhas quebradas e validar que a primeira linha de todas as colunas partilha exactamente a mesma baseline horizontal",
+              "VALID",
+              "999 999 999 999 999,99 Kz",
+            ],
+          ],
+        },
+        {
+          type: "signatures",
+          signatures: [
+            { role: "A Administração", name: "João Silva", credential: "NIF 5401234567" },
+            { role: "O Contabilista", name: "Maria Santos", credential: "OCPCA n.º 1234" },
+          ],
+        },
+      ],
+    });
+
+    const pages = extractPdfTextCommands(pdf);
+    expect(pages.length).toBe(1);
+    const items = pages[0];
+
+    // Cabeçalhos esquerda/centro/direita
+    const hdrCode = items.find((i) => i.text === "Código")!;
+    const hdrDesc = items.find((i) => i.text === "Descrição Detalhada")!;
+    const hdrEst = items.find((i) => i.text === "Estado")!;
+    const hdrVal = items.find((i) => i.text === "Valor (Kz)")!;
+    expect(Math.abs(hdrCode.x - (colStartX[0] + 4))).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(hdrDesc.x - (colStartX[1] + 4))).toBeLessThanOrEqual(0.1);
+    expect(Math.abs((hdrEst.x + hdrEst.rightX) / 2 - (colStartX[2] + colWidths[2] / 2))).toBeLessThanOrEqual(0.3);
+    expect(Math.abs(hdrVal.rightX - (colStartX[3] + colWidths[3] - 4))).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(hdrCode.y - hdrVal.y)).toBeLessThanOrEqual(0.1);
+
+    // Linha 1: mesma baseline na 1.ª linha em todas as colunas
+    const r1Code = items.find((i) => i.text === "11.1")!;
+    const r1Desc = items.find((i) => i.text === "Linha simples")!;
+    const r1Est = items.find((i) => i.text === "ACT")!;
+    const r1Val = items.find((i) => i.text === "1 250,00 Kz")!;
+    expect(Math.abs(r1Code.x - (colStartX[0] + 4))).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(r1Desc.x - (colStartX[1] + 4))).toBeLessThanOrEqual(0.1);
+    expect(Math.abs((r1Est.x + r1Est.rightX) / 2 - (colStartX[2] + colWidths[2] / 2))).toBeLessThanOrEqual(0.3);
+    expect(Math.abs(r1Code.y - r1Desc.y)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(r1Code.y - r1Est.y)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(r1Code.y - r1Val.y)).toBeLessThanOrEqual(0.1);
+
+    // Linha 2 (multi-linha + número auto-ajustado): mesma baseline na 1.ª linha
+    const r2Code = items.find((i) => i.text === "75.2.1")!;
+    const r2DescFirst = items.find((i) => i.text.startsWith("Descrição extensa"))!;
+    const r2Est = items.find((i) => i.text === "VALID")!;
+    const r2Val = items.find((i) => i.text === "999 999 999 999 999,99 Kz")!;
+    expect(r2Val.fontSize).toBeLessThan(8);
+    expect(Math.abs(r2Code.y - r2DescFirst.y)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(r2Code.y - r2Est.y)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(r2Code.y - r2Val.y)).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(r2DescFirst.x - (colStartX[1] + 4))).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(r2Val.rightX - (colStartX[3] + colWidths[3] - 4))).toBeLessThanOrEqual(0.2);
+
+    // Todas as linhas de continuação da descrição multi-linha alinham ao mesmo x esquerdo
+    const r2RowLines = items.filter(
+      (i) => i.x >= colStartX[1] && i.x < colStartX[2] && i.y <= r2DescFirst.y + 0.1 && i.y > r2DescFirst.y - 35
+    );
+    expect(r2RowLines.length).toBeGreaterThanOrEqual(2);
+    for (const line of r2RowLines) {
+      expect(Math.abs(line.x - (colStartX[1] + 4))).toBeLessThanOrEqual(0.1);
+    }
+
+    // Assinaturas centradas nos respectivos blocos (gap = 24, blockW = (515 - 24) / 2 = 245.5)
+    const blockW = (515 - 24) / 2;
+    const sig1Center = 40 + blockW / 2;
+    const sig2Center = 40 + blockW + 24 + blockW / 2;
+    for (const t of ["A Administração", "João Silva", "NIF 5401234567"]) {
+      const cmd = items.find((i) => i.text === t)!;
+      expect(Math.abs((cmd.x + cmd.rightX) / 2 - sig1Center)).toBeLessThanOrEqual(0.3);
+    }
+    for (const t of ["O Contabilista", "Maria Santos", "OCPCA n.º 1234"]) {
+      const cmd = items.find((i) => i.text === t)!;
+      expect(Math.abs((cmd.x + cmd.rightX) / 2 - sig2Center)).toBeLessThanOrEqual(0.3);
+    }
+  });
+
+  it("9. PDF normaliza acentos NFD para WinAnsi (sem '?') e ajusta cabeçalho 'Estado' em 1 linha", () => {
+    const nfdText = "Balanc\u0327o de Retenc\u0327a\u0303o";
+    const pdf = generatePdfBuffer({
+      title: nfdText,
+      sections: [
+        {
+          type: "table",
+          columns: [
+            { header: "Descrição", width: 467, align: "left" },
+            { header: "Estado", width: 48, align: "center" },
+          ],
+          rows: [[nfdText, "ACT"]],
+        },
+      ],
+    });
+
+    const pages = extractPdfTextCommands(pdf);
+    const items = pages[0];
+    // Nenhum caractere '?' substituiu acentos decompostos
+    expect(items.some((i) => i.text.includes("?"))).toBe(false);
+    expect(items.some((i) => i.text.includes("Balan\u00E7o de Reten\u00E7\u00E3o"))).toBe(true);
+
+    // Cabeçalho 'Estado' permanece inteiro em 1 única linha
+    const estHdr = items.find((i) => i.text === "Estado");
+    expect(estHdr).toBeDefined();
+    expect(estHdr!.fontSize).toBeLessThanOrEqual(8);
+  });
+
+  it("10. Excel configura vertical middle, wrapText, altura dinâmica e alinhamento numérico", async () => {
+    const longDesc =
+      "Prestação de serviços de consultoria contabilística, revisão fiscal, reconciliação bancária e preparação de demonstrações financeiras completas em Luanda.";
+    const buffer = await generateExcelBuffer({
+      sheetName: "Alinhamento",
+      title: "Mapa de Verificação de Alinhamento",
+      columns: [
+        { header: "Código", key: "code", width: 12, align: "left" },
+        { header: "Descrição", key: "desc", width: 32, align: "left" },
+        { header: "Valor (AOA)", key: "amount", width: 18, align: "right", numFmt: AOA_NUM_FMT },
+      ],
+      rows: [{ code: "75.2.1", desc: longDesc, amount: minorToExcelNumber(25_000_000) }],
+    });
+
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(new Uint8Array(buffer) as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet("Alinhamento")!;
+
+    expect(ws.getRow(1).getCell(1).alignment?.vertical).toBe("middle");
+    expect(ws.getRow(1).getCell(1).alignment?.horizontal).toBe("left");
+    expect(ws.getRow(1).getCell(1).alignment?.wrapText).toBe(true);
+    expect(ws.getRow(2).getCell(1).alignment?.vertical).toBe("middle");
+    expect(ws.getRow(2).getCell(1).alignment?.wrapText).toBe(true);
+
+    // Cabeçalho e valores numéricos alinhados à direita
+    expect(ws.getRow(4).getCell(3).alignment?.horizontal).toBe("right");
+    expect(ws.getRow(5).getCell(3).alignment?.horizontal).toBe("right");
+    expect(ws.getRow(5).getCell(3).alignment?.vertical).toBe("middle");
+
+    // Descrição longa com wrapText e altura dinâmica > 20
+    const descCell = ws.getRow(5).getCell(2);
+    expect(descCell.alignment?.horizontal).toBe("left");
+    expect(descCell.alignment?.vertical).toBe("middle");
+    expect(descCell.alignment?.wrapText).toBe(true);
+    expect(ws.getRow(5).height).toBeGreaterThan(20);
+  });
 });

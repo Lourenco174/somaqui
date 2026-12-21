@@ -806,7 +806,7 @@ function LancamentosInner() {
 
             {/* Tabela desktop para linhas de lançamento */}
             <div className="hidden md:block overflow-x-auto border border-[#E5E1D7] rounded-lg">
-              <table className="w-full text-sm">
+              <table className="w-full text-sm text-left">
                 <thead className="bg-[#FAF8F2] text-xs text-[#5A6578] border-b border-[#E5E1D7]">
                   <tr>
                     <th className="px-3 py-2 text-left">Conta</th>
@@ -1067,7 +1067,7 @@ function LancamentosInner() {
                 <tbody className="divide-y divide-[#ECE8DF]">
                   {entries.map((e) => (
                     <tr key={e.id} className="hover:bg-[#FAF8F2]/60">
-                      <td className="px-5 py-3 font-mono font-semibold text-xs">#{e.entryNumber}</td>
+                      <td className="px-5 py-3 font-mono font-semibold text-xs whitespace-nowrap">#{e.entryNumber}</td>
                       <td className="px-4 py-3 text-xs text-[#4A576B] whitespace-nowrap">
                         <div className="font-medium text-[#17243A]">{formatDateAO(e.entryDate)}</div>
                         <div>{e.periodName}</div>

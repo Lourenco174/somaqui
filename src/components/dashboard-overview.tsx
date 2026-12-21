@@ -107,7 +107,7 @@ export async function DashboardOverview({ ctx }: { ctx: AuthContext }) {
           <Link
             key={item.label}
             href={item.href}
-            className="group rounded-lg border border-[#DFE4EC] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] hover:border-[#005288]/50 dark:hover:border-[#1D9BF0]/50 px-4 py-4 transition-colors"
+            className="group flex flex-col justify-between rounded-lg border border-[#DFE4EC] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] hover:border-[#005288]/50 dark:hover:border-[#1D9BF0]/50 px-4 py-4 transition-colors"
           >
             <p className="text-[11px] font-mono uppercase tracking-wider text-[#525E70] dark:text-[#8B95A5]">
               {item.label}

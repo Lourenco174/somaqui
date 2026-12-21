@@ -674,7 +674,7 @@ export function AppShell({
                     <Link
                       key={item.href}
                       href={item.href}
-                      className={`relative h-full inline-flex items-center gap-2 px-3 text-[13px] whitespace-nowrap transition-colors border-b-2 ${
+                      className={`relative h-full inline-flex items-center gap-2 px-3 text-[13px] whitespace-nowrap leading-none transition-colors border-b-2 ${
                         active
                           ? "border-[#005288] dark:border-[#1D9BF0] text-[#090D14] dark:text-white font-medium"
                           : "border-transparent text-[#525E70] dark:text-[#8B95A5] hover:text-[#090D14] dark:hover:text-white"
@@ -703,7 +703,7 @@ export function AppShell({
                     updateMorePopoverPosition();
                     setMoreMenuOpen((v) => !v);
                   }}
-                  className={`h-full inline-flex items-center gap-1.5 px-3 text-[13px] whitespace-nowrap cursor-pointer transition-colors border-b-2 ${
+                  className={`h-full inline-flex items-center gap-1.5 px-3 text-[13px] whitespace-nowrap leading-none cursor-pointer transition-colors border-b-2 ${
                     isMoreRoute
                       ? "border-[#005288] dark:border-[#1D9BF0] text-[#090D14] dark:text-white font-medium"
                       : "border-transparent text-[#525E70] dark:text-[#8B95A5] hover:text-[#090D14] dark:hover:text-white"
@@ -743,7 +743,7 @@ export function AppShell({
                               key={item.href}
                               href={item.href}
                               onClick={() => setMoreMenuOpen(false)}
-                              className="flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-xs text-[#090D14] dark:text-[#CBD5E1] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] transition-colors"
+                              className="flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs text-[#090D14] dark:text-[#CBD5E1] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] transition-colors"
                             >
                               <Icon
                                 className="h-3.5 w-3.5 mt-0.5 shrink-0 text-[#005288] dark:text-[#1D9BF0]"

@@ -34,9 +34,25 @@ export async function generateExcelBuffer(input: ExcelSheetInput): Promise<Buffe
 
   const colCount = Math.max(1, input.columns.length);
 
+  // Pré-calcula larguras de colunas para permitir wrapText e altura dinâmica nas linhas
+  const resolvedWidths = input.columns.map((spec) => {
+    if (spec.width) return spec.width;
+    let maxLen = spec.header.length;
+    for (const r of input.rows) {
+      const s = String(r[spec.key] ?? "");
+      if (s.length > maxLen) maxLen = s.length;
+    }
+    if (input.totalsRow) {
+      const t = String(input.totalsRow[spec.key] ?? "");
+      if (t.length > maxLen) maxLen = t.length;
+    }
+    return Math.min(52, Math.max(12, maxLen + 4));
+  });
+
   // Linha 1: Título principal (Google Workspace Clean)
   const titleRow = ws.addRow([input.title]);
   titleRow.font = { name: "Arial", size: 14, bold: true, color: { argb: "FF1A73E8" } };
+  titleRow.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
   titleRow.height = 24;
   if (colCount > 1) {
     ws.mergeCells(1, 1, 1, colCount);
@@ -60,6 +76,7 @@ export async function generateExcelBuffer(input: ExcelSheetInput): Promise<Buffe
 
   const metaRow = ws.addRow([metaParts.join("  ·  ")]);
   metaRow.font = { name: "Arial", size: 10, color: { argb: "FF5F6368" } };
+  metaRow.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
   metaRow.height = 18;
   if (colCount > 1) {
     ws.mergeCells(2, 1, 2, colCount);
@@ -100,7 +117,18 @@ export async function generateExcelBuffer(input: ExcelSheetInput): Promise<Buffe
       return val === undefined || val === null ? "" : val;
     });
     const row = ws.addRow(values);
-    row.height = 19;
+    let maxWrappedLines = 1;
+    input.columns.forEach((spec, ci) => {
+      if (spec.align === "right") return;
+      const val = r[spec.key];
+      if (typeof val !== "string" || !val) return;
+      const charsPerLine = Math.max(8, resolvedWidths[ci] - 2);
+      const lineCount = val
+        .split(/\r?\n/)
+        .reduce((sum, part) => sum + Math.max(1, Math.ceil(part.length / charsPerLine)), 0);
+      if (lineCount > maxWrappedLines) maxWrappedLines = lineCount;
+    });
+    row.height = Math.max(20, Math.min(64, maxWrappedLines * 14.5 + 6));
     const isAlt = idx % 2 === 1;
     row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
       const spec = input.columns[colNumber - 1];
@@ -108,6 +136,7 @@ export async function generateExcelBuffer(input: ExcelSheetInput): Promise<Buffe
       cell.alignment = {
         vertical: "middle",
         horizontal: spec?.align ?? (typeof cell.value === "number" ? "right" : "left"),
+        wrapText: spec?.align !== "right",
       };
       if (spec?.numFmt && typeof cell.value === "number") {
         cell.numFmt = spec.numFmt;
@@ -144,6 +173,7 @@ export async function generateExcelBuffer(input: ExcelSheetInput): Promise<Buffe
       cell.alignment = {
         vertical: "middle",
         horizontal: spec?.align ?? (typeof cell.value === "number" ? "right" : "left"),
+        wrapText: spec?.align !== "right",
       };
       if (spec?.numFmt && typeof cell.value === "number") {
         cell.numFmt = spec.numFmt;
@@ -159,23 +189,14 @@ export async function generateExcelBuffer(input: ExcelSheetInput): Promise<Buffe
   ws.addRow([]);
   const footRow = ws.addRow(["SOMAQUI · Um produto DISRUPTA · Valores em Kwanzas (AOA)"]);
   footRow.font = { name: "Arial", size: 9, italic: true, color: { argb: "FF5F6368" } };
+  footRow.alignment = { vertical: "middle", horizontal: "left" };
   if (colCount > 1) {
     ws.mergeCells(footRow.number, 1, footRow.number, colCount);
   }
 
   // Larguras de colunas
-  input.columns.forEach((spec, i) => {
-    const col = ws.getColumn(i + 1);
-    if (spec.width) {
-      col.width = spec.width;
-    } else {
-      let maxLen = spec.header.length;
-      for (const r of input.rows) {
-        const s = String(r[spec.key] ?? "");
-        if (s.length > maxLen) maxLen = s.length;
-      }
-      col.width = Math.min(48, Math.max(12, maxLen + 4));
-    }
+  resolvedWidths.forEach((width, i) => {
+    ws.getColumn(i + 1).width = width;
   });
 
   // Congelar cabeçalho e activar filtro

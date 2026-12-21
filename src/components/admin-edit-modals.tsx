@@ -249,9 +249,9 @@ export function EditClientModal({
         <form onSubmit={handleSubmit} className="space-y-4 text-xs">
           <div className="rounded-2xl border border-[#E8EAED] bg-[#F8F9FA]/70 p-4 space-y-3">
             <div className="font-medium text-[#202124]">Dados do escritório / cliente</div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
               <div>
-                <label className="block text-[#5F6368] mb-1">Nome do escritório *</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Nome do escritório *</label>
                 <input
                   required
                   value={name}
@@ -260,7 +260,7 @@ export function EditClientModal({
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] mb-1">Nome comercial</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Nome comercial</label>
                 <input
                   value={commercialName}
                   onChange={(e) => setCommercialName(e.target.value)}
@@ -268,7 +268,7 @@ export function EditClientModal({
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] mb-1">NIF</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">NIF</label>
                 <input
                   value={nif}
                   onChange={(e) => setNif(e.target.value)}
@@ -276,7 +276,7 @@ export function EditClientModal({
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] mb-1">Telefone / WhatsApp</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Telefone / WhatsApp</label>
                 <input
                   type="tel"
                   value={phone}
@@ -286,7 +286,7 @@ export function EditClientModal({
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] mb-1">E-mail de contacto</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">E-mail de contacto</label>
                 <input
                   type="email"
                   value={contactEmail}
@@ -295,7 +295,7 @@ export function EditClientModal({
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] mb-1">NIF Produtor SAF-T (opcional)</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">NIF Produtor SAF-T (opcional)</label>
                 <input
                   value={producerNif}
                   onChange={(e) => setProducerNif(e.target.value)}
@@ -304,7 +304,7 @@ export function EditClientModal({
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-[#5F6368] mb-1">Endereço</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Endereço</label>
                 <input
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
@@ -312,7 +312,7 @@ export function EditClientModal({
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] mb-1">Cidade / Município</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Cidade / Município</label>
                 <input
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
@@ -320,7 +320,7 @@ export function EditClientModal({
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] mb-1">Província</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Província</label>
                 <select
                   value={province}
                   onChange={(e) => setProvince(e.target.value)}
@@ -337,7 +337,7 @@ export function EditClientModal({
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-[#5F6368] mb-1">Notas internas do cliente</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Notas internas do cliente</label>
                 <input
                   value={wsNotes}
                   onChange={(e) => setWsNotes(e.target.value)}
@@ -349,9 +349,9 @@ export function EditClientModal({
 
           <div className="rounded-2xl border border-[#E8EAED] bg-[#F8F9FA]/70 p-4 space-y-3">
             <div className="font-medium text-[#202124]">Licença, validade e limites</div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <div>
-                <label className="block text-[#5F6368] mb-1">Tipo de licença</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Tipo de licença</label>
                 <select
                   value={planType}
                   onChange={(e) => {
@@ -368,7 +368,7 @@ export function EditClientModal({
                 </select>
               </div>
               <div>
-                <label className="block text-[#5F6368] mb-1">Estado</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Estado</label>
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value as any)}
@@ -381,7 +381,7 @@ export function EditClientModal({
                 </select>
               </div>
               <div>
-                <label className="block text-[#5F6368] mb-1">Validade exacta</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Validade exacta</label>
                 <input
                   type="date"
                   value={expiresAt}
@@ -443,9 +443,9 @@ export function EditClientModal({
               </div>
             ) : null}
 
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
               <div>
-                <label className="block text-[#5F6368] mb-1">Valor (Kz)</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Valor (Kz)</label>
                 <input
                   type="number"
                   min={0}
@@ -456,7 +456,7 @@ export function EditClientModal({
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] mb-1">Máx. empresas</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Máx. empresas</label>
                 <input
                   type="number"
                   min={1}
@@ -466,7 +466,7 @@ export function EditClientModal({
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] mb-1">Máx. utilizadores</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Máx. utilizadores</label>
                 <input
                   type="number"
                   min={1}
@@ -476,7 +476,7 @@ export function EditClientModal({
                 />
               </div>
               <div>
-                <label className="block text-[#5F6368] mb-1">E-mail titular</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">E-mail titular</label>
                 <input
                   type="email"
                   value={ownerEmail}
@@ -485,7 +485,7 @@ export function EditClientModal({
                 />
               </div>
               <div className="sm:col-span-4">
-                <label className="block text-[#5F6368] mb-1">Notas da licença</label>
+                <label className="block text-left leading-snug text-[#5F6368] mb-1">Notas da licença</label>
                 <input
                   value={licNotes}
                   onChange={(e) => setLicNotes(e.target.value)}
@@ -500,14 +500,14 @@ export function EditClientModal({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[42px] rounded-full border border-[#DADCE0] px-4 py-2 text-xs font-medium text-[#3C4043] hover:bg-[#F1F3F4] cursor-pointer"
+              className="min-h-[42px] inline-flex items-center justify-center rounded-full border border-[#DADCE0] px-4 py-2 text-xs font-medium text-[#3C4043] hover:bg-[#F1F3F4] leading-none whitespace-nowrap cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[42px] rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-5 py-2 text-xs font-medium text-white cursor-pointer"
+              className="min-h-[42px] inline-flex items-center justify-center rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-5 py-2 text-xs font-medium text-white leading-none whitespace-nowrap cursor-pointer"
             >
               {saving ? "A guardar..." : "Guardar alterações"}
             </button>
@@ -645,9 +645,9 @@ export function EditCompanyModal({
         ) : null}
 
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
             <div>
-              <label className="block text-[#5F6368] mb-1">Denominação social *</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Denominação social *</label>
               <input
                 required
                 value={name}
@@ -656,7 +656,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Nome comercial</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Nome comercial</label>
               <input
                 value={commercialName}
                 onChange={(e) => setCommercialName(e.target.value)}
@@ -664,7 +664,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">NIF *</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">NIF *</label>
               <input
                 required
                 value={nif}
@@ -673,7 +673,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">E-mail</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">E-mail</label>
               <input
                 type="email"
                 value={contactEmail}
@@ -682,7 +682,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Telefone</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Telefone</label>
               <input
                 type="tel"
                 value={phone}
@@ -691,7 +691,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Estado</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Estado</label>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
@@ -702,7 +702,7 @@ export function EditCompanyModal({
               </select>
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-[#5F6368] mb-1">Endereço fiscal</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Endereço fiscal</label>
               <input
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
@@ -710,7 +710,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Cidade</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Cidade</label>
               <input
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
@@ -718,7 +718,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Município</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Município</label>
               <input
                 value={municipality}
                 onChange={(e) => setMunicipality(e.target.value)}
@@ -726,7 +726,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Província</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Província</label>
               <select
                 value={province}
                 onChange={(e) => setProvince(e.target.value)}
@@ -743,7 +743,7 @@ export function EditCompanyModal({
               </select>
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Código postal</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Código postal</label>
               <input
                 value={postalCode}
                 onChange={(e) => setPostalCode(e.target.value)}
@@ -751,7 +751,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Registo comercial / Conservatória</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Registo comercial / Conservatória</label>
               <input
                 value={commercialRegistry}
                 onChange={(e) => setCommercialRegistry(e.target.value)}
@@ -759,7 +759,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">CAE Principal</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">CAE Principal</label>
               <input
                 value={caePrincipal}
                 onChange={(e) => setCaePrincipal(e.target.value)}
@@ -767,7 +767,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Regime de IVA</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Regime de IVA</label>
               <select
                 value={regimeIva}
                 onChange={(e) => setRegimeIva(e.target.value)}
@@ -780,7 +780,7 @@ export function EditCompanyModal({
               </select>
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Imposto Industrial</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Imposto Industrial</label>
               <select
                 value={regimeImpostoIndustrial}
                 onChange={(e) => setRegimeImpostoIndustrial(e.target.value)}
@@ -793,7 +793,7 @@ export function EditCompanyModal({
               </select>
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Contabilista responsável</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Contabilista responsável</label>
               <input
                 value={accountantName}
                 onChange={(e) => setAccountantName(e.target.value)}
@@ -801,7 +801,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">N.º OCPCA</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">N.º OCPCA</label>
               <input
                 value={ocpcaNumber}
                 onChange={(e) => setOcpcaNumber(e.target.value)}
@@ -809,7 +809,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Certificação AGT</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Certificação AGT</label>
               <input
                 value={softwareValidationNumber}
                 onChange={(e) => setSoftwareValidationNumber(e.target.value)}
@@ -818,7 +818,7 @@ export function EditCompanyModal({
               />
             </div>
             <div>
-              <label className="block text-[#5F6368] mb-1">Moeda</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Moeda</label>
               <input
                 value={defaultCurrency}
                 onChange={(e) => setDefaultCurrency(e.target.value)}
@@ -826,7 +826,7 @@ export function EditCompanyModal({
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-[#5F6368] mb-1">Descrição da actividade</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Descrição da actividade</label>
               <input
                 value={activityDescription}
                 onChange={(e) => setActivityDescription(e.target.value)}
@@ -834,7 +834,7 @@ export function EditCompanyModal({
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-[#5F6368] mb-1">Notas</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Notas</label>
               <input
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -847,14 +847,14 @@ export function EditCompanyModal({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[42px] rounded-full border border-[#DADCE0] px-4 py-2 text-xs font-medium text-[#3C4043] hover:bg-[#F1F3F4] cursor-pointer"
+              className="min-h-[42px] inline-flex items-center justify-center rounded-full border border-[#DADCE0] px-4 py-2 text-xs font-medium text-[#3C4043] hover:bg-[#F1F3F4] leading-none whitespace-nowrap cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[42px] rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-5 py-2 text-xs font-medium text-white cursor-pointer"
+              className="min-h-[42px] inline-flex items-center justify-center rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-5 py-2 text-xs font-medium text-white leading-none whitespace-nowrap cursor-pointer"
             >
               {saving ? "A guardar..." : "Guardar empresa"}
             </button>
@@ -956,7 +956,7 @@ export function EditUserModal({
 
         <form onSubmit={handleSubmit} className="space-y-3 text-xs">
           <div>
-            <label className="block text-[#5F6368] mb-1">Nome completo *</label>
+            <label className="block text-left leading-snug text-[#5F6368] mb-1">Nome completo *</label>
             <input
               required
               value={name}
@@ -965,7 +965,7 @@ export function EditUserModal({
             />
           </div>
           <div>
-            <label className="block text-[#5F6368] mb-1">E-mail de acesso *</label>
+            <label className="block text-left leading-snug text-[#5F6368] mb-1">E-mail de acesso *</label>
             <input
               type="email"
               required
@@ -975,7 +975,7 @@ export function EditUserModal({
             />
           </div>
           <div>
-            <label className="block text-[#5F6368] mb-1">Perfil</label>
+            <label className="block text-left leading-snug text-[#5F6368] mb-1">Perfil</label>
             <select
               value={role}
               onChange={(e) => setRole(e.target.value as any)}
@@ -1002,14 +1002,14 @@ export function EditUserModal({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[42px] rounded-full border border-[#DADCE0] px-4 py-2 text-xs font-medium text-[#3C4043] hover:bg-[#F1F3F4] cursor-pointer"
+              className="min-h-[42px] inline-flex items-center justify-center rounded-full border border-[#DADCE0] px-4 py-2 text-xs font-medium text-[#3C4043] hover:bg-[#F1F3F4] leading-none whitespace-nowrap cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[42px] rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-5 py-2 text-xs font-medium text-white cursor-pointer"
+              className="min-h-[42px] inline-flex items-center justify-center rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-5 py-2 text-xs font-medium text-white leading-none whitespace-nowrap cursor-pointer"
             >
               {saving ? "A guardar..." : "Guardar utilizador"}
             </button>
@@ -1153,7 +1153,7 @@ export function ResetUserPasswordModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[42px] rounded-full border border-[#DADCE0] px-4 py-2 font-medium text-[#3C4043] hover:bg-[#F1F3F4] cursor-pointer"
+                className="min-h-[42px] inline-flex items-center justify-center rounded-full border border-[#DADCE0] px-4 py-2 font-medium text-[#3C4043] hover:bg-[#F1F3F4] leading-none whitespace-nowrap cursor-pointer"
               >
                 Cancelar
               </button>
@@ -1161,7 +1161,7 @@ export function ResetUserPasswordModal({
                 type="button"
                 disabled={saving}
                 onClick={() => runReset({ mode: "RESET_LINK" })}
-                className="min-h-[42px] rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-5 py-2 font-medium text-white cursor-pointer"
+                className="min-h-[42px] inline-flex items-center justify-center rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-5 py-2 font-medium text-white leading-none whitespace-nowrap cursor-pointer"
               >
                 {saving ? "A gerar..." : "Gerar link de reposição"}
               </button>
@@ -1176,7 +1176,7 @@ export function ResetUserPasswordModal({
             className="space-y-3 text-xs"
           >
             <div>
-              <label className="block text-[#5F6368] mb-1">Nova palavra-passe forte</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">Nova palavra-passe forte</label>
               <PasswordInput
                 value={newPassword}
                 onChange={setNewPassword}
@@ -1199,14 +1199,14 @@ export function ResetUserPasswordModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[42px] rounded-full border border-[#DADCE0] px-4 py-2 font-medium text-[#3C4043] hover:bg-[#F1F3F4] cursor-pointer"
+                className="min-h-[42px] inline-flex items-center justify-center rounded-full border border-[#DADCE0] px-4 py-2 font-medium text-[#3C4043] hover:bg-[#F1F3F4] leading-none whitespace-nowrap cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={saving || newPassword.length < 12}
-                className="min-h-[42px] rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-5 py-2 font-medium text-white cursor-pointer"
+                className="min-h-[42px] inline-flex items-center justify-center rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-5 py-2 font-medium text-white leading-none whitespace-nowrap cursor-pointer"
               >
                 {saving ? "A aplicar..." : "Aplicar nova senha"}
               </button>

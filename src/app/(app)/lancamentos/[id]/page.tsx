@@ -483,7 +483,7 @@ export default function EntryDetailPage() {
           <tbody className="divide-y divide-[#ECE8DF]">
             {entry.lines.map((l) => (
               <tr key={l.id}>
-                <td className="px-5 py-3 text-xs text-[#5A6578]">{l.lineNumber}</td>
+                <td className="px-5 py-3 text-xs font-mono tabular-nums text-[#5A6578]">{l.lineNumber}</td>
                 <td className="px-4 py-3">
                   <Link
                     href={`/relatorios?tab=ledger&companyId=${entry.companyId}&periodId=${entry.periodId}&accountId=${l.accountId}`}

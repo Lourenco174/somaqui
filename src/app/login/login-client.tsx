@@ -267,7 +267,7 @@ export function LoginClient({
       <div className="fixed top-4 left-4 right-4 z-20 flex items-center justify-between pointer-events-none">
         <Link
           href="/"
-          className="pointer-events-auto h-8 inline-flex items-center gap-1.5 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#161E2E] px-3 text-xs font-medium text-[#090D14] dark:text-[#E2E8F0] transition-colors"
+          className="pointer-events-auto h-8 inline-flex items-center gap-1.5 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#161E2E] px-3 text-xs font-medium text-[#090D14] dark:text-[#E2E8F0] whitespace-nowrap leading-none transition-colors"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Voltar ao site</span>
@@ -288,10 +288,10 @@ export function LoginClient({
               <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#005288] dark:text-[#1D9BF0]">
                 Acesso Seguro · Contabilidade AO
               </p>
-              <h1 className="text-[26px] font-semibold tracking-tight text-[#090D14] dark:text-white leading-snug">
+              <h1 className="text-[26px] font-semibold tracking-tight text-balance text-[#090D14] dark:text-white leading-snug">
                 {headingText}
               </h1>
-              <p className="text-sm font-normal text-[#525E70] dark:text-[#8B95A5] leading-relaxed">
+              <p className="text-sm font-normal text-pretty text-[#525E70] dark:text-[#8B95A5] leading-relaxed">
                 {subtitleText}
               </p>
             </div>
@@ -608,7 +608,7 @@ export function LoginClient({
                       setError(null);
                       setInfoMsg(null);
                     }}
-                    className="text-xs font-medium text-[#005288] dark:text-[#38BDF8] hover:bg-[#E6F0F8] dark:hover:bg-[#1D9BF0]/15 rounded-md px-3 py-2 -ml-3 transition-colors cursor-pointer"
+                    className="text-xs font-medium text-[#005288] dark:text-[#38BDF8] hover:bg-[#E6F0F8] dark:hover:bg-[#1D9BF0]/15 rounded-md px-3 py-2 -ml-3 whitespace-nowrap leading-none transition-colors cursor-pointer"
                   >
                     Esqueci a palavra-passe
                   </button>
@@ -620,7 +620,7 @@ export function LoginClient({
                       setError(null);
                       setInfoMsg(null);
                     }}
-                    className="text-xs font-medium text-[#005288] dark:text-[#38BDF8] hover:bg-[#E6F0F8] dark:hover:bg-[#1D9BF0]/15 rounded-md px-3 py-2 -ml-3 transition-colors cursor-pointer"
+                    className="text-xs font-medium text-[#005288] dark:text-[#38BDF8] hover:bg-[#E6F0F8] dark:hover:bg-[#1D9BF0]/15 rounded-md px-3 py-2 -ml-3 whitespace-nowrap leading-none transition-colors cursor-pointer"
                   >
                     Voltar ao início de sessão
                   </button>
@@ -629,7 +629,7 @@ export function LoginClient({
                 <button
                   type="submit"
                   disabled={loading || Boolean(configError)}
-                  className="inline-flex items-center justify-center rounded-md bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] disabled:opacity-50 px-6 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-md bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] disabled:opacity-50 px-6 py-2.5 text-sm font-semibold text-white whitespace-nowrap leading-none transition-colors cursor-pointer"
                 >
                   {loading
                     ? "A processar..."

@@ -1865,6 +1865,7 @@ export async function exportFinancialStatementFile(params: {
 
     const titleRow = ws.addRow([params.title]);
     titleRow.font = { name: "Arial", size: 14, bold: true, color: { argb: "FF1A73E8" } };
+    titleRow.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
     titleRow.height = 24;
     ws.mergeCells(1, 1, 1, colCount);
 
@@ -1874,6 +1875,7 @@ export async function exportFinancialStatementFile(params: {
       }`,
     ]);
     metaRow.font = { name: "Arial", size: 10, color: { argb: "FF5F6368" } };
+    metaRow.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
     metaRow.height = 18;
     ws.mergeCells(2, 1, 2, colCount);
 
@@ -1908,7 +1910,14 @@ export async function exportFinancialStatementFile(params: {
         l.isSectionHeader ? "" : Number((l.variationMinor / divisor).toFixed(2)),
         l.variationPct !== null ? `${l.variationPct}%` : "—",
       ]);
-      r.height = l.isTotal || l.isSubtotal ? 21 : 19;
+      const wrappedLabelLines =
+        l.label.length > 48 ? Math.ceil(l.label.length / 48) : 1;
+      r.height =
+        wrappedLabelLines > 1
+          ? Math.min(64, wrappedLabelLines * 14.5 + 6)
+          : l.isTotal || l.isSubtotal
+          ? 21
+          : 19;
       const isSection = Boolean(l.isSectionHeader);
       const isTotalLike = Boolean(l.isTotal || l.isSubtotal);
       const isAlt = !isSection && !isTotalLike && idx % 2 === 1;
@@ -1923,6 +1932,7 @@ export async function exportFinancialStatementFile(params: {
         cell.alignment = {
           vertical: "middle",
           horizontal: colNumber >= 4 ? "right" : colNumber === 3 ? "center" : "left",
+          wrapText: colNumber <= 3,
         };
         if (colNumber >= 4 && colNumber <= 6 && typeof cell.value === "number") {
           cell.numFmt = "#,##0.00";
@@ -1952,6 +1962,7 @@ export async function exportFinancialStatementFile(params: {
     ws.addRow([]);
     const footRow = ws.addRow(["SOMAQUI · Um produto DISRUPTA"]);
     footRow.font = { name: "Arial", size: 9, italic: true, color: { argb: "FF5F6368" } };
+    footRow.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
     ws.mergeCells(footRow.number, 1, footRow.number, colCount);
 
     ws.columns = [
@@ -2204,24 +2215,36 @@ export async function exportFinancialNotesFile(params: {
     wb.created = new Date();
 
     const ws1 = wb.addWorksheet("Notas às Contas");
-    ws1.addRow([
+    const ws1Title = ws1.addRow([
       params.framework === "PGCA_IFRS"
         ? "Anexo às Demonstrações Financeiras — PGCA & IAS/IFRS (Notas 1–22)"
         : "Notas às Contas — PGCA Decreto n.º 82/01 (Notas 1–18)",
-    ]).font = { name: "Arial", size: 13, bold: true, color: { argb: "FF1A73E8" } };
+    ]);
+    ws1Title.font = { name: "Arial", size: 13, bold: true, color: { argb: "FF1A73E8" } };
+    ws1Title.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+    ws1Title.height = 24;
     ws1.mergeCells(1, 1, 1, 6);
-    ws1.addRow([`Entidade: ${params.company.name} · NIF: ${params.company.nif} · Período: ${params.periodLabel}`]).font = {
+    const ws1Meta = ws1.addRow([`Entidade: ${params.company.name} · NIF: ${params.company.nif} · Período: ${params.periodLabel}`]);
+    ws1Meta.font = {
       name: "Arial",
       size: 10,
       color: { argb: "FF5F6368" },
     };
+    ws1Meta.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+    ws1Meta.height = 18;
     ws1.mergeCells(2, 1, 2, 6);
     ws1.addRow([]);
 
     const hdr1 = ws1.addRow(["Nota", "Título", "Referência PGCA", "Normas IAS/IFRS", "Versão", "Conteúdo"]);
-    hdr1.eachCell((cell) => {
+    hdr1.height = 22;
+    hdr1.eachCell((cell, colNumber) => {
       cell.font = { name: "Arial", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A73E8" } };
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: colNumber === 1 || colNumber === 5 ? "center" : "left",
+        wrapText: true,
+      };
     });
 
     for (const n of params.notes) {
@@ -2233,9 +2256,13 @@ export async function exportFinancialNotesFile(params: {
         `v${n.version}`,
         n.effectiveContent,
       ]);
-      r.eachCell((cell) => {
+      r.eachCell((cell, colNumber) => {
         cell.font = { name: "Arial", size: 9.5, color: { argb: "FF202124" } };
-        cell.alignment = { vertical: "top", wrapText: true };
+        cell.alignment = {
+          vertical: "top",
+          horizontal: colNumber === 1 || colNumber === 5 ? "center" : "left",
+          wrapText: true,
+        };
       });
     }
     ws1.columns = [
@@ -2249,9 +2276,15 @@ export async function exportFinancialNotesFile(params: {
 
     const ws2 = wb.addWorksheet("Quadros Analíticos");
     const hdr2 = ws2.addRow(["Nota", "Quadro", "Conta", "Designação", "Período N (Kz)", "Período N-1 (Kz)"]);
-    hdr2.eachCell((cell) => {
+    hdr2.height = 22;
+    hdr2.eachCell((cell, colNumber) => {
       cell.font = { name: "Arial", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A73E8" } };
+      cell.alignment = {
+        vertical: "middle",
+        horizontal: colNumber >= 5 ? "right" : "left",
+        wrapText: true,
+      };
     });
     for (const n of params.notes) {
       for (const tbl of n.tables) {
@@ -2266,12 +2299,22 @@ export async function exportFinancialNotesFile(params: {
           ]);
           added.getCell(5).numFmt = "#,##0.00";
           added.getCell(6).numFmt = "#,##0.00";
-          if (row.isTotal) {
-            added.eachCell((c) => {
-              c.font = { name: "Arial", size: 9.5, bold: true };
+          added.eachCell({ includeEmpty: true }, (c, colNumber) => {
+            c.font = {
+              name: "Arial",
+              size: 9.5,
+              bold: Boolean(row.isTotal),
+              color: { argb: "FF202124" },
+            };
+            c.alignment = {
+              vertical: "middle",
+              horizontal: colNumber >= 5 ? "right" : "left",
+              wrapText: colNumber === 2 || colNumber === 4,
+            };
+            if (row.isTotal) {
               c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8F0FE" } };
-            });
-          }
+            }
+          });
         }
       }
     }

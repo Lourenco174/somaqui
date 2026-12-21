@@ -599,32 +599,49 @@ export async function exportIfrsComplianceFile(
     wb.created = new Date();
 
     const ws1 = wb.addWorksheet("Reconciliação PGCA-IFRS");
-    ws1.addRow([report.title]).font = { name: "Arial", size: 13, bold: true, color: { argb: "FF1A73E8" } };
+    const ws1Title = ws1.addRow([report.title]);
+    ws1Title.font = { name: "Arial", size: 13, bold: true, color: { argb: "FF1A73E8" } };
+    ws1Title.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+    ws1Title.height = 24;
     ws1.mergeCells(1, 1, 1, 5);
-    ws1.addRow([`Entidade: ${report.company.name} · NIF: ${report.company.nif} · Período: ${report.periodLabel}`]).font = {
+    const ws1Meta = ws1.addRow([`Entidade: ${report.company.name} · NIF: ${report.company.nif} · Período: ${report.periodLabel}`]);
+    ws1Meta.font = {
       name: "Arial",
       size: 10,
       color: { argb: "FF5F6368" },
     };
+    ws1Meta.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+    ws1Meta.height = 18;
     ws1.mergeCells(2, 1, 2, 5);
     ws1.addRow([]);
 
     const hdr1 = ws1.addRow(["Código", "Norma", "Descrição", "Impacto Cap. Próprio (Kz)", "Impacto Resultado (Kz)"]);
-    hdr1.eachCell((c) => {
+    hdr1.height = 22;
+    hdr1.eachCell((c, colNumber) => {
       c.font = { name: "Arial", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
       c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A73E8" } };
+      c.alignment = {
+        vertical: "middle",
+        horizontal: colNumber >= 4 ? "right" : "left",
+        wrapText: true,
+      };
     });
 
     const addRecRow = (arr: Array<string | number>, bold = false) => {
       const r = ws1.addRow(arr);
       r.getCell(4).numFmt = "#,##0.00";
       r.getCell(5).numFmt = "#,##0.00";
-      if (bold) {
-        r.eachCell((c) => {
-          c.font = { name: "Arial", size: 10, bold: true };
+      r.eachCell({ includeEmpty: true }, (c, colNumber) => {
+        c.font = { name: "Arial", size: 10, bold, color: { argb: "FF202124" } };
+        c.alignment = {
+          vertical: "middle",
+          horizontal: colNumber >= 4 ? "right" : "left",
+          wrapText: colNumber === 3,
+        };
+        if (bold) {
           c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8F0FE" } };
-        });
-      }
+        }
+      });
     };
     addRecRow(["PGCA", "Dec. 82/01", "Saldo inicial PGCA (Decreto n.º 82/01)", report.summary.pgcaEquityMinor / 100, report.summary.pgcaNetResultMinor / 100], true);
     for (const adj of report.reconciliation) {
@@ -635,14 +652,25 @@ export async function exportIfrsComplianceFile(
 
     const ws2 = wb.addWorksheet("Matriz IAS-IFRS");
     const hdr2 = ws2.addRow(["Norma", "NIC/NIRF", "Título", "Estado", "Tratamento PGCA", "Tratamento IAS/IFRS", "Recomendação"]);
-    hdr2.eachCell((c) => {
+    hdr2.height = 22;
+    hdr2.eachCell((c, colNumber) => {
       c.font = { name: "Arial", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
       c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A73E8" } };
+      c.alignment = {
+        vertical: "middle",
+        horizontal: colNumber === 4 ? "center" : "left",
+        wrapText: true,
+      };
     });
     for (const s of report.standards) {
       const r = ws2.addRow([s.code, s.nicCode, s.title, s.status, s.pgcaTreatment, s.ifrsTreatment, s.recommendation]);
-      r.eachCell((c) => {
-        c.alignment = { vertical: "top", wrapText: true };
+      r.eachCell({ includeEmpty: true }, (c, colNumber) => {
+        c.font = { name: "Arial", size: 9.5, color: { argb: "FF202124" } };
+        c.alignment = {
+          vertical: "top",
+          horizontal: colNumber === 4 ? "center" : "left",
+          wrapText: true,
+        };
       });
     }
     ws2.columns = [

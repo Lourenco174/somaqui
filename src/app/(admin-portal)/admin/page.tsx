@@ -527,9 +527,9 @@ export default function AdminPortalPage() {
         ].map((k) => (
           <div
             key={k.label}
-            className="rounded-xl sm:rounded-none border border-[#E8EAED] sm:border-0 bg-[#F8F9FA]/80 sm:bg-transparent px-3.5 py-2.5 sm:py-3"
+            className="flex flex-col justify-between rounded-xl sm:rounded-none border border-[#E8EAED] sm:border-0 bg-[#F8F9FA]/80 sm:bg-transparent px-3.5 py-2.5 sm:py-3"
           >
-            <div className="text-[11px] text-[#5F6368]">{k.label}</div>
+            <div className="text-[11px] text-[#5F6368] whitespace-nowrap truncate">{k.label}</div>
             <div className="text-xl font-normal tabular-nums text-[#202124] mt-0.5">{k.val}</div>
           </div>
         ))}
@@ -688,7 +688,7 @@ export default function AdminPortalPage() {
                     key={opt.id}
                     type="button"
                     onClick={() => setPlanType(opt.id)}
-                    className={`min-h-[52px] rounded-xl border px-2.5 py-2 text-center transition-colors cursor-pointer ${
+                    className={`min-h-[52px] flex flex-col items-center justify-center rounded-xl border px-2.5 py-2 text-center transition-colors cursor-pointer ${
                       active
                         ? "border-[#1A73E8] bg-[#E8F0FE] text-[#1967D2]"
                         : "border-[#DADCE0] bg-white text-[#3C4043] hover:bg-[#F1F3F4]"
@@ -965,17 +965,17 @@ export default function AdminPortalPage() {
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-[#5F6368] flex flex-wrap gap-x-3 gap-y-1">
-                    {c.workspace.nif ? <span className="font-mono">NIF {c.workspace.nif}</span> : null}
+                  <div className="text-xs text-[#5F6368] flex flex-wrap items-center leading-relaxed gap-x-3 gap-y-1">
+                    {c.workspace.nif ? <span className="font-mono whitespace-nowrap">NIF {c.workspace.nif}</span> : null}
                     {c.workspace.contactEmail ? <span className="break-all">{c.workspace.contactEmail}</span> : null}
-                    {c.workspace.phone ? <span>{c.workspace.phone}</span> : null}
+                    {c.workspace.phone ? <span className="whitespace-nowrap">{c.workspace.phone}</span> : null}
                     {lic ? (
                       <>
-                        <span>Até {formatDateAO(lic.expiresAt)}</span>
-                        <span>{formatKz(lic.priceMinor)}</span>
+                        <span className="tabular-nums whitespace-nowrap">Até {formatDateAO(lic.expiresAt)}</span>
+                        <span className="font-mono tabular-nums whitespace-nowrap">{formatKz(lic.priceMinor)}</span>
                       </>
                     ) : null}
-                    <span>
+                    <span className="tabular-nums whitespace-nowrap">
                       {c.companyCount}/{lic?.maxCompanies ?? "∞"} emp. · {c.userCount}/
                       {lic?.maxUsers ?? "∞"} users
                     </span>
@@ -993,7 +993,7 @@ export default function AdminPortalPage() {
                         { showWhatsApp: true }
                       )
                     }
-                    className="min-h-[38px] rounded-full bg-[#E8F0FE] hover:bg-[#D2E3FC] px-3 py-1.5 font-medium text-[#1967D2] cursor-pointer"
+                    className="min-h-[38px] inline-flex items-center justify-center rounded-full bg-[#E8F0FE] hover:bg-[#D2E3FC] px-3 py-1.5 font-medium text-[#1967D2] whitespace-nowrap leading-none cursor-pointer"
                   >
                     7 Dias
                   </button>
@@ -1027,7 +1027,7 @@ export default function AdminPortalPage() {
                           { showWhatsApp: true, monthsUsed: selectedMonths }
                         )
                       }
-                      className="min-h-[36px] border-l border-[#137333]/20 hover:bg-[#CEEAD6] px-2.5 py-1.5 font-medium text-[#137333] cursor-pointer"
+                      className="min-h-[36px] inline-flex items-center justify-center border-l border-[#137333]/20 hover:bg-[#CEEAD6] px-2.5 py-1.5 font-medium text-[#137333] whitespace-nowrap leading-none cursor-pointer"
                     >
                       Aplicar
                     </button>
@@ -1043,7 +1043,7 @@ export default function AdminPortalPage() {
                         { showWhatsApp: true }
                       )
                     }
-                    className="min-h-[38px] rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-3 py-1.5 font-medium text-white cursor-pointer"
+                    className="min-h-[38px] inline-flex items-center justify-center rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-3 py-1.5 font-medium text-white whitespace-nowrap leading-none cursor-pointer"
                   >
                     Anual
                   </button>
@@ -1058,7 +1058,7 @@ export default function AdminPortalPage() {
                           `Licença de ${c.workspace.name} reactivada.`
                         )
                       }
-                      className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full bg-[#E6F4EA] px-3 py-1.5 text-[#137333] cursor-pointer"
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full bg-[#E6F4EA] px-3 py-1.5 text-[#137333] whitespace-nowrap leading-none cursor-pointer"
                     >
                       <PlayCircle className="h-3.5 w-3.5" /> Activar
                     </button>
@@ -1072,7 +1072,7 @@ export default function AdminPortalPage() {
                           `Licença de ${c.workspace.name} suspensa.`
                         )
                       }
-                      className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full bg-[#FCE8E6] px-3 py-1.5 text-[#C5221F] cursor-pointer"
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full bg-[#FCE8E6] px-3 py-1.5 text-[#C5221F] whitespace-nowrap leading-none cursor-pointer"
                     >
                       <PauseCircle className="h-3.5 w-3.5" /> Suspender
                     </button>
@@ -1083,7 +1083,7 @@ export default function AdminPortalPage() {
                     onClick={() =>
                       setEditingClient({ workspace: c.workspace, license: c.license })
                     }
-                    className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-3 py-1.5 font-medium text-[#202124] cursor-pointer"
+                    className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F1F3F4] px-3 py-1.5 font-medium text-[#202124] whitespace-nowrap leading-none cursor-pointer"
                   >
                     <Pencil className="h-3.5 w-3.5 text-[#1A73E8]" />
                     <span>Editar</span>
@@ -1093,7 +1093,7 @@ export default function AdminPortalPage() {
                     type="button"
                     onClick={() => handleDeleteWorkspace(c)}
                     title="Eliminar escritório cliente / teste"
-                    className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 font-medium text-rose-800 cursor-pointer"
+                    className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 font-medium text-rose-800 whitespace-nowrap leading-none cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>Eliminar</span>
@@ -1105,7 +1105,7 @@ export default function AdminPortalPage() {
                       target="_blank"
                       rel="noreferrer"
                       title="Enviar resumo da licença por WhatsApp"
-                      className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full border border-[#137333]/25 bg-[#E6F4EA]/70 hover:bg-[#CEEAD6] px-3 py-1.5 font-medium text-[#137333]"
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-full border border-[#137333]/25 bg-[#E6F4EA]/70 hover:bg-[#CEEAD6] px-3 py-1.5 font-medium text-[#137333] whitespace-nowrap leading-none"
                     >
                       <Send className="h-3.5 w-3.5" />
                       <span>WhatsApp</span>
@@ -1115,7 +1115,7 @@ export default function AdminPortalPage() {
                   <button
                     type="button"
                     onClick={() => setExpandedWs(isOpen ? null : c.workspace.id)}
-                    className="min-h-[38px] rounded-full border border-[#DADCE0] bg-[#F8F9FA] hover:bg-[#F1F3F4] px-3 py-1.5 font-medium text-[#202124] cursor-pointer"
+                    className="min-h-[38px] inline-flex items-center justify-center rounded-full border border-[#DADCE0] bg-[#F8F9FA] hover:bg-[#F1F3F4] px-3 py-1.5 font-medium text-[#202124] whitespace-nowrap leading-none cursor-pointer"
                   >
                     {isOpen ? "Fechar" : "Empresas & Users"}
                   </button>
@@ -1332,9 +1332,9 @@ export default function AdminPortalPage() {
           </h3>
           <ul className="divide-y divide-[#F1F3F4] text-xs">
             {data.recentEvents.slice(0, 10).map((ev) => (
-              <li key={ev.id} className="py-2 flex flex-wrap justify-between gap-2">
-                <span className="text-[#3C4043]">{ev.summary}</span>
-                <span className="text-[#5F6368]">{formatDateTimeAO(ev.createdAt)}</span>
+              <li key={ev.id} className="py-2 flex flex-wrap items-baseline justify-between gap-2">
+                <span className="min-w-0 text-[#3C4043]">{ev.summary}</span>
+                <span className="font-mono tabular-nums whitespace-nowrap shrink-0 text-right text-[#5F6368]">{formatDateTimeAO(ev.createdAt)}</span>
               </li>
             ))}
           </ul>

@@ -381,7 +381,7 @@ function EscritorioInner() {
                       <div>{ob.title}</div>
                       <div className="text-[11px] text-[#5A6578]">{ob.legalBasis}</div>
                     </td>
-                    <td className="px-3 py-2 text-center font-mono">{ob.timeSpentMinutes} min</td>
+                    <td className="px-3 py-2 text-center font-mono tabular-nums whitespace-nowrap">{ob.timeSpentMinutes} min</td>
                     <td className="px-3 py-2 text-center">
                       <span
                         className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
@@ -447,10 +447,10 @@ function EscritorioInner() {
             <thead className="bg-[#FAF8F2] border-b border-[#E5E1D7] text-[#5A6578]">
               <tr>
                 <th className="px-3 py-2.5 text-left">Empresa-Cliente</th>
-                <th className="px-3 py-2.5 text-right">Avença Mensal</th>
-                <th className="px-3 py-2.5 text-center">Obrigações Concluídas</th>
-                <th className="px-3 py-2.5 text-right">Horas Gastas</th>
-                <th className="px-3 py-2.5 text-right">Rentabilidade (Kz/hora)</th>
+                <th className="px-3 py-2.5 text-right whitespace-nowrap">Avença Mensal</th>
+                <th className="px-3 py-2.5 text-center whitespace-nowrap">Obrigações Concluídas</th>
+                <th className="px-3 py-2.5 text-right whitespace-nowrap">Horas Gastas</th>
+                <th className="px-3 py-2.5 text-right whitespace-nowrap">Rentabilidade (Kz/hora)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#ECE8DF]">

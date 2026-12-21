@@ -241,16 +241,16 @@ export function IfrsAngolaPanel({
               <tr className="bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]">
                 <th className="px-4 py-2.5 text-left font-semibold">Norma</th>
                 <th className="px-4 py-2.5 text-left font-semibold">Descrição / Fundamento</th>
-                <th className="px-4 py-2.5 text-right font-semibold">Impacto Cap. Próprio</th>
-                <th className="px-4 py-2.5 text-right font-semibold">Impacto Resultado</th>
+                <th className="px-4 py-2.5 text-right font-semibold whitespace-nowrap">Impacto Cap. Próprio</th>
+                <th className="px-4 py-2.5 text-right font-semibold whitespace-nowrap">Impacto Resultado</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EDF0F5]">
               <tr className="bg-[#F8FAFD] font-semibold">
                 <td className="px-4 py-2.5 font-mono">PGCA</td>
                 <td className="px-4 py-2.5">Saldo contabilístico reportado (Decreto n.º 82/01)</td>
-                <td className="px-4 py-2.5 text-right font-mono tabular-nums">{fmtVal(data.summary.pgcaEquityMinor)}</td>
-                <td className="px-4 py-2.5 text-right font-mono tabular-nums">{fmtVal(data.summary.pgcaNetResultMinor)}</td>
+                <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">{fmtVal(data.summary.pgcaEquityMinor)}</td>
+                <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">{fmtVal(data.summary.pgcaNetResultMinor)}</td>
               </tr>
               {data.reconciliation.length === 0 ? (
                 <tr>
@@ -280,8 +280,8 @@ export function IfrsAngolaPanel({
               <tr className="bg-[#E8F0FE]/70 font-semibold text-[#001D35]">
                 <td className="px-4 py-2.5 font-mono">IFRS</td>
                 <td className="px-4 py-2.5">Saldo conciliado estimado IAS/IFRS</td>
-                <td className="px-4 py-2.5 text-right font-mono tabular-nums">{fmtVal(data.summary.ifrsEquityMinor)}</td>
-                <td className="px-4 py-2.5 text-right font-mono tabular-nums">{fmtVal(data.summary.ifrsNetResultMinor)}</td>
+                <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">{fmtVal(data.summary.ifrsEquityMinor)}</td>
+                <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">{fmtVal(data.summary.ifrsNetResultMinor)}</td>
               </tr>
             </tbody>
           </table>

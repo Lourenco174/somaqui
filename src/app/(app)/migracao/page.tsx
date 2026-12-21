@@ -401,7 +401,7 @@ export default function MigracaoELotesPage() {
                           <td className="px-3 py-2 max-w-[220px] truncate">
                             {r.normalized?.description ?? r.raw?.descricao ?? "—"}
                           </td>
-                          <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                          <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                             {r.normalized ? formatKz(r.normalized.amountMinor) : r.raw?.valor ?? "—"}
                           </td>
                           <td className="px-3 py-2 text-[11px]">
