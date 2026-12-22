@@ -14,12 +14,89 @@ import {
 } from "@/db/schema";
 import { assertCompanyAccess, getAccessibleCompanyIds, type AuthContext } from "@/lib/auth";
 import { NotFoundError } from "@/lib/errors";
-import { comparePgcCodes } from "@/lib/pgc-catalog";
+import { comparePgcCodes, getOfficialPgcDataset, PGC_CLASS_LABELS } from "@/lib/pgc-catalog";
 import { pickDefaultPeriod } from "@/lib/periods";
 
 // Lançamentos oficiais no razão/diário/balancete:
 // Tanto POSTED quanto REVERSED permanecem nos livros (o lançamento de estorno POSTED anula o efeito líquido de forma auditável).
 const LEDGER_EFFECTIVE_STATUSES = ["POSTED", "REVERSED"] as const;
+
+export type TrialBalanceMode = "analytical" | "razao";
+
+export interface TrialBalanceSubaccountRow {
+  accountId: string;
+  code: string;
+  name: string;
+  classCode: string;
+  level: number;
+  type: string;
+  isOfficial: boolean;
+  postingPolicy: string;
+  validationStatus: string;
+  openingDebitMinor: number;
+  openingCreditMinor: number;
+  periodDebitMinor: number;
+  periodCreditMinor: number;
+  closingDebitMinor: number;
+  closingCreditMinor: number;
+}
+
+export interface TrialBalanceRow extends TrialBalanceSubaccountRow {
+  subaccountsCount?: number;
+  subaccounts?: TrialBalanceSubaccountRow[];
+}
+
+export interface TrialBalanceClassSummaryRow {
+  classCode: string;
+  classLabel: string;
+  accountsCount: number;
+  openingDebitMinor: number;
+  openingCreditMinor: number;
+  periodDebitMinor: number;
+  periodCreditMinor: number;
+  closingDebitMinor: number;
+  closingCreditMinor: number;
+}
+
+export function parseTrialBalanceMode(raw: string | null | undefined): TrialBalanceMode {
+  const normalized = (raw ?? "").trim().toLowerCase();
+  if (
+    normalized === "razao" ||
+    normalized === "razão" ||
+    normalized === "ledger" ||
+    normalized === "synthetic" ||
+    normalized === "sintetico" ||
+    normalized === "sintético" ||
+    normalized === "general" ||
+    normalized === "geral"
+  ) {
+    return "razao";
+  }
+  return "analytical";
+}
+
+function resolveRazaoCode(
+  acc: { code: string; parentCode: string | null; level: number },
+  accountByCode: Map<string, { code: string; parentCode: string | null; level: number }>
+): string {
+  const trimmed = acc.code.trim();
+  if (/^\d{2}(\.|$)/.test(trimmed)) {
+    return trimmed.slice(0, 2);
+  }
+  const visited = new Set<string>([trimmed]);
+  let currentParent = acc.parentCode?.trim() || null;
+  while (currentParent && !visited.has(currentParent)) {
+    visited.add(currentParent);
+    const parentAcc = accountByCode.get(currentParent);
+    if (!parentAcc) break;
+    const pCode = parentAcc.code.trim();
+    if (parentAcc.level === 2 || /^\d{2}$/.test(pCode)) {
+      return pCode;
+    }
+    currentParent = parentAcc.parentCode?.trim() || null;
+  }
+  return trimmed;
+}
 
 export async function getJournalReport(
   db: AppDb,
@@ -130,6 +207,25 @@ export async function getAccountLedger(
 
   if (!account) throw new NotFoundError("Conta não encontrada nesta empresa.");
 
+  const companyAccounts = await db
+    .select({ id: accounts.id, code: accounts.code })
+    .from(accounts)
+    .where(
+      and(
+        eq(accounts.companyId, params.companyId),
+        eq(accounts.workspaceId, ctx.workspace.id)
+      )
+    );
+
+  const accountCodePrefix = `${account.code}.`;
+  const targetAccountIds = companyAccounts
+    .filter((a) => a.id === account.id || a.code.startsWith(accountCodePrefix))
+    .map((a) => a.id);
+  if (!targetAccountIds.includes(account.id)) {
+    targetAccountIds.push(account.id);
+  }
+  const isAggregated = targetAccountIds.length > 1;
+
   let startDate: string | null = null;
   let endDate: string | null = null;
   let periodName: string | null = null;
@@ -169,7 +265,7 @@ export async function getAccountLedger(
           eq(journalEntries.companyId, params.companyId),
           eq(journalEntryLines.workspaceId, ctx.workspace.id),
           eq(journalEntryLines.companyId, params.companyId),
-          eq(journalEntryLines.accountId, account.id),
+          inArray(journalEntryLines.accountId, targetAccountIds),
           inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
           lt(journalEntries.entryDate, startDate)
         )
@@ -188,7 +284,7 @@ export async function getAccountLedger(
     eq(journalEntries.companyId, params.companyId),
     eq(journalEntryLines.workspaceId, ctx.workspace.id),
     eq(journalEntryLines.companyId, params.companyId),
-    eq(journalEntryLines.accountId, account.id),
+    inArray(journalEntryLines.accountId, targetAccountIds),
     inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
   ];
   if (startDate && endDate) {
@@ -209,6 +305,8 @@ export async function getAccountLedger(
       journalCode: journals.code,
       lineId: journalEntryLines.id,
       lineDescription: journalEntryLines.description,
+      accountCode: accounts.code,
+      accountName: accounts.name,
       debitMinor: journalEntryLines.debitMinor,
       creditMinor: journalEntryLines.creditMinor,
       sourceDocumentId: journalEntryLines.sourceDocumentId,
@@ -217,6 +315,7 @@ export async function getAccountLedger(
     })
     .from(journalEntryLines)
     .innerJoin(journalEntries, eq(journalEntryLines.entryId, journalEntries.id))
+    .innerJoin(accounts, eq(journalEntryLines.accountId, accounts.id))
     .innerJoin(journals, eq(journalEntries.journalId, journals.id))
     .leftJoin(
       documents,
@@ -249,6 +348,8 @@ export async function getAccountLedger(
 
   return {
     account,
+    isAggregated,
+    includedAccountsCount: targetAccountIds.length,
     periodName,
     opening: {
       debitMinor: openingNetMinor > 0 ? openingNetMinor : 0,
@@ -274,9 +375,11 @@ export async function getTrialBalance(
     periodId?: string;
     fiscalYear?: number;
     journalId?: string;
+    mode?: TrialBalanceMode;
   }
 ) {
   await assertCompanyAccess(db, ctx, params.companyId);
+  const mode: TrialBalanceMode = params.mode ?? "analytical";
 
   let startDate: string | null = null;
   let endDate: string | null = null;
@@ -390,13 +493,7 @@ export async function getTrialBalance(
     accTotals.set(l.accountId, bucket);
   }
 
-  const rows = [];
-  let sumOpenDebit = 0;
-  let sumOpenCredit = 0;
-  let sumMoveDebit = 0;
-  let sumMoveCredit = 0;
-  let sumCloseDebit = 0;
-  let sumCloseCredit = 0;
+  const analyticalRows: TrialBalanceSubaccountRow[] = [];
 
   for (const acc of companyAccounts) {
     const t = accTotals.get(acc.id);
@@ -409,18 +506,12 @@ export async function getTrialBalance(
     const closingDebitMinor = closeNet > 0 ? closeNet : 0;
     const closingCreditMinor = closeNet < 0 ? Math.abs(closeNet) : 0;
 
-    sumOpenDebit += openingDebitMinor;
-    sumOpenCredit += openingCreditMinor;
-    sumMoveDebit += t.moveD;
-    sumMoveCredit += t.moveC;
-    sumCloseDebit += closingDebitMinor;
-    sumCloseCredit += closingCreditMinor;
-
-    rows.push({
+    analyticalRows.push({
       accountId: acc.id,
       code: acc.code,
       name: acc.name,
       classCode: acc.classCode,
+      level: acc.level,
       type: acc.type,
       isOfficial: acc.isOfficial,
       postingPolicy: acc.postingPolicy,
@@ -434,19 +525,147 @@ export async function getTrialBalance(
     });
   }
 
-  const pendingValidationCount = rows.filter(
+  let rows: TrialBalanceRow[];
+
+  if (mode === "razao") {
+    const accountByCode = new Map(companyAccounts.map((a) => [a.code, a]));
+    const officialByCode = new Map(getOfficialPgcDataset().accounts.map((a) => [a.code, a]));
+    const razaoBuckets = new Map<
+      string,
+      {
+        openD: number;
+        openC: number;
+        moveD: number;
+        moveC: number;
+        subaccounts: TrialBalanceSubaccountRow[];
+      }
+    >();
+
+    for (const sub of analyticalRows) {
+      const acc = accountByCode.get(sub.code);
+      const t = accTotals.get(sub.accountId);
+      if (!t) continue;
+      const razaoCode = acc ? resolveRazaoCode(acc, accountByCode) : sub.code;
+      const bucket = razaoBuckets.get(razaoCode) ?? {
+        openD: 0,
+        openC: 0,
+        moveD: 0,
+        moveC: 0,
+        subaccounts: [],
+      };
+      bucket.openD += t.openD;
+      bucket.openC += t.openC;
+      bucket.moveD += t.moveD;
+      bucket.moveC += t.moveC;
+      bucket.subaccounts.push(sub);
+      razaoBuckets.set(razaoCode, bucket);
+    }
+
+    rows = [];
+    for (const [razaoCode, bucket] of razaoBuckets.entries()) {
+      bucket.subaccounts.sort((a, b) => comparePgcCodes(a.code, b.code));
+      const firstSub = bucket.subaccounts[0];
+      const companyRazaoAcc = accountByCode.get(razaoCode);
+      const officialRazaoAcc = officialByCode.get(razaoCode);
+
+      const openNet = bucket.openD - bucket.openC;
+      const openingDebitMinor = openNet > 0 ? openNet : 0;
+      const openingCreditMinor = openNet < 0 ? Math.abs(openNet) : 0;
+
+      const closeNet = openNet + bucket.moveD - bucket.moveC;
+      const closingDebitMinor = closeNet > 0 ? closeNet : 0;
+      const closingCreditMinor = closeNet < 0 ? Math.abs(closeNet) : 0;
+
+      const unvalidatedSub = bucket.subaccounts.find((s) => s.validationStatus !== "VALIDATED");
+      const validationStatus = unvalidatedSub ? unvalidatedSub.validationStatus : "VALIDATED";
+
+      rows.push({
+        accountId: companyRazaoAcc?.id ?? firstSub.accountId,
+        code: companyRazaoAcc?.code ?? officialRazaoAcc?.code ?? razaoCode,
+        name: companyRazaoAcc?.name ?? officialRazaoAcc?.name ?? firstSub.name,
+        classCode:
+          companyRazaoAcc?.classCode ??
+          officialRazaoAcc?.classCode ??
+          (razaoCode.length > 0 && /^[0-9]/.test(razaoCode) ? razaoCode[0] : firstSub.classCode),
+        level: 2,
+        type: companyRazaoAcc?.type ?? officialRazaoAcc?.type ?? firstSub.type,
+        isOfficial: companyRazaoAcc?.isOfficial ?? Boolean(officialRazaoAcc),
+        postingPolicy:
+          companyRazaoAcc?.postingPolicy ?? (officialRazaoAcc ? "AGGREGATION" : firstSub.postingPolicy),
+        validationStatus,
+        openingDebitMinor,
+        openingCreditMinor,
+        periodDebitMinor: bucket.moveD,
+        periodCreditMinor: bucket.moveC,
+        closingDebitMinor,
+        closingCreditMinor,
+        subaccountsCount: bucket.subaccounts.length,
+        subaccounts: bucket.subaccounts,
+      });
+    }
+
+    rows.sort((a, b) => comparePgcCodes(a.code, b.code));
+  } else {
+    rows = analyticalRows;
+  }
+
+  let sumOpenDebit = 0;
+  let sumOpenCredit = 0;
+  let sumMoveDebit = 0;
+  let sumMoveCredit = 0;
+  let sumCloseDebit = 0;
+  let sumCloseCredit = 0;
+
+  const classMap = new Map<string, TrialBalanceClassSummaryRow>();
+  for (const r of rows) {
+    sumOpenDebit += r.openingDebitMinor;
+    sumOpenCredit += r.openingCreditMinor;
+    sumMoveDebit += r.periodDebitMinor;
+    sumMoveCredit += r.periodCreditMinor;
+    sumCloseDebit += r.closingDebitMinor;
+    sumCloseCredit += r.closingCreditMinor;
+
+    const cc = r.classCode || (/^[0-9]/.test(r.code) ? r.code[0] : "");
+    const existing = classMap.get(cc) ?? {
+      classCode: cc,
+      classLabel: PGC_CLASS_LABELS[cc] ?? (cc ? `Classe ${cc}` : "Outras"),
+      accountsCount: 0,
+      openingDebitMinor: 0,
+      openingCreditMinor: 0,
+      periodDebitMinor: 0,
+      periodCreditMinor: 0,
+      closingDebitMinor: 0,
+      closingCreditMinor: 0,
+    };
+    existing.accountsCount += 1;
+    existing.openingDebitMinor += r.openingDebitMinor;
+    existing.openingCreditMinor += r.openingCreditMinor;
+    existing.periodDebitMinor += r.periodDebitMinor;
+    existing.periodCreditMinor += r.periodCreditMinor;
+    existing.closingDebitMinor += r.closingDebitMinor;
+    existing.closingCreditMinor += r.closingCreditMinor;
+    classMap.set(cc, existing);
+  }
+
+  const classSummary = Array.from(classMap.values()).sort((a, b) =>
+    a.classCode.localeCompare(b.classCode)
+  );
+
+  const pendingValidationCount = analyticalRows.filter(
     (r) => r.validationStatus !== "VALIDATED"
   ).length;
 
   return {
+    mode,
     period,
     chartVersion: chartVersionMeta,
     validationSummary: {
-      usedAccountsCount: rows.length,
+      usedAccountsCount: analyticalRows.length,
       pendingValidationCount,
-      allUsedAccountsValidated: rows.length > 0 && pendingValidationCount === 0,
+      allUsedAccountsValidated: analyticalRows.length > 0 && pendingValidationCount === 0,
       complianceDisclaimer: null as string | null,
     },
+    classSummary,
     rows,
     totals: {
       openingDebitMinor: sumOpenDebit,

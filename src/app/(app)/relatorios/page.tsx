@@ -3,7 +3,17 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { CheckCircle2, Download, FileCode2, FileSpreadsheet, Gauge, History, Printer } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FileCode2,
+  FileSpreadsheet,
+  Gauge,
+  History,
+  Printer,
+} from "lucide-react";
 import { FinancialStatementsPanel, type StatementKind } from "@/components/financial-statements-panel";
 import { IfrsAngolaPanel } from "@/components/ifrs-angola-panel";
 import { LoadErrorBanner } from "@/components/load-error-banner";
@@ -45,11 +55,20 @@ function RelatoriosInner() {
     (searchParams.get("tab") as ReportTab) || "trial-balance"
   );
   const urlKind = (searchParams.get("kind") as StatementKind | null) || undefined;
+  const [trialBalanceMode, setTrialBalanceMode] = useState<"analytical" | "razao">(
+    searchParams.get("mode") === "razao" ? "razao" : "analytical"
+  );
+  const [expandedRazaoCodes, setExpandedRazaoCodes] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     const nextTab = searchParams.get("tab") as ReportTab | null;
     if (nextTab) {
       setTab(nextTab);
+    }
+    const nextMode = searchParams.get("mode");
+    if (nextMode === "razao" || nextMode === "analytical") {
+      setTrialBalanceMode(nextMode);
+      setExpandedRazaoCodes({});
     }
     const nextCid = searchParams.get("companyId");
     if (nextCid) {
@@ -140,6 +159,7 @@ function RelatoriosInner() {
       setLedgerAccountId("");
       setJournalAccountId("");
       setTrialData(null);
+      setExpandedRazaoCodes({});
       setLedgerData(null);
       setJournalData(null);
       setSaftData(null);
@@ -155,6 +175,7 @@ function RelatoriosInner() {
     if (!companyId) return;
     let active = true;
     setTrialData(null);
+    setExpandedRazaoCodes({});
     setLedgerData(null);
     setJournalData(null);
     setSaftData(null);
@@ -230,6 +251,7 @@ function RelatoriosInner() {
       if (journalId) qs.set("journalId", journalId);
 
       if (tab === "trial-balance") {
+        qs.set("mode", trialBalanceMode);
         setTrialData(await apiFetchJson(`/api/reports/trial-balance?${qs}`));
       } else if (tab === "journal") {
         if (journalAccountId) qs.set("accountId", journalAccountId);
@@ -247,7 +269,7 @@ function RelatoriosInner() {
     } finally {
       setLoading(false);
     }
-  }, [tab, companyId, periodId, journalId, ledgerAccountId, journalAccountId, saftYear]);
+  }, [tab, companyId, periodId, journalId, ledgerAccountId, journalAccountId, saftYear, trialBalanceMode]);
 
   useEffect(() => {
     loadReport();
@@ -277,6 +299,7 @@ function RelatoriosInner() {
       if (journalAccountId) qs.set("accountId", journalAccountId);
       return `/api/reports/journal?${qs}`;
     }
+    qs.set("mode", trialBalanceMode);
     return `/api/reports/trial-balance?${qs}`;
   }
 
@@ -292,8 +315,8 @@ function RelatoriosInner() {
             Relatórios e auditoria
           </h1>
           <p className="text-sm text-[#5A6578] mt-0.5">
-            Diário, Razão por conta e Balancete reconciliados com os lançamentos publicados, com
-            navegação até ao lançamento e documento de origem.
+            Balancete Analítico e do Razão, Razão por conta e Diário reconciliados com os
+            lançamentos publicados, com navegação até ao lançamento e documento de origem.
           </p>
         </div>
         {pdfHref && xlsxHref && csvHref ? (
@@ -471,122 +494,396 @@ function RelatoriosInner() {
       {/* CONTEÚDO: BALANCETE */}
       {loadError ? <LoadErrorBanner message={loadError} onRetry={loadReport} /> : null}
       {tab === "trial-balance" ? (
-        <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
-          {loading || !trialData ? (
-            <div className="p-8 text-sm text-[#5A6578]">A calcular balancete...</div>
-          ) : trialData.rows?.length === 0 ? (
-            <div className="p-8 text-sm text-[#5A6578]">
-              Sem movimentos publicados para esta selecção.
+        <div className="space-y-4">
+          <div className="no-print rounded-3xl border border-[#E0E3EB] bg-[#F8FAFD] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Tipo de balancete">
+              <button
+                type="button"
+                onClick={() => {
+                  if (trialBalanceMode !== "analytical") {
+                    setTrialBalanceMode("analytical");
+                    setExpandedRazaoCodes({});
+                    setTrialData(null);
+                  }
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  trialBalanceMode === "analytical"
+                    ? "bg-[#C2E7FF] text-[#001D35]"
+                    : "bg-white border border-[#E0E3EB] text-[#444746] hover:bg-[#EDF2FA]"
+                }`}
+              >
+                Balancete Analítico
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (trialBalanceMode !== "razao") {
+                    setTrialBalanceMode("razao");
+                    setExpandedRazaoCodes({});
+                    setTrialData(null);
+                  }
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  trialBalanceMode === "razao"
+                    ? "bg-[#C2E7FF] text-[#001D35]"
+                    : "bg-white border border-[#E0E3EB] text-[#444746] hover:bg-[#EDF2FA]"
+                }`}
+              >
+                Balancete do Razão
+              </button>
             </div>
-          ) : (
-            <>
-              <div className="px-5 py-3 border-b border-[#ECE8DF] space-y-2 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[#5A6578]">
-                    Clique numa conta para abrir o <strong>Razão detalhado</strong> até ao lançamento
-                    de origem.
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {trialData.chartVersion ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F2] border border-[#E5E1D7] px-2.5 py-0.5 font-mono text-[11px] text-[#17243A]">
-                        PGC: {trialData.chartVersion.code}
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-medium text-amber-900">
-                        Plano sem versão PGC oficial associada
-                      </span>
-                    )}
-                    {trialData.totals?.isReconciled ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-semibold text-emerald-900">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-[#0E8A73]" />
-                        Equilíbrio aritmético (Débitos = Créditos)
-                      </span>
-                    ) : null}
+            <span className="text-[11px] text-[#5F6368] px-1">
+              {trialBalanceMode === "razao"
+                ? "Contas principais de 2 dígitos do PGCA (Decreto n.º 82/01)"
+                : "Subcontas analíticas de movimento"}
+            </span>
+          </div>
+
+          <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
+            {loading || !trialData ? (
+              <div className="p-8 text-sm text-[#5A6578]">
+                {trialBalanceMode === "razao"
+                  ? "A calcular Balancete do Razão..."
+                  : "A calcular Balancete Analítico..."}
+              </div>
+            ) : trialData.rows?.length === 0 ? (
+              <div className="p-8 text-sm text-[#5A6578]">
+                Sem movimentos publicados para esta selecção.
+              </div>
+            ) : (
+              <>
+                <div className="px-5 py-3 border-b border-[#ECE8DF] space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[#5A6578]">
+                      {trialBalanceMode === "razao" ? (
+                        <>
+                          Use a seta para ver as <strong>subcontas agregadas</strong> ou clique numa
+                          conta para abrir o <strong>Razão consolidado</strong>.
+                        </>
+                      ) : (
+                        <>
+                          Clique numa conta para abrir o <strong>Razão detalhado</strong> até ao
+                          lançamento de origem.
+                        </>
+                      )}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {trialBalanceMode === "razao" ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#EDF2FA] border border-[#D2E3FC] px-2.5 py-0.5 text-[11px] font-medium text-[#001D35]">
+                          {trialData.rows.length} contas do Razão ·{" "}
+                          {trialData.validationSummary?.usedAccountsCount ?? 0} subcontas
+                        </span>
+                      ) : null}
+                      {trialData.chartVersion ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F2] border border-[#E5E1D7] px-2.5 py-0.5 font-mono text-[11px] text-[#17243A]">
+                          PGC: {trialData.chartVersion.code}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-medium text-amber-900">
+                          Plano sem versão PGC oficial associada
+                        </span>
+                      )}
+                      {trialData.totals?.isReconciled ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-semibold text-emerald-900">
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[#0E8A73]" />
+                          Equilíbrio aritmético (Débitos = Créditos)
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs sm:text-sm text-left">
+                    <thead className="bg-[#FAF8F2] text-[11px] uppercase text-[#5A6578] border-b border-[#ECE8DF]">
+                      <tr>
+                        <th className="px-4 py-3">
+                          {trialBalanceMode === "razao" ? "Conta do Razão" : "Conta"}
+                        </th>
+                        <th className="px-3 py-3 text-right whitespace-nowrap">Abertura Déb.</th>
+                        <th className="px-3 py-3 text-right whitespace-nowrap">Abertura Créd.</th>
+                        <th className="px-3 py-3 text-right whitespace-nowrap">Mov. Débito</th>
+                        <th className="px-3 py-3 text-right whitespace-nowrap">Mov. Crédito</th>
+                        <th className="px-3 py-3 text-right whitespace-nowrap">Saldo Devedor</th>
+                        <th className="px-4 py-3 text-right whitespace-nowrap">Saldo Credor</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ECE8DF]">
+                      {trialData.rows.map((r: any) => {
+                        const hasSubs =
+                          trialBalanceMode === "razao" &&
+                          Array.isArray(r.subaccounts) &&
+                          r.subaccounts.length > 0;
+                        const isExpanded = Boolean(expandedRazaoCodes[r.code]);
+                        return (
+                          <React.Fragment key={r.accountId || r.code}>
+                            <tr
+                              onClick={() => openAccountLedger(r.accountId)}
+                              className="hover:bg-[#FAF8F2]/70 cursor-pointer"
+                            >
+                              <td className="px-4 py-2.5">
+                                <div className="flex items-center gap-1.5">
+                                  {hasSubs ? (
+                                    <button
+                                      type="button"
+                                      aria-label={
+                                        isExpanded
+                                          ? `Recolher subcontas de ${r.code}`
+                                          : `Expandir subcontas de ${r.code}`
+                                      }
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setExpandedRazaoCodes((prev) => ({
+                                          ...prev,
+                                          [r.code]: !prev[r.code],
+                                        }));
+                                      }}
+                                      className="p-0.5 rounded hover:bg-[#ECE8DF] text-[#5A6578] cursor-pointer shrink-0"
+                                    >
+                                      {isExpanded ? (
+                                        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                                      ) : (
+                                        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                                      )}
+                                    </button>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openAccountLedger(r.accountId);
+                                    }}
+                                    className="text-left font-medium text-[#17243A] hover:text-[#0E8A73] cursor-pointer"
+                                  >
+                                    <span className="font-mono font-semibold">{r.code}</span> —{" "}
+                                    {r.name}
+                                  </button>
+                                  {hasSubs ? (
+                                    <span className="ml-1 inline-flex items-center rounded-full bg-[#F1F3F4] px-2 py-0.5 text-[10px] font-medium text-[#5F6368] whitespace-nowrap">
+                                      {r.subaccountsCount ?? r.subaccounts.length}{" "}
+                                      {(r.subaccountsCount ?? r.subaccounts.length) === 1
+                                        ? "subconta"
+                                        : "subcontas"}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
+                                {r.openingDebitMinor > 0
+                                  ? formatKz(r.openingDebitMinor, { showCurrency: false })
+                                  : "—"}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
+                                {r.openingCreditMinor > 0
+                                  ? formatKz(r.openingCreditMinor, { showCurrency: false })
+                                  : "—"}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                {r.periodDebitMinor > 0
+                                  ? formatKz(r.periodDebitMinor, { showCurrency: false })
+                                  : "—"}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                {r.periodCreditMinor > 0
+                                  ? formatKz(r.periodCreditMinor, { showCurrency: false })
+                                  : "—"}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
+                                {r.closingDebitMinor > 0
+                                  ? formatKz(r.closingDebitMinor, { showCurrency: false })
+                                  : "—"}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
+                                {r.closingCreditMinor > 0
+                                  ? formatKz(r.closingCreditMinor, { showCurrency: false })
+                                  : "—"}
+                              </td>
+                            </tr>
+                            {hasSubs && isExpanded
+                              ? r.subaccounts.map((sub: any) => (
+                                  <tr
+                                    key={sub.accountId}
+                                    onClick={() => openAccountLedger(sub.accountId)}
+                                    className="bg-[#FAF8F2]/60 hover:bg-[#FAF8F2] text-xs cursor-pointer"
+                                  >
+                                    <td className="pl-11 pr-4 py-2 text-[#4A576B]">
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          openAccountLedger(sub.accountId);
+                                        }}
+                                        className="text-left hover:text-[#0E8A73] cursor-pointer"
+                                      >
+                                        <span className="font-mono font-medium text-[#17243A]">
+                                          {sub.code}
+                                        </span>{" "}
+                                        — {sub.name}
+                                      </button>
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
+                                      {sub.openingDebitMinor > 0
+                                        ? formatKz(sub.openingDebitMinor, { showCurrency: false })
+                                        : "—"}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
+                                      {sub.openingCreditMinor > 0
+                                        ? formatKz(sub.openingCreditMinor, { showCurrency: false })
+                                        : "—"}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-[#4A576B]">
+                                      {sub.periodDebitMinor > 0
+                                        ? formatKz(sub.periodDebitMinor, { showCurrency: false })
+                                        : "—"}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-[#4A576B]">
+                                      {sub.periodCreditMinor > 0
+                                        ? formatKz(sub.periodCreditMinor, { showCurrency: false })
+                                        : "—"}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-[#17243A]">
+                                      {sub.closingDebitMinor > 0
+                                        ? formatKz(sub.closingDebitMinor, { showCurrency: false })
+                                        : "—"}
+                                    </td>
+                                    <td className="px-4 py-2 text-right font-mono tabular-nums whitespace-nowrap text-[#17243A]">
+                                      {sub.closingCreditMinor > 0
+                                        ? formatKz(sub.closingCreditMinor, { showCurrency: false })
+                                        : "—"}
+                                    </td>
+                                  </tr>
+                                ))
+                              : null}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot className="bg-[#FAF8F2] border-t border-[#E5E1D7] font-semibold">
+                      <tr>
+                        <td className="px-4 py-3 text-xs uppercase text-[#5A6578] whitespace-nowrap">
+                          Totais (AOA / Kz)
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatKz(trialData.totals.openingDebitMinor, { showCurrency: false })}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatKz(trialData.totals.openingCreditMinor, { showCurrency: false })}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatKz(trialData.totals.periodDebitMinor, { showCurrency: false })}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatKz(trialData.totals.periodCreditMinor, { showCurrency: false })}
+                        </td>
+                        <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatKz(trialData.totals.closingDebitMinor, { showCurrency: false })}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatKz(trialData.totals.closingCreditMinor, { showCurrency: false })}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+
+          {trialBalanceMode === "razao" &&
+          Array.isArray(trialData?.classSummary) &&
+          trialData.classSummary.length > 0 ? (
+            <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
+              <div className="px-5 py-3 border-b border-[#ECE8DF] flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-[#17243A]">
+                  Resumo por Classe (PGCA)
+                </h2>
+                <span className="text-[11px] text-[#5A6578]">
+                  Consolidação das Classes 1 a 8 (AOA / Kz)
+                </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-xs sm:text-sm text-left">
                   <thead className="bg-[#FAF8F2] text-[11px] uppercase text-[#5A6578] border-b border-[#ECE8DF]">
                     <tr>
-                      <th className="px-4 py-3">Conta</th>
-                      <th className="px-3 py-3 text-right whitespace-nowrap">Abertura Déb.</th>
-                      <th className="px-3 py-3 text-right whitespace-nowrap">Abertura Créd.</th>
-                      <th className="px-3 py-3 text-right whitespace-nowrap">Mov. Débito</th>
-                      <th className="px-3 py-3 text-right whitespace-nowrap">Mov. Crédito</th>
-                      <th className="px-3 py-3 text-right whitespace-nowrap">Saldo Devedor</th>
-                      <th className="px-4 py-3 text-right whitespace-nowrap">Saldo Credor</th>
+                      <th className="px-4 py-2.5">Classe</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Abertura Déb.</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Abertura Créd.</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Mov. Débito</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Mov. Crédito</th>
+                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Saldo Devedor</th>
+                      <th className="px-4 py-2.5 text-right whitespace-nowrap">Saldo Credor</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ECE8DF]">
-                    {trialData.rows.map((r: any) => (
-                      <tr
-                        key={r.accountId}
-                        onClick={() => openAccountLedger(r.accountId)}
-                        className="hover:bg-[#FAF8F2]/70 cursor-pointer"
-                      >
-                        <td className="px-4 py-2.5">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openAccountLedger(r.accountId);
-                            }}
-                            className="text-left font-medium text-[#17243A] hover:text-[#0E8A73] cursor-pointer"
-                          >
-                            <span className="font-mono font-semibold">{r.code}</span> — {r.name}
-                          </button>
+                    {trialData.classSummary.map((c: any) => (
+                      <tr key={c.classCode} className="hover:bg-[#FAF8F2]/60">
+                        <td className="px-4 py-2.5 font-medium text-[#17243A]">
+                          {c.classLabel}
+                          <span className="ml-2 text-[11px] font-normal text-[#5A6578]">
+                            ({c.accountsCount} {c.accountsCount === 1 ? "conta" : "contas"})
+                          </span>
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
-                          {r.openingDebitMinor > 0 ? formatKz(r.openingDebitMinor, { showCurrency: false }) : "—"}
+                          {c.openingDebitMinor > 0
+                            ? formatKz(c.openingDebitMinor, { showCurrency: false })
+                            : "—"}
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
-                          {r.openingCreditMinor > 0 ? formatKz(r.openingCreditMinor, { showCurrency: false }) : "—"}
+                          {c.openingCreditMinor > 0
+                            ? formatKz(c.openingCreditMinor, { showCurrency: false })
+                            : "—"}
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                          {r.periodDebitMinor > 0 ? formatKz(r.periodDebitMinor, { showCurrency: false }) : "—"}
+                          {c.periodDebitMinor > 0
+                            ? formatKz(c.periodDebitMinor, { showCurrency: false })
+                            : "—"}
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                          {r.periodCreditMinor > 0 ? formatKz(r.periodCreditMinor, { showCurrency: false }) : "—"}
+                          {c.periodCreditMinor > 0
+                            ? formatKz(c.periodCreditMinor, { showCurrency: false })
+                            : "—"}
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
-                          {r.closingDebitMinor > 0 ? formatKz(r.closingDebitMinor, { showCurrency: false }) : "—"}
+                          {c.closingDebitMinor > 0
+                            ? formatKz(c.closingDebitMinor, { showCurrency: false })
+                            : "—"}
                         </td>
                         <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
-                          {r.closingCreditMinor > 0 ? formatKz(r.closingCreditMinor, { showCurrency: false }) : "—"}
+                          {c.closingCreditMinor > 0
+                            ? formatKz(c.closingCreditMinor, { showCurrency: false })
+                            : "—"}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot className="bg-[#FAF8F2] border-t border-[#E5E1D7] font-semibold">
                     <tr>
-                      <td className="px-4 py-3 text-xs uppercase text-[#5A6578] whitespace-nowrap">
+                      <td className="px-4 py-2.5 text-xs uppercase text-[#5A6578] whitespace-nowrap">
                         Totais (AOA / Kz)
                       </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.openingDebitMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.openingCreditMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.periodDebitMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.periodCreditMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.closingDebitMinor, { showCurrency: false })}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
                         {formatKz(trialData.totals.closingCreditMinor, { showCurrency: false })}
                       </td>
                     </tr>
                   </tfoot>
                 </table>
               </div>
-            </>
-          )}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -601,6 +898,11 @@ function RelatoriosInner() {
                 <div>
                   <span className="font-mono font-semibold text-sm">{ledgerData.account.code}</span>{" "}
                   <span className="font-semibold text-sm">{ledgerData.account.name}</span>
+                  {ledgerData.isAggregated ? (
+                    <span className="ml-2 inline-flex items-center rounded-full bg-[#EDF2FA] border border-[#D2E3FC] px-2 py-0.5 text-[11px] font-medium text-[#001D35]">
+                      Razão consolidado ({ledgerData.includedAccountsCount} contas)
+                    </span>
+                  ) : null}
                   {ledgerData.periodName ? (
                     <span className="text-xs text-[#5A6578] ml-2">· {ledgerData.periodName}</span>
                   ) : null}
@@ -652,7 +954,14 @@ function RelatoriosInner() {
                             #{m.entryNumber} ({m.journalCode})
                           </Link>
                         </td>
-                        <td className="px-4 py-2.5 text-[#17243A]">{m.lineDescription}</td>
+                        <td className="px-4 py-2.5 text-[#17243A]">
+                          {ledgerData.isAggregated && m.accountCode ? (
+                            <span className="mr-1.5 inline-flex items-center rounded bg-[#FAF8F2] border border-[#E5E1D7] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#4A576B]">
+                              {m.accountCode}
+                            </span>
+                          ) : null}
+                          {m.lineDescription}
+                        </td>
                         <td className="px-4 py-2.5 text-xs text-[#5A6578]">
                           {m.sourceDocumentNumber ? (
                             <Link
