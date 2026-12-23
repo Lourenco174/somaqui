@@ -17,6 +17,8 @@ import {
   Landmark,
   Layers,
   Loader2,
+  Maximize2,
+  Minimize2,
   Printer,
   RefreshCw,
   Search,
@@ -117,6 +119,17 @@ function PrintCenterInner() {
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const activeBlobUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (activeBlobUrlRef.current) {
+        URL.revokeObjectURL(activeBlobUrlRef.current);
+        activeBlobUrlRef.current = null;
+      }
+    };
+  }, []);
 
   // Carregar lista de empresas
   useEffect(() => {
@@ -721,12 +734,15 @@ function PrintCenterInner() {
   // Carregar blob do PDF para pré-visualização inline segura e impressão directa
   useEffect(() => {
     if (!activeDoc?.pdfInlineUrl) {
+      if (activeBlobUrlRef.current) {
+        URL.revokeObjectURL(activeBlobUrlRef.current);
+        activeBlobUrlRef.current = null;
+      }
       setPdfBlobUrl(null);
       setPdfError(null);
       return;
     }
     const controller = new AbortController();
-    let createdUrl: string | null = null;
     setPdfLoading(true);
     setPdfError(null);
 
@@ -745,19 +761,22 @@ function PrintCenterInner() {
           }
           throw new Error(message);
         }
-        const blob = await res.blob();
+        const arrayBuffer = await res.arrayBuffer();
         if (controller.signal.aborted) return;
-        createdUrl = URL.createObjectURL(blob);
-        setPdfBlobUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return createdUrl;
-        });
+        const pdfBlob = new Blob([arrayBuffer], { type: "application/pdf" });
+        const nextUrl = URL.createObjectURL(pdfBlob);
+        if (activeBlobUrlRef.current) {
+          URL.revokeObjectURL(activeBlobUrlRef.current);
+        }
+        activeBlobUrlRef.current = nextUrl;
+        setPdfBlobUrl(nextUrl);
       } catch (err) {
         if (controller.signal.aborted) return;
-        setPdfBlobUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return null;
-        });
+        if (activeBlobUrlRef.current) {
+          URL.revokeObjectURL(activeBlobUrlRef.current);
+          activeBlobUrlRef.current = null;
+        }
+        setPdfBlobUrl(null);
         setPdfError(
           err instanceof Error
             ? err.message
@@ -770,9 +789,6 @@ function PrintCenterInner() {
 
     return () => {
       controller.abort();
-      if (createdUrl) {
-        URL.revokeObjectURL(createdUrl);
-      }
     };
   }, [activeDoc?.pdfInlineUrl, previewNonce]);
 
@@ -1348,9 +1364,21 @@ function PrintCenterInner() {
       </div>
 
       {/* Área principal: Lista à esquerda + Pré-visualização A4 à direita */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[410px_minmax(0,1fr)] items-start">
+      <div
+        className={
+          isExpanded
+            ? "grid grid-cols-1 gap-4 items-start"
+            : "grid grid-cols-1 gap-4 lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[360px_minmax(0,1fr)] items-start"
+        }
+      >
         {/* Coluna Esquerda */}
-        <aside className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+        <aside
+          className={
+            isExpanded
+              ? "hidden"
+              : "rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden"
+          }
+        >
           <div className="grid grid-cols-2 border-b border-slate-200 bg-slate-50 p-1 gap-1">
             <button
               type="button"
@@ -1926,7 +1954,7 @@ function PrintCenterInner() {
         </aside>
 
         {/* Coluna Direita: Toolbar + Pré-visualização A4 */}
-        <section className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden flex flex-col">
+        <section className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
           {/* Barra superior do documento */}
           <div className="border-b border-slate-200 bg-slate-50/80 p-3.5 space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1949,6 +1977,24 @@ function PrintCenterInner() {
 
               {activeDoc && (
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsExpanded((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 transition"
+                    title={isExpanded ? "Mostrar lista de relatórios" : "Expandir pré-visualização"}
+                  >
+                    {isExpanded ? (
+                      <>
+                        <Minimize2 className="h-3.5 w-3.5" />
+                        Mostrar lista
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 className="h-3.5 w-3.5" />
+                        Expandir
+                      </>
+                    )}
+                  </button>
                   <button
                     type="button"
                     onClick={handlePrint}
@@ -2105,9 +2151,16 @@ function PrintCenterInner() {
           </div>
 
           {/* Área de pré-visualização PDF */}
-          <div className="relative flex-1 bg-slate-100 min-h-[680px] h-[calc(100vh-245px)]">
+          <div
+            className="relative w-full bg-slate-200/70"
+            style={{
+              height: isExpanded
+                ? "calc(100vh - 155px)"
+                : "max(780px, calc(100vh - 220px))",
+            }}
+          >
             {pdfLoading && (
-              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-white/80 backdrop-blur-[1px] text-slate-600 gap-2">
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-white/85 backdrop-blur-[1px] text-slate-600 gap-2">
                 <Loader2 className="h-6 w-6 animate-spin text-blue-700" />
                 <span className="text-sm font-medium">A gerar pré-visualização A4...</span>
               </div>
@@ -2146,12 +2199,40 @@ function PrintCenterInner() {
             {pdfBlobUrl && !pdfError && (
               <iframe
                 ref={iframeRef}
-                src={pdfBlobUrl}
+                key={pdfBlobUrl}
+                src={`${pdfBlobUrl}#toolbar=1&navpanes=0&view=FitH`}
                 title={activeDoc?.title ?? "Pré-visualização PDF"}
-                className="h-full w-full border-0 bg-white"
+                className="block w-full h-full border-0 bg-white"
               />
             )}
           </div>
+
+          {activeDoc && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] text-slate-600">
+              <span>
+                Se estiver no telemóvel ou o documento não carregar aqui, abra directamente o PDF oficial.
+              </span>
+              <div className="flex items-center gap-3">
+                <a
+                  href={activeDoc.pdfInlineUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  Abrir PDF em ecrã inteiro
+                </a>
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-slate-900 hover:underline"
+                >
+                  <Printer className="h-3 w-3" />
+                  Imprimir
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       </div>
     </div>
