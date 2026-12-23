@@ -294,15 +294,17 @@ describe("Fase 1 — Conformidade Fiscal Angola (2026–2027) e Demonstrações 
     expect(drNat.summary.resultadoLiquidoMinor).toBe(70_000_000);
     expect(drFun.summary.resultadoLiquidoMinor).toBe(70_000_000);
 
-    // Fluxos de Caixa Indirecto e Directo
+    // Fluxos de Caixa Indirecto e Directo (reconciliados com diff = 0)
     const dfcInd = await getCashFlowReport(db, adminCtx, { companyId, periodId, method: "INDIRECT" });
     const dfcDir = await getCashFlowReport(db, adminCtx, { companyId, periodId, method: "DIRECT" });
     expect(dfcInd.summary.closingCashMinor).toBe(465_800_000);
     expect(dfcDir.summary.closingCashMinor).toBe(465_800_000);
+    expect(dfcInd.summary.reconciliationDiffMinor).toBe(0);
+    expect(dfcDir.summary.reconciliationDiffMinor).toBe(0);
 
-    // Notas às Contas PGCA editáveis com versionamento
+    // Notas às Contas Oficiais PGCA (1–49) editáveis com versionamento
     const notes = await getOrGenerateFinancialNotes(db, adminCtx, { companyId, periodId });
-    expect(notes.notes.length).toBe(18);
+    expect(notes.notes.length).toBe(49);
     const savedNote = await saveFinancialStatementNote(db, adminCtx, {
       companyId,
       periodId,

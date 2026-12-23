@@ -325,6 +325,17 @@ export async function getMonthlyClosePortfolio(db: AppDb, ctx: AuthContext) {
 
     const responsible = c.responsibleUserId ? userMap.get(c.responsibleUserId) ?? null : null;
     const cReminders = reminderRows.filter((r) => r.companyId === c.id).slice(0, 3);
+    const closedPeriods = cPeriods
+      .filter((p) => p.status === "CLOSED")
+      .slice(0, 12)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        startDate: p.startDate,
+        endDate: p.endDate,
+        status: p.status,
+        closedAt: p.closedAt,
+      }));
 
     portfolio.push({
       companyId: c.id,
@@ -334,6 +345,7 @@ export async function getMonthlyClosePortfolio(db: AppDb, ctx: AuthContext) {
       responsibleName: responsible?.name ?? "Sem responsável atribuído",
       closeDeadlineDay: c.closeDeadlineDay,
       period: activePeriod,
+      closedPeriods,
       closeState,
       canClose: activePeriod.status === "OPEN" && blockers.length === 0,
       blockersCount: blockers.length,

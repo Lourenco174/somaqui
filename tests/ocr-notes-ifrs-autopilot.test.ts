@@ -286,16 +286,16 @@ describe("OCR/QR Avançado, Notas Automáticas, IAS/IFRS e Piloto Automático", 
       periodId,
       framework: "PGCA",
     });
-    expect(notesPgca.notes.length).toBe(18);
-    expect(notesPgca.notes.find((n) => n.noteNumber === 16)?.tables.length).toBeGreaterThan(0);
+    expect(notesPgca.notes.length).toBe(49);
+    expect(notesPgca.notes.find((n) => n.noteNumber === 23)?.tables.length).toBeGreaterThan(0);
 
     const notesIfrs = await getOrGenerateFinancialNotes(db, adminCtx, {
       companyId,
       periodId,
       framework: "PGCA_IFRS",
     });
-    expect(notesIfrs.notes.length).toBe(22);
-    expect(notesIfrs.notes[19].ifrsRefs).toContain("IAS 12");
+    expect(notesIfrs.notes.length).toBe(52);
+    expect(notesIfrs.notes.find((n) => n.noteNumber === 16)?.ifrsRefs).toContain("IAS 12");
 
     // Editar e depois repor para automático
     await saveFinancialStatementNote(db, adminCtx, {

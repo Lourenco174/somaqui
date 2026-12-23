@@ -24,7 +24,7 @@ import { formatKz } from "@/lib/money";
 import { pickDefaultPeriod } from "@/lib/periods";
 import { StatusBadge } from "@/components/status-badge";
 
-type ReportTab = "trial-balance" | "financial-statements" | "ifrs" | "ledger" | "journal" | "saft" | "telemetry" | "audit";
+type ReportTab = "trial-balance" | "financial-statements" | "cash-flow" | "ifrs" | "ledger" | "journal" | "saft" | "telemetry" | "audit";
 
 interface CompanyOpt {
   id: string;
@@ -277,13 +277,14 @@ function RelatoriosInner() {
 
   const companyPeriods = periods.filter((p) => p.companyId === companyId);
 
-  function buildReportExportHref(format: "pdf" | "xlsx" | "csv"): string | null {
+  function buildReportExportHref(format: "pdf" | "xlsx" | "csv" | "docx"): string | null {
     if (
       !companyId ||
       tab === "audit" ||
       tab === "saft" ||
       tab === "telemetry" ||
       tab === "financial-statements" ||
+      tab === "cash-flow" ||
       tab === "ifrs"
     )
       return null;
@@ -304,6 +305,7 @@ function RelatoriosInner() {
   }
 
   const pdfHref = buildReportExportHref("pdf");
+  const docxHref = buildReportExportHref("docx");
   const xlsxHref = buildReportExportHref("xlsx");
   const csvHref = buildReportExportHref("csv");
 
@@ -319,8 +321,15 @@ function RelatoriosInner() {
             lançamentos publicados, com navegação até ao lançamento e documento de origem.
           </p>
         </div>
-        {pdfHref && xlsxHref && csvHref ? (
+        {pdfHref && docxHref && xlsxHref && csvHref ? (
           <div className="flex flex-wrap items-center gap-2 self-start shrink-0">
+            <a
+              href={docxHref}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#185ABC] hover:bg-[#174EA6] px-4 py-2 text-xs sm:text-sm font-medium text-white whitespace-nowrap transition-colors"
+            >
+              <FileCode2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Word (.docx)
+            </a>
             <a
               href={pdfHref}
               target="_blank"
@@ -355,6 +364,7 @@ function RelatoriosInner() {
             [
               ["trial-balance", "Balancete"],
               ["financial-statements", "Demonstrações & Notas"],
+              ["cash-flow", "Fluxo de Caixa"],
               ["ifrs", "Normas IAS/IFRS"],
               ["ledger", "Razão"],
               ["journal", "Diário"],
@@ -1217,6 +1227,19 @@ function RelatoriosInner() {
           onDrillDownAccount={(accId) => {
             setLedgerAccountId(accId);
             setTab("ledger");
+          }}
+        />
+      ) : null}
+
+      {/* CONTEÚDO: FLUXO DE CAIXA DEDICADO (DIRECTO & INDIRECTO) */}
+      {tab === "cash-flow" && companyId ? (
+        <FinancialStatementsPanel
+          companyId={companyId}
+          periodId={periodId}
+          initialKind="cash_flow_direct"
+          lockedCashFlowView
+          onDrillDownAccount={(accId) => {
+            openAccountLedger(accId);
           }}
         />
       ) : null}

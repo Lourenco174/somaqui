@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { handleApiError, ValidationError } from "@/lib/errors";
 import {
+  exportComparativeTrialBalanceFile,
   exportFinancialNotesFile,
   exportFinancialStatementFile,
+  exportFullAnnualReportPackage,
   generateResultClosingDraft,
   getBalanceSheetReport,
   getCashFlowReport,
@@ -31,7 +33,15 @@ export async function GET(req: NextRequest) {
     const statement = req.nextUrl.searchParams.get("statement") ?? "balance_sheet";
     const framework =
       req.nextUrl.searchParams.get("framework") === "PGCA_IFRS" ? "PGCA_IFRS" : "PGCA";
-    const format = (req.nextUrl.searchParams.get("format") ?? "json") as "json" | "pdf" | "xlsx" | "csv";
+    const rawFilter = req.nextUrl.searchParams.get("filterMode");
+    const filterMode: "ALL" | "ACTIVE" | "MATERIAL" =
+      rawFilter === "ACTIVE" || rawFilter === "MATERIAL" ? rawFilter : "ALL";
+    const rawFormat = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase();
+    const format = (
+      rawFormat === "pdf" || rawFormat === "xlsx" || rawFormat === "csv" || rawFormat === "docx"
+        ? rawFormat
+        : "json"
+    ) as "json" | "pdf" | "xlsx" | "csv" | "docx";
     const unit = (req.nextUrl.searchParams.get("unit") ?? "AOA") === "THOUSANDS" ? "THOUSANDS" : "AOA";
     const stage =
       req.nextUrl.searchParams.get("stage") === "BEFORE_CLOSING"
@@ -40,6 +50,28 @@ export async function GET(req: NextRequest) {
 
     if (!companyId) throw new ValidationError("Indique o parâmetro companyId.");
 
+    if (statement === "full_package") {
+      const pkgFormat: "docx" | "pdf" | "xlsx" =
+        format === "pdf" || format === "xlsx" ? format : "docx";
+      const file = await exportFullAnnualReportPackage(db, ctx, {
+        companyId,
+        periodId,
+        fiscalYear,
+        framework,
+        filterMode,
+        unit,
+        format: pkgFormat,
+      });
+      return new NextResponse(new Uint8Array(file.buffer), {
+        status: 200,
+        headers: {
+          "Content-Type": file.contentType,
+          "Content-Disposition": `attachment; filename="${file.filename}"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
     if (statement === "notes") {
       const data = await getOrGenerateFinancialNotes(db, ctx, {
         companyId,
@@ -47,12 +79,13 @@ export async function GET(req: NextRequest) {
         fiscalYear,
         framework,
       });
-      if (format === "pdf" || format === "xlsx" || format === "csv") {
+      if (format === "pdf" || format === "xlsx" || format === "csv" || format === "docx") {
         const file = await exportFinancialNotesFile({
           company: data.company,
           periodLabel: data.periodLabel,
           framework: data.framework,
           notes: data.notes,
+          filterMode,
           format,
         });
         return new NextResponse(new Uint8Array(file.buffer), {
@@ -74,7 +107,7 @@ export async function GET(req: NextRequest) {
         fiscalYear,
         unit,
       });
-      if (format === "pdf" || format === "xlsx" || format === "csv") {
+      if (format === "pdf" || format === "xlsx" || format === "csv" || format === "docx") {
         const file = await exportIfrsComplianceFile(data, format);
         return new NextResponse(new Uint8Array(file.buffer), {
           status: 200,
@@ -95,6 +128,23 @@ export async function GET(req: NextRequest) {
         fiscalYear,
         stage,
       });
+      if (format === "pdf" || format === "xlsx" || format === "csv" || format === "docx") {
+        const file = await exportComparativeTrialBalanceFile({
+          company: data.company,
+          periodLabel: data.periodLabel,
+          stage: data.stage,
+          rows: data.rows,
+          format,
+        });
+        return new NextResponse(new Uint8Array(file.buffer), {
+          status: 200,
+          headers: {
+            "Content-Type": file.contentType,
+            "Content-Disposition": `attachment; filename="${file.filename}"`,
+            "Cache-Control": "no-store",
+          },
+        });
+      }
       return NextResponse.json(data);
     }
 
@@ -147,7 +197,7 @@ export async function GET(req: NextRequest) {
       report = await getBalanceSheetReport(db, ctx, { companyId, periodId, fiscalYear, unit });
     }
 
-    if (format === "pdf" || format === "xlsx" || format === "csv") {
+    if (format === "pdf" || format === "xlsx" || format === "csv" || format === "docx") {
       const file = await exportFinancialStatementFile({
         title: report.title,
         company: report.company,

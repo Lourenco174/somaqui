@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { assertCompanyAccess, requireSession } from "@/lib/auth";
 import { handleApiError, ValidationError } from "@/lib/errors";
+import { generateDocxBuffer } from "@/lib/docx-generator";
 import { AOA_NUM_FMT, generateExcelBuffer, minorToExcelNumber } from "@/lib/excel-export";
+import { docxResponse } from "@/lib/export-response";
 import { buildCsv, formatDateAO } from "@/lib/format";
 import { formatKz, minorToCsvDecimal } from "@/lib/money";
 import { generatePdfBuffer } from "@/lib/pdf-generator";
@@ -78,18 +80,18 @@ export async function GET(request: Request) {
       });
     }
 
-    if (format === "pdf") {
-      const pdf = generatePdfBuffer({
+    if (format === "pdf" || format === "docx") {
+      const docPayload = {
         title: "Diário Geral de Lançamentos",
         subtitle: "PGCA Oficial · Valores em Kwanzas (AOA)",
         companyName: company.name,
         companyNif: company.nif,
         periodLabel,
         footerNote: "SOMAQUI · Um produto DISRUPTA · Diário Geral",
-        orientation: "landscape",
+        orientation: "landscape" as const,
         sections: [
           {
-            type: "kpis",
+            type: "kpis" as const,
             kpis: [
               { label: "Linhas de Movimento", value: String(report.rows.length) },
               { label: "Total Débitos", value: formatKz(report.totals.totalDebitMinor) },
@@ -98,17 +100,17 @@ export async function GET(request: Request) {
             ],
           },
           {
-            type: "table",
+            type: "table" as const,
             columns: [
-              { header: "Data", width: 62, align: "center" },
-              { header: "Lanç.", width: 52, align: "center" },
-              { header: "Diário", width: 46, align: "center" },
+              { header: "Data", width: 62, align: "center" as const },
+              { header: "Lanç.", width: 52, align: "center" as const },
+              { header: "Diário", width: 46, align: "center" as const },
               { header: "Conta", width: 54 },
               { header: "Designação", width: 150 },
               { header: "Descrição", width: 154 },
               { header: "Doc.", width: 72 },
-              { header: "Débito", width: 86, align: "right" },
-              { header: "Crédito", width: 86, align: "right" },
+              { header: "Débito", width: 86, align: "right" as const },
+              { header: "Crédito", width: 86, align: "right" as const },
             ],
             rows: [
               ...report.rows.map((r) => [
@@ -136,7 +138,13 @@ export async function GET(request: Request) {
             ],
           },
         ],
-      });
+      };
+
+      if (format === "docx") {
+        return docxResponse(generateDocxBuffer(docPayload), `somaqui-diario-${company.nif}.docx`);
+      }
+
+      const pdf = generatePdfBuffer(docPayload);
 
       return new NextResponse(new Uint8Array(pdf), {
         headers: {

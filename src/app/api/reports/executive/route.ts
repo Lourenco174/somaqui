@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth";
 import { handleApiError, ValidationError } from "@/lib/errors";
+import { docxResponse } from "@/lib/export-response";
 import { generateExecutiveAdvisoryReport } from "@/services/phase3-differentiation-service";
 
 export async function GET(req: NextRequest) {
@@ -8,7 +9,9 @@ export async function GET(req: NextRequest) {
     const { db, ctx } = await requireSession();
     const companyId = req.nextUrl.searchParams.get("companyId");
     const periodId = req.nextUrl.searchParams.get("periodId") ?? undefined;
-    const format = req.nextUrl.searchParams.get("format") === "pdf" ? "pdf" : "json";
+    const rawFmt = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase();
+    const format: "json" | "pdf" | "docx" =
+      rawFmt === "pdf" || rawFmt === "docx" ? rawFmt : "json";
     if (!companyId) throw new ValidationError("Indique companyId.");
 
     const res = await generateExecutiveAdvisoryReport(db, ctx, {
@@ -16,6 +19,9 @@ export async function GET(req: NextRequest) {
       periodId,
       format,
     });
+    if ("docx" in res && res.docx) {
+      return docxResponse(res.docx, res.filename);
+    }
     if ("pdf" in res && res.pdf) {
       return new NextResponse(new Uint8Array(res.pdf), {
         status: 200,

@@ -8,6 +8,7 @@ import {
   ArrowRight,
   CalendarCheck2,
   CheckCircle2,
+  FileCode2,
   FileSpreadsheet,
   FolderPlus,
   Lock,
@@ -19,6 +20,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { AccountantAutopilotPanel } from "@/components/accountant-autopilot-panel";
+import { CloseReportModal, type CloseReportTarget } from "@/components/close-report-modal";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
 import { ACTIVE_COMPANY_EVENT, getStoredCompanyId } from "@/lib/active-company";
@@ -62,6 +64,10 @@ function FechoMultiempresaInner() {
   const [showOverride, setShowOverride] = useState(false);
   const [overrideReason, setOverrideReason] = useState("");
   const [createAllNextMonths, setCreateAllNextMonths] = useState(true);
+
+  // Modal de relatório detalhado imprimível (PDF) pós-fecho
+  const [reportModal, setReportModal] = useState<CloseReportTarget | null>(null);
+  const [lastClosedReport, setLastClosedReport] = useState<CloseReportTarget | null>(null);
 
   useEffect(() => {
     const nextTab = searchParams.get("tab");
@@ -217,6 +223,16 @@ function FechoMultiempresaInner() {
         return;
       }
       setMsg({ type: "ok", text: `Período "${periodName}" (${companyName}) fechado com sucesso.` });
+      const reportTarget: CloseReportTarget = {
+        kind: "MONTHLY",
+        companyId,
+        companyName,
+        periodId,
+        periodName,
+        justClosed: true,
+      };
+      setLastClosedReport(reportTarget);
+      setReportModal(reportTarget);
       await loadMonthly();
     } finally {
       setBusyId(null);
@@ -315,6 +331,22 @@ function FechoMultiempresaInner() {
       setMsg({ type: "ok", text: successMsg(json) });
       setShowOverride(false);
       setOverrideReason("");
+      if (payload.action === "CLOSE_YEAR") {
+        const companyName =
+          annualData?.company?.name ??
+          companies.find((c) => c.id === annualCompanyId)?.name ??
+          "Empresa";
+        const reportTarget: CloseReportTarget = {
+          kind: "ANNUAL",
+          companyId: annualCompanyId,
+          companyName,
+          fiscalYear,
+          justClosed: true,
+          overrideUsed: Boolean(payload.overrideBlockers),
+        };
+        setLastClosedReport(reportTarget);
+        setReportModal(reportTarget);
+      }
       await Promise.all([loadAnnual(), loadMonthly()]);
     } finally {
       setAnnualBusy(null);
@@ -369,13 +401,23 @@ function FechoMultiempresaInner() {
       {msg ? (
         <div
           role="alert"
-          className={`rounded-lg border px-4 py-2.5 text-sm ${
+          className={`rounded-lg border px-4 py-2.5 text-sm flex flex-wrap items-center justify-between gap-2 ${
             msg.type === "ok"
               ? "border-emerald-200 bg-emerald-50 text-emerald-950"
               : "border-rose-200 bg-rose-50 text-rose-950"
           }`}
         >
-          {msg.text}
+          <span>{msg.text}</span>
+          {msg.type === "ok" && lastClosedReport ? (
+            <button
+              type="button"
+              onClick={() => setReportModal(lastClosedReport)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-3.5 py-1 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+              Ver / Imprimir Relatório Detalhado (PDF)
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -475,6 +517,26 @@ function FechoMultiempresaInner() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReportModal({
+                              kind: "MONTHLY",
+                              companyId: item.companyId,
+                              companyName: item.companyName,
+                              periodId: item.period.id,
+                              periodName: item.period.name,
+                            })
+                          }
+                          className={
+                            item.period.status === "CLOSED"
+                              ? "inline-flex items-center gap-1 rounded-lg bg-[#1A73E8] hover:bg-[#1557B0] px-3 py-1.5 font-semibold text-white cursor-pointer whitespace-nowrap transition-colors"
+                              : "inline-flex items-center gap-1 rounded-lg border border-[#DADCE0] bg-white px-3 py-1.5 font-medium text-[#1A73E8] hover:bg-[#E8F0FE] cursor-pointer whitespace-nowrap transition-colors"
+                          }
+                        >
+                          <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                          Relatório Fecho PDF
+                        </button>
                         <Link
                           href={`/relatorios?companyId=${item.companyId}&periodId=${item.period.id}`}
                           className="rounded-lg border border-[#E5E1D7] px-3 py-1.5 font-medium text-[#17243A] hover:bg-[#FAF8F2]"
@@ -595,6 +657,34 @@ function FechoMultiempresaInner() {
                       })}
                     </div>
 
+                    {/* Relatórios de Fecho Mensal (PDF) de períodos já fechados */}
+                    {item.closedPeriods?.length > 0 ? (
+                      <div className="border-t border-[#ECE8DF] pt-3 flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-semibold text-[#17243A]">
+                          Relatórios de Fecho Mensal (PDF):
+                        </span>
+                        {item.closedPeriods.map((cp: any) => (
+                          <button
+                            key={cp.id}
+                            type="button"
+                            onClick={() =>
+                              setReportModal({
+                                kind: "MONTHLY",
+                                companyId: item.companyId,
+                                companyName: item.companyName,
+                                periodId: cp.id,
+                                periodName: cp.name,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-full border border-[#DADCE0] bg-[#F8FAFD] hover:bg-[#E8F0FE] px-2.5 py-1 text-[11px] font-medium text-[#1A73E8] cursor-pointer whitespace-nowrap"
+                          >
+                            <Printer className="h-3 w-3" aria-hidden="true" />
+                            {cp.name} · PDF
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+
                     {/* Lembretes preparados / enviados */}
                     {item.reminders?.length > 0 ? (
                       <div className="border-t border-[#ECE8DF] pt-3 space-y-2 text-xs">
@@ -685,13 +775,20 @@ function FechoMultiempresaInner() {
             {annualCompanyId ? (
               <div className="flex flex-wrap items-center gap-2">
                 <a
+                  href={`/api/close/annual?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=docx`}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#185ABC] hover:bg-[#174EA6] px-4 py-2 text-xs font-medium text-white whitespace-nowrap transition-colors"
+                >
+                  <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Word (.docx)
+                </a>
+                <a
                   href={`/api/close/annual?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=pdf`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-4 py-2 text-xs font-medium text-white whitespace-nowrap transition-colors"
                 >
                   <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                  Resumo Anual PDF
+                  Relatório Detalhado Anual (PDF)
                 </a>
                 <a
                   href={`/api/close/annual?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=xlsx`}
@@ -821,18 +918,35 @@ function FechoMultiempresaInner() {
                     {fiscalYear} para lançar o apuramento de 31/12/{fiscalYear}).
                   </p>
                   <div className="flex flex-wrap gap-1.5">
-                    {annualData.periods.map((p: any) => (
-                      <span
-                        key={p.id}
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium border ${
-                          p.status === "CLOSED"
-                            ? "border-slate-300 bg-slate-100 text-slate-700"
-                            : "border-emerald-300 bg-emerald-50 text-emerald-900"
-                        }`}
-                      >
-                        {p.name} ({p.status === "CLOSED" ? "Fechado" : "Aberto"})
-                      </span>
-                    ))}
+                    {annualData.periods.map((p: any) =>
+                      p.status === "CLOSED" ? (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() =>
+                            setReportModal({
+                              kind: "MONTHLY",
+                              companyId: annualCompanyId,
+                              companyName: annualData.company?.name ?? "Empresa",
+                              periodId: p.id,
+                              periodName: p.name,
+                            })
+                          }
+                          title={`Abrir relatório detalhado de fecho de ${p.name} (PDF)`}
+                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium border border-[#C2E7FF] bg-[#F8FAFD] hover:bg-[#E8F0FE] text-[#1A73E8] cursor-pointer"
+                        >
+                          <Printer className="h-3 w-3" aria-hidden="true" />
+                          {p.name} (Fechado · PDF)
+                        </button>
+                      ) : (
+                        <span
+                          key={p.id}
+                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium border border-emerald-300 bg-emerald-50 text-emerald-900"
+                        >
+                          {p.name} (Aberto)
+                        </span>
+                      )
+                    )}
                   </div>
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
@@ -1025,6 +1139,25 @@ function FechoMultiempresaInner() {
                         : `Bloqueado (${annualData.blockersCount} pendência(s))`}
                     </button>
 
+                    {annualData.annualState === "CLOSED" ||
+                    (annualData.summary.periodsOpen === 0 && annualData.periods.length > 0) ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReportModal({
+                            kind: "ANNUAL",
+                            companyId: annualCompanyId,
+                            companyName: annualData.company?.name ?? "Empresa",
+                            fiscalYear,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#1A73E8] hover:bg-[#1557B0] px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                        Imprimir Relatório Detalhado Anual (PDF)
+                      </button>
+                    ) : null}
+
                     {annualData.summary.periodsOpen > 0 && annualData.blockersCount > 0 ? (
                       <button
                         type="button"
@@ -1168,44 +1301,82 @@ function FechoMultiempresaInner() {
                   </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-                  {[
-                    {
-                      title: "Dossiê de Fecho Anual",
-                      pdf: `/api/close/annual?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=pdf`,
-                      xlsx: `/api/close/annual?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=xlsx`,
-                    },
-                    {
-                      title: "Balanço Patrimonial (PGCA)",
-                      pdf: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=balance_sheet&format=pdf`,
-                      xlsx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=balance_sheet&format=xlsx`,
-                    },
-                    {
-                      title: "Demonstração de Resultados",
-                      pdf: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=income_nature&format=pdf`,
-                      xlsx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=income_nature&format=xlsx`,
-                    },
-                    {
-                      title: "Balancete Anual Consolidado",
-                      pdf: `/api/reports/trial-balance?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=pdf`,
-                      xlsx: `/api/reports/trial-balance?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=xlsx`,
-                    },
-                    {
-                      title: "Imposto Industrial (Modelo 1)",
-                      pdf: `/api/fiscal/industrial-tax?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=pdf`,
-                      xlsx: `/api/fiscal/industrial-tax?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=xlsx`,
-                    },
-                    {
-                      title: "Mapa de Inventários (AGT)",
-                      pdf: `/api/fiscal/einvoice-inventory?companyId=${annualCompanyId}&module=inventory&fiscalYear=${fiscalYear}&format=pdf`,
-                      xlsx: `/api/fiscal/einvoice-inventory?companyId=${annualCompanyId}&module=inventory&fiscalYear=${fiscalYear}&format=xlsx`,
-                    },
-                  ].map((doc) => (
+                  {(
+                    [
+                      {
+                        title: "Relatório Detalhado de Fecho Anual",
+                        pdf: `/api/close/annual?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=pdf`,
+                        docx: `/api/close/annual?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=docx`,
+                        xlsx: `/api/close/annual?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=xlsx`,
+                      },
+                      {
+                        title: "Balanço Patrimonial (PGCA)",
+                        pdf: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=balance_sheet&format=pdf`,
+                        docx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=balance_sheet&format=docx`,
+                        xlsx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=balance_sheet&format=xlsx`,
+                      },
+                      {
+                        title: "Demonstração de Resultados",
+                        pdf: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=income_nature&format=pdf`,
+                        docx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=income_nature&format=docx`,
+                        xlsx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=income_nature&format=xlsx`,
+                      },
+                      {
+                        title: "Fluxo de Caixa (Directo)",
+                        pdf: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=cash_flow_direct&format=pdf`,
+                        docx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=cash_flow_direct&format=docx`,
+                        xlsx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=cash_flow_direct&format=xlsx`,
+                      },
+                      {
+                        title: "Fluxo de Caixa (Indirecto)",
+                        pdf: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=cash_flow_indirect&format=pdf`,
+                        docx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=cash_flow_indirect&format=docx`,
+                        xlsx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=cash_flow_indirect&format=xlsx`,
+                      },
+                      {
+                        title: "Notas às Contas Oficiais (PGCA 1–49)",
+                        pdf: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=notes&framework=PGCA&format=pdf`,
+                        docx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=notes&framework=PGCA&format=docx`,
+                        xlsx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=notes&framework=PGCA&format=xlsx`,
+                      },
+                      {
+                        title: "Relatório e Contas Completo (Editável)",
+                        pdf: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=full_package&framework=PGCA&format=pdf`,
+                        docx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=full_package&framework=PGCA&format=docx`,
+                        xlsx: `/api/reports/financial-statements?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&statement=full_package&framework=PGCA&format=xlsx`,
+                      },
+                      {
+                        title: "Balancete Anual Consolidado",
+                        pdf: `/api/reports/trial-balance?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=pdf`,
+                        docx: `/api/reports/trial-balance?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=docx`,
+                        xlsx: `/api/reports/trial-balance?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=xlsx`,
+                      },
+                      {
+                        title: "Imposto Industrial (Modelo 1)",
+                        pdf: `/api/fiscal/industrial-tax?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=pdf`,
+                        xlsx: `/api/fiscal/industrial-tax?companyId=${annualCompanyId}&fiscalYear=${fiscalYear}&format=xlsx`,
+                      },
+                      {
+                        title: "Mapa de Inventários (AGT)",
+                        pdf: `/api/fiscal/einvoice-inventory?companyId=${annualCompanyId}&module=inventory&fiscalYear=${fiscalYear}&format=pdf`,
+                        xlsx: `/api/fiscal/einvoice-inventory?companyId=${annualCompanyId}&module=inventory&fiscalYear=${fiscalYear}&format=xlsx`,
+                      },
+                    ] as Array<{ title: string; pdf: string; docx?: string; xlsx: string }>
+                  ).map((doc) => (
                     <div
                       key={doc.title}
-                      className="rounded-lg border border-[#E8EAED] bg-[#F8F9FA] p-3 flex items-center justify-between gap-2"
+                      className="rounded-lg border border-[#E8EAED] bg-[#F8F9FA] p-3 flex flex-wrap items-center justify-between gap-2"
                     >
                       <span className="font-medium text-[#202124]">{doc.title}</span>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {doc.docx ? (
+                          <a
+                            href={doc.docx}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#C2E7FF] bg-[#E8F0FE] px-2.5 py-1 text-[11px] font-medium text-[#185ABC] hover:bg-[#D2E3FC]"
+                          >
+                            <FileCode2 className="h-3 w-3" /> Word
+                          </a>
+                        ) : null}
                         <a
                           href={doc.pdf}
                           target="_blank"
@@ -1237,6 +1408,7 @@ function FechoMultiempresaInner() {
           )}
         </div>
       ) : null}
+      <CloseReportModal target={reportModal} onClose={() => setReportModal(null)} />
     </div>
   );
 }

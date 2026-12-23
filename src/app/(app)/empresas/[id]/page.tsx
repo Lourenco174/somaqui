@@ -8,9 +8,11 @@ import {
   ArrowLeft,
   Lock,
   Plus,
+  Printer,
   Trash2,
   Unlock,
 } from "lucide-react";
+import { CloseReportModal, type CloseReportTarget } from "@/components/close-report-modal";
 import {
   CompanyChartTab,
   type ChartAccountItem,
@@ -194,6 +196,7 @@ function CompanyDetailInner() {
   const [pEnd, setPEnd] = useState("2026-12-31");
   const [reopenTarget, setReopenTarget] = useState<string | null>(null);
   const [reopenReason, setReopenReason] = useState("");
+  const [reportModal, setReportModal] = useState<CloseReportTarget | null>(null);
   const [overrideTarget, setOverrideTarget] = useState<{ id: string; name: string; blockers: string[] } | null>(null);
   const [overrideReason, setOverrideReason] = useState("");
 
@@ -898,6 +901,15 @@ function CompanyDetailInner() {
                   `Período "${overrideTarget.name}" fechado com autorização excepcional auditada.`
                 );
                 if (ok) {
+                  setReportModal({
+                    kind: "MONTHLY",
+                    companyId,
+                    companyName: data.company.name,
+                    periodId: overrideTarget.id,
+                    periodName: overrideTarget.name,
+                    justClosed: true,
+                    overrideUsed: true,
+                  });
                   setOverrideTarget(null);
                   setOverrideReason("");
                 }
@@ -986,6 +998,23 @@ function CompanyDetailInner() {
                         : "Pronto para movimentos"}
                     </td>
                     <td className="px-5 py-3 text-right space-x-2 whitespace-nowrap">
+                      {p.status === "CLOSED" ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setReportModal({
+                              kind: "MONTHLY",
+                              companyId,
+                              companyName: data.company.name,
+                              periodId: p.id,
+                              periodName: p.name,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#C2E7FF] bg-[#F8FAFD] hover:bg-[#E8F0FE] px-3 py-1.5 text-xs font-medium text-[#1A73E8] cursor-pointer"
+                        >
+                          <Printer className="h-3.5 w-3.5" aria-hidden="true" /> Relatório PDF
+                        </button>
+                      ) : null}
                       {canManage ? (
                         p.status === "OPEN" ? (
                           <>
@@ -1027,6 +1056,14 @@ function CompanyDetailInner() {
                                 setMsg({
                                   type: "ok",
                                   text: `Período "${p.name}" fechado com sucesso.`,
+                                });
+                                setReportModal({
+                                  kind: "MONTHLY",
+                                  companyId,
+                                  companyName: data.company.name,
+                                  periodId: p.id,
+                                  periodName: p.name,
+                                  justClosed: true,
                                 });
                                 await load();
                               }}
@@ -1538,6 +1575,7 @@ function CompanyDetailInner() {
           </div>
         </div>
       ) : null}
+      <CloseReportModal target={reportModal} onClose={() => setReportModal(null)} />
     </div>
   );
 }

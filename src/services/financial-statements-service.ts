@@ -22,11 +22,21 @@ import {
 } from "@/db/schema";
 import { assertCompanyAccess, assertRole, type AuthContext } from "@/lib/auth";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { generateDocxBuffer, type DocxSection } from "@/lib/docx-generator";
 import { formatKz } from "@/lib/money";
 import { generatePdfBuffer, type PdfSection } from "@/lib/pdf-generator";
 import { comparePgcCodes } from "@/lib/pgc-catalog";
 import { recordAudit } from "./audit";
 import { createJournalEntry, reverseJournalEntry } from "./ledger-service";
+import {
+  buildPgcOfficialNoteSpecs,
+  type FinancialNoteCategory,
+  type NoteTable,
+  type NoteTableColumn,
+  type NoteTableRow,
+} from "./pgc-notes-builder";
+
+export type { FinancialNoteCategory, NoteTable, NoteTableColumn, NoteTableRow };
 
 const LEDGER_EFFECTIVE_STATUSES = ["POSTED", "REVERSED"] as const;
 
@@ -154,11 +164,15 @@ export async function getAccountBalanceSnapshots(
     .map((acc) => {
       const openingNetMinor = openingMap.get(acc.id) ?? 0;
       const move = periodMap.get(acc.id) ?? { d: 0, c: 0 };
+      const codeTrim = acc.code.trim();
+      const normalizedClassCode = /^[0-9]/.test(codeTrim)
+        ? codeTrim[0]
+        : (acc.classCode || "").trim()[0] || "";
       return {
         accountId: acc.id,
         code: acc.code,
         name: acc.name,
-        classCode: acc.classCode,
+        classCode: normalizedClassCode,
         type: acc.type,
         openingNetMinor,
         periodDebitMinor: move.d,
@@ -306,55 +320,91 @@ export async function getBalanceSheetReport(
   ]);
 
   const computeSide = (snaps: AccountBalanceSnapshot[]) => {
-    // Activo Não Corrente (líquido de amortizações 18 e provisões 19)
+    // Partição mutuamente exclusiva de todas as contas das Classes 1 a 8 (Decreto n.º 82/01)
+    // Garante sempre: Total Activo === Total Capital Próprio + Passivo
+
+    // ACTIVO NÃO CORRENTE
     const imobCorp = sumByPredicate(
       snaps,
-      (s) => matchesAnyPrefix(s.code, ["11", "18.1", "19.1"]),
+      (s) => matchesAnyPrefix(s.code, ["11", "14.1", "14.7", "18.1"]),
       "DEBIT_NET"
     );
     const imobIncorp = sumByPredicate(
       snaps,
-      (s) => matchesAnyPrefix(s.code, ["12", "18.2", "19.2"]),
+      (s) => matchesAnyPrefix(s.code, ["12", "14.2", "14.8", "18.2"]),
       "DEBIT_NET"
     );
-    const invFin = sumByPredicate(
+    const invFiliais = sumByPredicate(
       snaps,
-      (s) => matchesAnyPrefix(s.code, ["13", "14", "18.3", "19.3", "19.4"]),
+      (s) => matchesAnyPrefix(s.code, ["13.1", "13.2", "19.1", "19.2"]),
+      "DEBIT_NET"
+    );
+    const outrosAtvFin = sumByPredicate(
+      snaps,
+      (s) =>
+        s.classCode === "1" &&
+        !matchesAnyPrefix(s.code, [
+          "11",
+          "12",
+          "14.1",
+          "14.2",
+          "14.7",
+          "14.8",
+          "18.1",
+          "18.2",
+          "13.1",
+          "13.2",
+          "19.1",
+          "19.2",
+        ]),
       "DEBIT_NET"
     );
     const outrosAnc = sumByPredicate(
       snaps,
-      (s) => matchesAnyPrefix(s.code, ["37.1", "37.2", "37.3"]) && s.closingNetMinor > 0,
+      (s) => matchesAnyPrefix(s.code, ["37.1", "37.2"]) && s.closingNetMinor > 0,
       "DEBIT_NET"
     );
 
-    // Activo Corrente (princípio da não compensação)
-    const existencias = sumByPredicate(
-      snaps,
-      (s) => s.classCode === "2",
-      "DEBIT_NET"
-    );
+    // ACTIVO CORRENTE (princípio da não compensação)
+    const existencias = sumByPredicate(snaps, (s) => s.classCode === "2", "DEBIT_NET");
     const contasReceber = sumByPredicate(
       snaps,
       (s) =>
-        (matchesAnyPrefix(s.code, ["31", "32", "34", "35", "36", "37.4", "37.5", "37.6", "37.7", "37.8", "37.9"]) &&
-          s.closingNetMinor > 0) ||
-        matchesAnyPrefix(s.code, ["38"]),
+        matchesAnyPrefix(s.code, ["38"]) ||
+        (s.classCode === "3" &&
+          !matchesAnyPrefix(s.code, ["38", "37.1", "37.2", "37.4"]) &&
+          s.closingNetMinor > 0),
       "DEBIT_NET"
     );
     const disponibilidades = sumByPredicate(
       snaps,
       (s) =>
-        (matchesAnyPrefix(s.code, ["41", "42", "43", "44", "45", "48"]) && s.closingNetMinor > 0) ||
-        matchesAnyPrefix(s.code, ["49"]),
+        matchesAnyPrefix(s.code, ["49"]) ||
+        (s.classCode === "4" && !matchesAnyPrefix(s.code, ["49"]) && s.closingNetMinor > 0),
+      "DEBIT_NET"
+    );
+    const outrosAtvCorrentes = sumByPredicate(
+      snaps,
+      (s) => matchesAnyPrefix(s.code, ["37.4"]) && s.closingNetMinor > 0,
       "DEBIT_NET"
     );
 
-    // Capital Próprio
-    const capital = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["51", "52", "53", "54"]), "CREDIT_NET");
-    const reservas = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["55", "56", "57", "58", "59"]), "CREDIT_NET");
-    const resultadosTransitados = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["81"]), "CREDIT_NET");
-    // Resultado líquido do exercício: se 88 já tiver saldo usa 88 + contas 6/7/82-87 ainda não encerradas
+    // CAPITAL PRÓPRIO
+    const capital = sumByPredicate(
+      snaps,
+      (s) => matchesAnyPrefix(s.code, ["51", "52", "53", "54"]),
+      "CREDIT_NET"
+    );
+    const reservas = sumByPredicate(
+      snaps,
+      (s) => matchesAnyPrefix(s.code, ["55", "56", "57", "58", "59"]),
+      "CREDIT_NET"
+    );
+    const resultadosTransitados = sumByPredicate(
+      snaps,
+      (s) => matchesAnyPrefix(s.code, ["81"]),
+      "CREDIT_NET"
+    );
     const resultadoLiquido = sumByPredicate(
       snaps,
       (s) =>
@@ -364,60 +414,98 @@ export async function getBalanceSheetReport(
       "CREDIT_NET"
     );
 
-    // Passivo Não Corrente
+    // PASSIVO NÃO CORRENTE
     const emprestimosMlp = sumByPredicate(
       snaps,
       (s) => matchesAnyPrefix(s.code, ["33.1", "33.2", "33.3"]) && s.closingNetMinor < 0,
       "CREDIT_NET"
     );
+    const impostosDiferidos = sumByPredicate(
+      snaps,
+      (s) => matchesAnyPrefix(s.code, ["34.1.9"]) && s.closingNetMinor < 0,
+      "CREDIT_NET"
+    );
+    const provisoesPensoes = sumByPredicate(
+      snaps,
+      (s) => matchesAnyPrefix(s.code, ["39.1"]) && s.closingNetMinor < 0,
+      "CREDIT_NET"
+    );
     const provisoesRiscos = sumByPredicate(
       snaps,
-      (s) => matchesAnyPrefix(s.code, ["39"]) && s.closingNetMinor < 0,
+      (s) =>
+        matchesAnyPrefix(s.code, ["39"]) &&
+        !matchesAnyPrefix(s.code, ["39.1"]) &&
+        s.closingNetMinor < 0,
+      "CREDIT_NET"
+    );
+    const outrosPnc = sumByPredicate(
+      snaps,
+      (s) => matchesAnyPrefix(s.code, ["37.1.9"]) && s.closingNetMinor < 0,
       "CREDIT_NET"
     );
 
-    // Passivo Corrente (inclui clientes credores e descobertos bancários sem compensar!)
+    // PASSIVO CORRENTE (sem compensação com saldos devedores)
     const contasPagar = sumByPredicate(
       snaps,
       (s) =>
-        matchesAnyPrefix(s.code, ["31", "32", "34", "35", "36", "37"]) &&
+        s.classCode === "3" &&
+        !matchesAnyPrefix(s.code, ["33", "34.1.9", "37.1.9", "37.5", "37.6", "38", "39"]) &&
         s.closingNetMinor < 0,
       "CREDIT_NET"
     );
     const emprestimosCp = sumByPredicate(
       snaps,
       (s) =>
-        (matchesAnyPrefix(s.code, ["33.4", "33.5", "33.9"]) || matchesAnyPrefix(s.code, ["43", "45"])) &&
+        ((matchesAnyPrefix(s.code, ["33"]) && !matchesAnyPrefix(s.code, ["33.1", "33.2", "33.3"])) ||
+          (s.classCode === "4" && !matchesAnyPrefix(s.code, ["49"]))) &&
         s.closingNetMinor < 0,
       "CREDIT_NET"
     );
+    const outrosPassCorrentes = sumByPredicate(
+      snaps,
+      (s) => matchesAnyPrefix(s.code, ["37.5", "37.6"]) && s.closingNetMinor < 0,
+      "CREDIT_NET"
+    );
 
-    const totalAnc = imobCorp.total + imobIncorp.total + invFin.total + outrosAnc.total;
-    const totalAc = existencias.total + contasReceber.total + disponibilidades.total;
+    const totalAnc =
+      imobCorp.total + imobIncorp.total + invFiliais.total + outrosAtvFin.total + outrosAnc.total;
+    const totalAc =
+      existencias.total + contasReceber.total + disponibilidades.total + outrosAtvCorrentes.total;
     const totalActivo = totalAnc + totalAc;
 
     const totalCp = capital.total + reservas.total + resultadosTransitados.total + resultadoLiquido.total;
-    const totalPnc = emprestimosMlp.total + provisoesRiscos.total;
-    const totalPc = contasPagar.total + emprestimosCp.total;
+    const totalPnc =
+      emprestimosMlp.total +
+      impostosDiferidos.total +
+      provisoesPensoes.total +
+      provisoesRiscos.total +
+      outrosPnc.total;
+    const totalPc = contasPagar.total + emprestimosCp.total + outrosPassCorrentes.total;
     const totalPassivo = totalPnc + totalPc;
     const totalCpPassivo = totalCp + totalPassivo;
 
     return {
       imobCorp,
       imobIncorp,
-      invFin,
+      invFiliais,
+      outrosAtvFin,
       outrosAnc,
       existencias,
       contasReceber,
       disponibilidades,
+      outrosAtvCorrentes,
       capital,
       reservas,
       resultadosTransitados,
       resultadoLiquido,
       emprestimosMlp,
+      impostosDiferidos,
+      provisoesPensoes,
       provisoesRiscos,
+      outrosPnc,
       contasPagar,
       emprestimosCp,
+      outrosPassCorrentes,
       totalAnc,
       totalAc,
       totalActivo,
@@ -434,35 +522,41 @@ export async function getBalanceSheetReport(
   const emptyAgg = (t: number) => ({ total: t, accountIds: [], accountCodes: [] });
 
   const lines: StatementLine[] = [
-    makeLine("ANC", "ACTIVO NÃO CORRENTE", emptyAgg(c.totalAnc), emptyAgg(p.totalAnc), { isSectionHeader: true }),
+    makeLine("ANC", "ACTIVOS NÃO CORRENTES", emptyAgg(c.totalAnc), emptyAgg(p.totalAnc), { isSectionHeader: true }),
     makeLine("ANC.1", "Imobilizações corpóreas (líquidas de amortizações)", c.imobCorp, p.imobCorp, { noteRef: "Nota 4" }),
     makeLine("ANC.2", "Imobilizações incorpóreas (líquidas de amortizações)", c.imobIncorp, p.imobIncorp, { noteRef: "Nota 5" }),
-    makeLine("ANC.3", "Investimentos financeiros e outros activos não correntes", c.invFin, p.invFin, { noteRef: "Nota 6" }),
-    makeLine("ANC.4", "Outros activos não correntes", c.outrosAnc, p.outrosAnc, { noteRef: "Nota 7" }),
+    makeLine("ANC.3", "Investimentos em subsidiárias e associadas", c.invFiliais, p.invFiliais, { noteRef: "Nota 6" }),
+    makeLine("ANC.4", "Outros activos financeiros", c.outrosAtvFin, p.outrosAtvFin, { noteRef: "Nota 7" }),
+    makeLine("ANC.5", "Outros activos não correntes", c.outrosAnc, p.outrosAnc, { noteRef: "Nota 9" }),
     makeLine("ANC.TOT", "Total do Activo Não Corrente", emptyAgg(c.totalAnc), emptyAgg(p.totalAnc), { isSubtotal: true }),
 
-    makeLine("AC", "ACTIVO CORRENTE", emptyAgg(c.totalAc), emptyAgg(p.totalAc), { isSectionHeader: true }),
+    makeLine("AC", "ACTIVOS CORRENTES", emptyAgg(c.totalAc), emptyAgg(p.totalAc), { isSectionHeader: true }),
     makeLine("AC.1", "Existências (líquidas de provisões)", c.existencias, p.existencias, { noteRef: "Nota 8" }),
-    makeLine("AC.2", "Contas a receber (clientes, Estado e adiantamentos devedores)", c.contasReceber, p.contasReceber, { noteRef: "Nota 9" }),
-    makeLine("AC.3", "Disponibilidades (caixa, depósitos à ordem e títulos)", c.disponibilidades, p.disponibilidades, { noteRef: "Nota 10" }),
+    makeLine("AC.2", "Contas a receber (clientes, Estado, pessoal e outros devedores)", c.contasReceber, p.contasReceber, { noteRef: "Nota 9" }),
+    makeLine("AC.3", "Disponibilidades (caixa, depósitos e títulos negociáveis)", c.disponibilidades, p.disponibilidades, { noteRef: "Nota 10" }),
+    makeLine("AC.4", "Outros activos correntes (encargos a repartir)", c.outrosAtvCorrentes, p.outrosAtvCorrentes, { noteRef: "Nota 11" }),
     makeLine("AC.TOT", "Total do Activo Corrente", emptyAgg(c.totalAc), emptyAgg(p.totalAc), { isSubtotal: true }),
     makeLine("ACTIVO", "TOTAL DO ACTIVO", emptyAgg(c.totalActivo), emptyAgg(p.totalActivo), { isTotal: true }),
 
     makeLine("CP", "CAPITAL PRÓPRIO", emptyAgg(c.totalCp), emptyAgg(p.totalCp), { isSectionHeader: true }),
-    makeLine("CP.1", "Capital social e prestações suplementares", c.capital, p.capital, { noteRef: "Nota 11" }),
-    makeLine("CP.2", "Reservas (legais, reavaliação e livres)", c.reservas, p.reservas, { noteRef: "Nota 12" }),
-    makeLine("CP.3", "Resultados transitados", c.resultadosTransitados, p.resultadosTransitados, { noteRef: "Nota 12" }),
-    makeLine("CP.4", "Resultado líquido do período", c.resultadoLiquido, p.resultadoLiquido, { noteRef: "Nota 18" }),
+    makeLine("CP.1", "Capital (social, quotas próprias, prémios e prestações)", c.capital, p.capital, { noteRef: "Nota 12" }),
+    makeLine("CP.2", "Reservas (legais, reavaliação e livres)", c.reservas, p.reservas, { noteRef: "Nota 13" }),
+    makeLine("CP.3", "Resultados transitados", c.resultadosTransitados, p.resultadosTransitados, { noteRef: "Nota 14" }),
+    makeLine("CP.4", "Resultado líquido do exercício", c.resultadoLiquido, p.resultadoLiquido, { noteRef: "Nota 35" }),
     makeLine("CP.TOT", "Total do Capital Próprio", emptyAgg(c.totalCp), emptyAgg(p.totalCp), { isSubtotal: true }),
 
     makeLine("PNC", "PASSIVO NÃO CORRENTE", emptyAgg(c.totalPnc), emptyAgg(p.totalPnc), { isSectionHeader: true }),
-    makeLine("PNC.1", "Empréstimos de médio e longo prazo", c.emprestimosMlp, p.emprestimosMlp, { noteRef: "Nota 13" }),
-    makeLine("PNC.2", "Provisões para outros riscos e encargos", c.provisoesRiscos, p.provisoesRiscos, { noteRef: "Nota 14" }),
+    makeLine("PNC.1", "Empréstimos de médio e longo prazos", c.emprestimosMlp, p.emprestimosMlp, { noteRef: "Nota 15" }),
+    makeLine("PNC.2", "Impostos diferidos", c.impostosDiferidos, p.impostosDiferidos, { noteRef: "Nota 16" }),
+    makeLine("PNC.3", "Provisões para pensões", c.provisoesPensoes, p.provisoesPensoes, { noteRef: "Nota 17" }),
+    makeLine("PNC.4", "Provisões para outros riscos e encargos", c.provisoesRiscos, p.provisoesRiscos, { noteRef: "Nota 18" }),
+    makeLine("PNC.5", "Outros passivos não correntes", c.outrosPnc, p.outrosPnc, { noteRef: "Nota 19" }),
     makeLine("PNC.TOT", "Total do Passivo Não Corrente", emptyAgg(c.totalPnc), emptyAgg(p.totalPnc), { isSubtotal: true }),
 
     makeLine("PC", "PASSIVO CORRENTE", emptyAgg(c.totalPc), emptyAgg(p.totalPc), { isSectionHeader: true }),
-    makeLine("PC.1", "Contas a pagar (fornecedores, Estado, pessoal e clientes credores)", c.contasPagar, p.contasPagar, { noteRef: "Nota 15" }),
-    makeLine("PC.2", "Empréstimos de curto prazo e descobertos bancários", c.emprestimosCp, p.emprestimosCp, { noteRef: "Nota 13" }),
+    makeLine("PC.1", "Contas a pagar (fornecedores, Estado, pessoal e clientes credores)", c.contasPagar, p.contasPagar, { noteRef: "Nota 20" }),
+    makeLine("PC.2", "Empréstimos de curto prazo, parte corrente e descobertos", c.emprestimosCp, p.emprestimosCp, { noteRef: "Nota 15" }),
+    makeLine("PC.3", "Outros passivos correntes (encargos a pagar e proveitos a repartir)", c.outrosPassCorrentes, p.outrosPassCorrentes, { noteRef: "Nota 21" }),
     makeLine("PC.TOT", "Total do Passivo Corrente", emptyAgg(c.totalPc), emptyAgg(p.totalPc), { isSubtotal: true }),
     makeLine("PASSIVO", "Total do Passivo", emptyAgg(c.totalPassivo), emptyAgg(p.totalPassivo), { isSubtotal: true }),
     makeLine("CP_PASSIVO", "TOTAL DO CAPITAL PRÓPRIO E PASSIVO", emptyAgg(c.totalCpPassivo), emptyAgg(p.totalCpPassivo), { isTotal: true }),
@@ -489,6 +583,7 @@ export async function getBalanceSheetReport(
       disponibilidadesMinor: c.disponibilidades.total,
       contasReceberMinor: c.contasReceber.total,
       contasPagarMinor: c.contasPagar.total,
+      outrosAncMinor: c.outrosAnc.total,
     },
   };
 }
@@ -529,46 +624,76 @@ export async function getIncomeStatementReport(
   const calc = (snaps: AccountBalanceSnapshot[]) => {
     const vendas = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["61"]), "PERIOD_CREDIT_NET");
     const servicos = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["62"]), "PERIOD_CREDIT_NET");
-    const outrosProvOp = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["63", "64", "65"]), "PERIOD_CREDIT_NET");
+    const outrosProvOp = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["63"]), "PERIOD_CREDIT_NET");
+    const varProd = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["64"]), "PERIOD_CREDIT_NET");
+    const trabPropria = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["65"]), "PERIOD_CREDIT_NET");
     const cmvmc = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["71"]), "PERIOD_DEBIT_NET");
     const pessoal = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["72"]), "PERIOD_DEBIT_NET");
     const amortizacoes = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["73"]), "PERIOD_DEBIT_NET");
     const outrosCustosOp = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["75"]), "PERIOD_DEBIT_NET");
-    const finProv = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["66", "67"]), "PERIOD_CREDIT_NET");
-    const finCust = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["76", "77"]), "PERIOD_DEBIT_NET");
-    const naoOpProv = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["68", "69"]), "PERIOD_CREDIT_NET");
-    const naoOpCust = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["78", "79"]), "PERIOD_DEBIT_NET");
-    const impostoLucro = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["87"]), "PERIOD_DEBIT_NET");
+    const finProv66 = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["66"]), "PERIOD_CREDIT_NET");
+    const finCust76 = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["76"]), "PERIOD_DEBIT_NET");
+    const filProv67 = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["67"]), "PERIOD_CREDIT_NET");
+    const filCust77 = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["77"]), "PERIOD_DEBIT_NET");
+    const nopProv68 = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["68"]), "PERIOD_CREDIT_NET");
+    const nopCust78 = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["78"]), "PERIOD_DEBIT_NET");
+    const extProv69 = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["69"]), "PERIOD_CREDIT_NET");
+    const extCust79 = sumByPredicate(snaps, (s) => matchesAnyPrefix(s.code, ["79"]), "PERIOD_DEBIT_NET");
+    const impostoCorr = sumByPredicate(
+      snaps,
+      (s) => matchesAnyPrefix(s.code, ["87"]) && !matchesAnyPrefix(s.code, ["87.2"]),
+      "PERIOD_DEBIT_NET"
+    );
+    const impostoExt = sumByPredicate(
+      snaps,
+      (s) => matchesAnyPrefix(s.code, ["87.2"]),
+      "PERIOD_DEBIT_NET"
+    );
 
     const volumeNegocios = vendas.total + servicos.total;
+    const totalProvOp = volumeNegocios + outrosProvOp.total + varProd.total + trabPropria.total;
     const margemBruta = volumeNegocios - cmvmc.total;
-    const ebit = volumeNegocios + outrosProvOp.total - cmvmc.total - pessoal.total - amortizacoes.total - outrosCustosOp.total;
+    const ebit = totalProvOp - cmvmc.total - pessoal.total - amortizacoes.total - outrosCustosOp.total;
     const ebitda = ebit + amortizacoes.total;
-    const resFin = finProv.total - finCust.total;
-    const resNaoOp = naoOpProv.total - naoOpCust.total;
-    const rai = ebit + resFin + resNaoOp;
-    const rl = rai - impostoLucro.total;
+    const resFin = finProv66.total - finCust76.total;
+    const resFil = filProv67.total - filCust77.total;
+    const resNop = nopProv68.total - nopCust78.total;
+    const rai = ebit + resFin + resFil + resNop;
+    const resExtLiq = extProv69.total - extCust79.total - impostoExt.total;
+    const impostoLucroTotal = impostoCorr.total + impostoExt.total;
+    const rl = rai - impostoCorr.total + resExtLiq;
 
     return {
       vendas,
       servicos,
       outrosProvOp,
+      varProd,
+      trabPropria,
       cmvmc,
       pessoal,
       amortizacoes,
       outrosCustosOp,
-      finProv,
-      finCust,
-      naoOpProv,
-      naoOpCust,
-      impostoLucro,
+      finProv66,
+      finCust76,
+      filProv67,
+      filCust77,
+      nopProv68,
+      nopCust78,
+      extProv69,
+      extCust79,
+      impostoCorr,
+      impostoExt,
       volumeNegocios,
+      totalProvOp,
       margemBruta,
       ebit,
       ebitda,
       resFin,
-      resNaoOp,
+      resFil,
+      resNop,
+      resExtLiq,
       rai,
+      impostoLucroTotal,
       rl,
     };
   };
@@ -584,31 +709,38 @@ export async function getIncomeStatementReport(
   const lines: StatementLine[] =
     mode === "NATURE"
       ? [
-          makeLine("DR.61", "Vendas de mercadorias e produtos", c.vendas, p.vendas, { noteRef: "Nota 16" }),
-          makeLine("DR.62", "Prestações de serviços", c.servicos, p.servicos, { noteRef: "Nota 16" }),
-          makeLine("DR.63", "Outros proveitos operacionais e subsídios", c.outrosProvOp, p.outrosProvOp),
-          makeLine("DR.71", "(-) Custo das mercadorias vendidas e matérias consumidas", agg(-c.cmvmc.total, c.cmvmc.accountIds, c.cmvmc.accountCodes), agg(-p.cmvmc.total, p.cmvmc.accountIds, p.cmvmc.accountCodes)),
-          makeLine("DR.72", "(-) Custos com o pessoal", agg(-c.pessoal.total, c.pessoal.accountIds, c.pessoal.accountCodes), agg(-p.pessoal.total, p.pessoal.accountIds, p.pessoal.accountCodes), { noteRef: "Nota 17" }),
-          makeLine("DR.73", "(-) Amortizações e reintegrações", agg(-c.amortizacoes.total, c.amortizacoes.accountIds, c.amortizacoes.accountCodes), agg(-p.amortizacoes.total, p.amortizacoes.accountIds, p.amortizacoes.accountCodes)),
-          makeLine("DR.75", "(-) Outros custos e perdas operacionais", agg(-c.outrosCustosOp.total, c.outrosCustosOp.accountIds, c.outrosCustosOp.accountCodes), agg(-p.outrosCustosOp.total, p.outrosCustosOp.accountIds, p.outrosCustosOp.accountCodes)),
+          makeLine("DR.61", "Vendas de mercadorias e produtos", c.vendas, p.vendas, { noteRef: "Nota 22" }),
+          makeLine("DR.62", "Prestações de serviços", c.servicos, p.servicos, { noteRef: "Nota 23" }),
+          makeLine("DR.63", "Outros proveitos operacionais e subsídios", c.outrosProvOp, p.outrosProvOp, { noteRef: "Nota 24" }),
+          makeLine("DR.64", "Variações nos produtos acabados e em vias de fabrico", c.varProd, p.varProd, { noteRef: "Nota 25" }),
+          makeLine("DR.65", "Trabalhos para a própria empresa", c.trabPropria, p.trabPropria, { noteRef: "Nota 26" }),
+          makeLine("DR.71", "(-) Custo das mercadorias vendidas e matérias consumidas", agg(-c.cmvmc.total, c.cmvmc.accountIds, c.cmvmc.accountCodes), agg(-p.cmvmc.total, p.cmvmc.accountIds, p.cmvmc.accountCodes), { noteRef: "Nota 27" }),
+          makeLine("DR.72", "(-) Custos com o pessoal", agg(-c.pessoal.total, c.pessoal.accountIds, c.pessoal.accountCodes), agg(-p.pessoal.total, p.pessoal.accountIds, p.pessoal.accountCodes), { noteRef: "Nota 28" }),
+          makeLine("DR.73", "(-) Amortizações e reintegrações", agg(-c.amortizacoes.total, c.amortizacoes.accountIds, c.amortizacoes.accountCodes), agg(-p.amortizacoes.total, p.amortizacoes.accountIds, p.amortizacoes.accountCodes), { noteRef: "Nota 29" }),
+          makeLine("DR.75", "(-) Outros custos e perdas operacionais", agg(-c.outrosCustosOp.total, c.outrosCustosOp.accountIds, c.outrosCustosOp.accountCodes), agg(-p.outrosCustosOp.total, p.outrosCustosOp.accountIds, p.outrosCustosOp.accountCodes), { noteRef: "Nota 30" }),
           makeLine("DR.EBITDA", "EBITDA (Resultados Operacionais antes de Amortizações)", agg(c.ebitda), agg(p.ebitda), { isSubtotal: true }),
           makeLine("DR.EBIT", "Resultados Operacionais (EBIT)", agg(c.ebit), agg(p.ebit), { isSubtotal: true }),
-          makeLine("DR.FIN", "Resultados financeiros líquidos (66/67 - 76/77)", agg(c.resFin, [...c.finProv.accountIds, ...c.finCust.accountIds], [...c.finProv.accountCodes, ...c.finCust.accountCodes]), agg(p.resFin)),
-          makeLine("DR.NOP", "Outros resultados não operacionais e extraordinários", agg(c.resNaoOp, [...c.naoOpProv.accountIds, ...c.naoOpCust.accountIds], [...c.naoOpProv.accountCodes, ...c.naoOpCust.accountCodes]), agg(p.resNaoOp)),
-          makeLine("DR.RAI", "Resultado Antes de Impostos (RAI)", agg(c.rai), agg(p.rai), { isSubtotal: true }),
-          makeLine("DR.87", "(-) Imposto sobre os lucros (Imposto Industrial)", agg(-c.impostoLucro.total, c.impostoLucro.accountIds, c.impostoLucro.accountCodes), agg(-p.impostoLucro.total, p.impostoLucro.accountIds, p.impostoLucro.accountCodes)),
-          makeLine("DR.RL", "RESULTADO LÍQUIDO DO PERÍODO", agg(c.rl), agg(p.rl), { isTotal: true }),
+          makeLine("DR.FIN", "Resultados financeiros líquidos (66 - 76)", agg(c.resFin, [...c.finProv66.accountIds, ...c.finCust76.accountIds], [...c.finProv66.accountCodes, ...c.finCust76.accountCodes]), agg(p.resFin), { noteRef: "Nota 31" }),
+          makeLine("DR.FIL", "Resultados de filiais e associadas (67 - 77)", agg(c.resFil, [...c.filProv67.accountIds, ...c.filCust77.accountIds], [...c.filProv67.accountCodes, ...c.filCust77.accountCodes]), agg(p.resFil), { noteRef: "Nota 32" }),
+          makeLine("DR.NOP", "Resultados não operacionais (68 - 78)", agg(c.resNop, [...c.nopProv68.accountIds, ...c.nopCust78.accountIds], [...c.nopProv68.accountCodes, ...c.nopCust78.accountCodes]), agg(p.resNop), { noteRef: "Nota 33" }),
+          makeLine("DR.RAI", "Resultados Antes de Impostos (RAI)", agg(c.rai), agg(p.rai), { isSubtotal: true }),
+          makeLine("DR.87", "(-) Imposto sobre o rendimento — actividades correntes", agg(-c.impostoCorr.total, c.impostoCorr.accountIds, c.impostoCorr.accountCodes), agg(-p.impostoCorr.total, p.impostoCorr.accountIds, p.impostoCorr.accountCodes), { noteRef: "Nota 35" }),
+          makeLine("DR.EXT", "Resultados extraordinários líquidos (69 - 79 - 87.2)", agg(c.resExtLiq, [...c.extProv69.accountIds, ...c.extCust79.accountIds, ...c.impostoExt.accountIds], [...c.extProv69.accountCodes, ...c.extCust79.accountCodes, ...c.impostoExt.accountCodes]), agg(p.resExtLiq), { noteRef: "Nota 34" }),
+          makeLine("DR.RL", "RESULTADO LÍQUIDO DO EXERCÍCIO", agg(c.rl), agg(p.rl), { isTotal: true }),
         ]
       : [
-          makeLine("DRF.VN", "Vendas e prestações de serviços", agg(c.volumeNegocios, [...c.vendas.accountIds, ...c.servicos.accountIds], [...c.vendas.accountCodes, ...c.servicos.accountCodes]), agg(p.volumeNegocios)),
-          makeLine("DRF.CMV", "(-) Custo das vendas", agg(-c.cmvmc.total, c.cmvmc.accountIds, c.cmvmc.accountCodes), agg(-p.cmvmc.total)),
+          makeLine("DRF.VN", "Vendas e prestações de serviços", agg(c.volumeNegocios, [...c.vendas.accountIds, ...c.servicos.accountIds], [...c.vendas.accountCodes, ...c.servicos.accountCodes]), agg(p.volumeNegocios), { noteRef: "Nota 22" }),
+          makeLine("DRF.CMV", "(-) Custo das vendas", agg(-c.cmvmc.total, c.cmvmc.accountIds, c.cmvmc.accountCodes), agg(-p.cmvmc.total), { noteRef: "Nota 27" }),
           makeLine("DRF.MB", "Margem Bruta", agg(c.margemBruta), agg(p.margemBruta), { isSubtotal: true }),
-          makeLine("DRF.OP", "Outros proveitos operacionais", c.outrosProvOp, p.outrosProvOp),
-          makeLine("DRF.ADM", "(-) Custos administrativos, pessoal, distribuição e amortizações", agg(-(c.pessoal.total + c.amortizacoes.total + c.outrosCustosOp.total), [...c.pessoal.accountIds, ...c.amortizacoes.accountIds, ...c.outrosCustosOp.accountIds], [...c.pessoal.accountCodes, ...c.amortizacoes.accountCodes, ...c.outrosCustosOp.accountCodes]), agg(-(p.pessoal.total + p.amortizacoes.total + p.outrosCustosOp.total))),
+          makeLine("DRF.OP", "Outros proveitos operacionais, variações e trabalhos próprios", agg(c.outrosProvOp.total + c.varProd.total + c.trabPropria.total), agg(p.outrosProvOp.total + p.varProd.total + p.trabPropria.total), { noteRef: "Nota 24" }),
+          makeLine("DRF.ADM", "(-) Custos administrativos, pessoal, distribuição e amortizações", agg(-(c.pessoal.total + c.amortizacoes.total + c.outrosCustosOp.total), [...c.pessoal.accountIds, ...c.amortizacoes.accountIds, ...c.outrosCustosOp.accountIds], [...c.pessoal.accountCodes, ...c.amortizacoes.accountCodes, ...c.outrosCustosOp.accountCodes]), agg(-(p.pessoal.total + p.amortizacoes.total + p.outrosCustosOp.total)), { noteRef: "Nota 28" }),
           makeLine("DRF.EBIT", "Resultados Operacionais", agg(c.ebit), agg(p.ebit), { isSubtotal: true }),
-          makeLine("DRF.FIN", "Resultados financeiros e não operacionais", agg(c.resFin + c.resNaoOp), agg(p.resFin + p.resNaoOp)),
-          makeLine("DRF.87", "(-) Imposto sobre os lucros", agg(-c.impostoLucro.total, c.impostoLucro.accountIds, c.impostoLucro.accountCodes), agg(-p.impostoLucro.total)),
-          makeLine("DRF.RL", "RESULTADO LÍQUIDO DO PERÍODO", agg(c.rl), agg(p.rl), { isTotal: true }),
+          makeLine("DRF.FIN", "Resultados financeiros líquidos", agg(c.resFin), agg(p.resFin), { noteRef: "Nota 31" }),
+          makeLine("DRF.FIL", "Resultados de filiais e associadas", agg(c.resFil), agg(p.resFil), { noteRef: "Nota 32" }),
+          makeLine("DRF.NOP", "Resultados não operacionais", agg(c.resNop), agg(p.resNop), { noteRef: "Nota 33" }),
+          makeLine("DRF.87", "(-) Imposto sobre o rendimento — correntes", agg(-c.impostoCorr.total, c.impostoCorr.accountIds, c.impostoCorr.accountCodes), agg(-p.impostoCorr.total), { noteRef: "Nota 35" }),
+          makeLine("DRF.EXT", "Resultados extraordinários líquidos", agg(c.resExtLiq), agg(p.resExtLiq), { noteRef: "Nota 34" }),
+          makeLine("DRF.RL", "RESULTADO LÍQUIDO DO EXERCÍCIO", agg(c.rl), agg(p.rl), { isTotal: true }),
         ];
 
   return {
@@ -627,11 +759,12 @@ export async function getIncomeStatementReport(
     lines,
     summary: {
       volumeNegociosMinor: c.volumeNegocios,
+      totalProveitosOperacionaisMinor: c.totalProvOp,
       margemBrutaMinor: c.margemBruta,
       ebitdaMinor: c.ebitda,
       ebitMinor: c.ebit,
       raiMinor: c.rai,
-      impostoLucroMinor: c.impostoLucro.total,
+      impostoLucroMinor: c.impostoLucroTotal,
       resultadoLiquidoMinor: c.rl,
       pessoalMinor: c.pessoal.total,
       margemLiquidaPct:
@@ -640,8 +773,18 @@ export async function getIncomeStatementReport(
   };
 }
 
+const CASH_EQUIV_PREFIXES = ["42", "43", "44", "45", "48"];
+
+function isCashEquivCode(code: string): boolean {
+  return matchesAnyPrefix(code, CASH_EQUIV_PREFIXES);
+}
+
 /**
- * 3. Demonstração de Fluxos de Caixa (DFC) — Método Directo e Indirecto
+ * 3. Demonstração de Fluxos de Caixa (DFC) — Método Directo e Indirecto (Decreto n.º 82/01)
+ * - Caixa e equivalentes: contas 42, 43, 44, 45 e 48 (Nota 47)
+ * - Comparativo real N vs N-1
+ * - Reconciliação algébrica exacta no Método Indirecto (diff = 0)
+ * - Classificação multi-linha exacta no Método Directo (IVA liquidado/dedutível acompanha a operação)
  */
 export async function getCashFlowReport(
   db: AppDb,
@@ -664,50 +807,143 @@ export async function getCashFlowReport(
     params.fiscalYear
   );
 
-  const [curSnaps, dr] = await Promise.all([
+  const [curSnaps, priSnaps, curNoClose, priNoClose] = await Promise.all([
     getAccountBalanceSnapshots(db, ctx.workspace.id, params.companyId, ctxRange.startDate, ctxRange.endDate),
-    getIncomeStatementReport(db, ctx, {
-      companyId: params.companyId,
-      periodId: params.periodId,
-      fiscalYear: params.fiscalYear,
-      mode: "NATURE",
+    getAccountBalanceSnapshots(db, ctx.workspace.id, params.companyId, ctxRange.priorStartDate, ctxRange.priorEndDate),
+    getAccountBalanceSnapshots(db, ctx.workspace.id, params.companyId, ctxRange.startDate, ctxRange.endDate, {
+      excludeClosingEntries: true,
+    }),
+    getAccountBalanceSnapshots(db, ctx.workspace.id, params.companyId, ctxRange.priorStartDate, ctxRange.priorEndDate, {
+      excludeClosingEntries: true,
     }),
   ]);
 
-  const cashSnaps = curSnaps.filter((s) => matchesAnyPrefix(s.code, ["43", "45"]));
+  const cashSnaps = curSnaps.filter((s) => isCashEquivCode(s.code));
   const openingCashMinor = cashSnaps.reduce((s, a) => s + a.openingNetMinor, 0);
   const closingCashMinor = cashSnaps.reduce((s, a) => s + a.closingNetMinor, 0);
   const netCashVariationMinor = closingCashMinor - openingCashMinor;
 
-  const deltaFor = (pred: (s: AccountBalanceSnapshot) => boolean) =>
-    curSnaps.filter(pred).reduce((sum, s) => sum + (s.closingNetMinor - s.openingNetMinor), 0);
+  const priCashSnaps = priSnaps.filter((s) => isCashEquivCode(s.code));
+  const priOpeningCashMinor = priCashSnaps.reduce((s, a) => s + a.openingNetMinor, 0);
+  const priClosingCashMinor = priCashSnaps.reduce((s, a) => s + a.closingNetMinor, 0);
+  const priNetCashVariationMinor = priClosingCashMinor - priOpeningCashMinor;
 
-  if (method === "INDIRECT") {
-    const rl = dr.summary.resultadoLiquidoMinor;
-    const amort = curSnaps
-      .filter((s) => matchesAnyPrefix(s.code, ["73"]))
-      .reduce((s, a) => s + (a.periodDebitMinor - a.periodCreditMinor), 0);
-    const varExistencias = -deltaFor((s) => s.classCode === "2");
-    const varClientes = -deltaFor((s) => matchesAnyPrefix(s.code, ["31"]));
-    const varFornecedoresEstadoOutros = -deltaFor((s) =>
-      matchesAnyPrefix(s.code, ["32", "34", "35", "36", "37", "38", "39"])
-    );
-    const fluxoOperacional = rl + amort + varExistencias + varClientes + varFornecedoresEstadoOutros;
-    const fluxoInvestimento = -deltaFor((s) => matchesAnyPrefix(s.code, ["11", "12", "13", "14"]));
-    const fluxoFinanciamento = -deltaFor((s) => matchesAnyPrefix(s.code, ["33", "51", "52", "53", "54", "55", "56"]));
-    const totalFluxos = fluxoOperacional + fluxoInvestimento + fluxoFinanciamento;
+  const cashBreakdown = cashSnaps
+    .filter((s) => s.openingNetMinor !== 0 || s.closingNetMinor !== 0 || s.periodDebitMinor !== 0 || s.periodCreditMinor !== 0)
+    .map((s) => ({
+      code: s.code,
+      name: s.name,
+      openingMinor: s.openingNetMinor,
+      variationMinor: s.closingNetMinor - s.openingNetMinor,
+      closingMinor: s.closingNetMinor,
+    }))
+    .sort((a, b) => comparePgcCodes(a.code, b.code));
 
-    const line = (code: string, label: string, val: number, extra: Partial<StatementLine> = {}): StatementLine => ({
+  const cfLine = (
+    code: string,
+    label: string,
+    curVal: number,
+    priVal: number,
+    extra: Partial<StatementLine> = {}
+  ): StatementLine => {
+    const { variationMinor, variationPct } = calcVar(curVal, priVal);
+    return {
       code,
       label,
-      currentMinor: val,
-      priorMinor: 0,
-      variationMinor: val,
-      variationPct: null,
+      currentMinor: curVal,
+      priorMinor: priVal,
+      variationMinor,
+      variationPct,
       accountIds: [],
       accountCodes: [],
       ...extra,
-    });
+    };
+  };
+
+  if (method === "INDIRECT") {
+    const computeIndirect = (snaps: AccountBalanceSnapshot[], noCloseSnaps: AccountBalanceSnapshot[]) => {
+      const delta = (pred: (s: AccountBalanceSnapshot) => boolean) =>
+        snaps.filter(pred).reduce((sum, s) => sum + (s.closingNetMinor - s.openingNetMinor), 0);
+      const periodDebit = (pred: (s: AccountBalanceSnapshot) => boolean) =>
+        noCloseSnaps.filter(pred).reduce((sum, s) => sum + (s.periodDebitMinor - s.periodCreditMinor), 0);
+      const periodCredit = (pred: (s: AccountBalanceSnapshot) => boolean) =>
+        noCloseSnaps.filter(pred).reduce((sum, s) => sum + (s.periodCreditMinor - s.periodDebitMinor), 0);
+
+      const rl = periodCredit(
+        (s) => s.classCode === "6" || s.classCode === "7" || matchesAnyPrefix(s.code, ["82", "83", "84", "85", "86", "87"])
+      );
+      const impostoCorr = periodDebit((s) => matchesAnyPrefix(s.code, ["87"]) && !matchesAnyPrefix(s.code, ["87.2"]));
+      const impostoExt = periodDebit((s) => matchesAnyPrefix(s.code, ["87.2"]));
+      const impostoLucro = impostoCorr + impostoExt;
+      const resExtAntesImp = periodCredit((s) => matchesAnyPrefix(s.code, ["69", "79"]));
+      const resExt = resExtAntesImp - impostoExt;
+      const rai = rl + impostoLucro - resExt;
+
+      const amort = periodDebit((s) => matchesAnyPrefix(s.code, ["73", "76.4", "78.2"])) - periodCredit((s) => matchesAnyPrefix(s.code, ["68.2"]));
+      const provisoesInv = periodDebit((s) => matchesAnyPrefix(s.code, ["76.5"])) - periodCredit((s) => matchesAnyPrefix(s.code, ["66.7"]));
+
+      const varExistencias = -delta((s) => s.classCode === "2");
+      const varClientes = -delta((s) => matchesAnyPrefix(s.code, ["31", "37.3", "37.4", "38"]));
+      const varFornEstadoOutros = -delta(
+        (s) =>
+          s.classCode === "3" &&
+          !matchesAnyPrefix(s.code, ["31", "33", "34.1", "37.1", "37.2", "37.3", "37.4", "38"])
+      );
+      const impostosLucrosPagos = -impostoLucro - delta((s) => matchesAnyPrefix(s.code, ["34.1"]));
+      const fluxoOperacional =
+        rai + amort + provisoesInv + varExistencias + varClientes + varFornEstadoOutros + impostosLucrosPagos + resExt;
+
+      // Investimento (partição complementar de Classe 1, 37.1/37.2 e Classe 4 não-caixa)
+      const amortCorp = periodDebit((s) => matchesAnyPrefix(s.code, ["73.1"]));
+      const amortIncorp = periodDebit((s) => matchesAnyPrefix(s.code, ["73.2"]));
+      const invCorp = -delta((s) => matchesAnyPrefix(s.code, ["11", "14.1", "14.7", "18.1", "37.1", "37.2"])) - amortCorp;
+      const invIncorp = -delta((s) => matchesAnyPrefix(s.code, ["12", "14.2", "14.8", "18.2"])) - amortIncorp;
+      const invFinOutros =
+        -delta(
+          (s) =>
+            (s.classCode === "1" && !matchesAnyPrefix(s.code, ["11", "12", "14.1", "14.2", "14.7", "14.8", "18.1", "18.2"])) ||
+            (s.classCode === "4" && !isCashEquivCode(s.code))
+        ) -
+        (amort - amortCorp - amortIncorp) -
+        provisoesInv;
+      const fluxoInvestimento = invCorp + invIncorp + invFinOutros;
+
+      // Financiamento (empréstimos 33, capital/reservas Classe 5 e resultados transitados/dividendos)
+      const finEmprestimos = -delta((s) => matchesAnyPrefix(s.code, ["33"]));
+      const finCapital = -delta((s) => s.classCode === "5");
+      const finDividendosOutros = -(
+        delta((s) => matchesAnyPrefix(s.code, ["81", "89"])) +
+        delta((s) => s.classCode === "6" || s.classCode === "7" || matchesAnyPrefix(s.code, ["82", "83", "84", "85", "86", "87", "88"])) +
+        rl
+      );
+      const fluxoFinanciamento = finEmprestimos + finCapital + finDividendosOutros;
+
+      const totalFluxos = fluxoOperacional + fluxoInvestimento + fluxoFinanciamento;
+      return {
+        rai,
+        amort,
+        provisoesInv,
+        varExistencias,
+        varClientes,
+        varFornEstadoOutros,
+        impostosLucrosPagos,
+        resExt,
+        fluxoOperacional,
+        invCorp,
+        invIncorp,
+        invFinOutros,
+        fluxoInvestimento,
+        finEmprestimos,
+        finCapital,
+        finDividendosOutros,
+        fluxoFinanciamento,
+        totalFluxos,
+      };
+    };
+
+    const c = computeIndirect(curSnaps, curNoClose);
+    const p = computeIndirect(priSnaps, priNoClose);
+    const diff = netCashVariationMinor - c.totalFluxos;
 
     return {
       statement: "CASH_FLOW_INDIRECT" as const,
@@ -717,101 +953,208 @@ export async function getCashFlowReport(
       periodLabel: ctxRange.periodLabel,
       startDate: ctxRange.startDate,
       endDate: ctxRange.endDate,
+      priorRange: `${ctxRange.priorStartDate} a ${ctxRange.priorEndDate}`,
       unit: params.unit ?? "AOA",
+      cashBreakdown,
       lines: [
-        line("DFC.OP", "FLUXOS DE CAIXA DAS ACTIVIDADES OPERACIONAIS", fluxoOperacional, { isSectionHeader: true }),
-        line("DFC.OP.1", "Resultado líquido do período", rl),
-        line("DFC.OP.2", "(+) Ajustamento por amortizações e reintegrações (73)", amort),
-        line("DFC.OP.3", "Variação de existências (Classe 2)", varExistencias),
-        line("DFC.OP.4", "Variação de contas a receber de clientes (31)", varClientes),
-        line("DFC.OP.5", "Variação de fornecedores, Estado e outros devedores/credores", varFornecedoresEstadoOutros),
-        line("DFC.OP.TOT", "Fluxo Líquido das Actividades Operacionais", fluxoOperacional, { isSubtotal: true }),
-        line("DFC.INV.TOT", "Fluxo Líquido das Actividades de Investimento (Classe 1)", fluxoInvestimento, { isSubtotal: true }),
-        line("DFC.FIN.TOT", "Fluxo Líquido das Actividades de Financiamento (33 e Classe 5)", fluxoFinanciamento, { isSubtotal: true }),
-        line("DFC.VAR", "Variação Líquida de Caixa e Equivalentes", totalFluxos, { isTotal: true }),
-        line("DFC.OPEN", "Caixa e equivalentes no início do período (43 + 45)", openingCashMinor),
-        line("DFC.CLOSE", "Caixa e equivalentes no fim do período (43 + 45)", closingCashMinor, { isTotal: true }),
+        cfLine("DFC.OP", "FLUXOS DE CAIXA DAS ACTIVIDADES OPERACIONAIS", c.fluxoOperacional, p.fluxoOperacional, { isSectionHeader: true }),
+        cfLine("DFC.OP.1", "Resultado antes de impostos e rubricas extraordinárias", c.rai, p.rai),
+        cfLine("DFC.OP.2", "(+) Amortizações e reintegrações (73 / 76.4 / 78.2)", c.amort, p.amort, { noteRef: "Nota 29" }),
+        cfLine("DFC.OP.3", "(+) Provisões para aplicações financeiras (76.5 / 66.7)", c.provisoesInv, p.provisoesInv),
+        cfLine("DFC.OP.4", "Variação de existências (Classe 2)", c.varExistencias, p.varExistencias, { noteRef: "Nota 8" }),
+        cfLine("DFC.OP.5", "Variação de clientes e outros activos operacionais (31, 37.3, 37.4, 38)", c.varClientes, p.varClientes, { noteRef: "Nota 9" }),
+        cfLine("DFC.OP.6", "Variação de fornecedores, Estado e outros passivos operacionais", c.varFornEstadoOutros, p.varFornEstadoOutros, { noteRef: "Nota 20" }),
+        cfLine("DFC.OP.7", "Impostos sobre os lucros pagos (87 / 34.1)", c.impostosLucrosPagos, p.impostosLucrosPagos, { noteRef: "Nota 35" }),
+        cfLine("DFC.OP.8", "Rubricas extraordinárias líquidas (69 / 79)", c.resExt, p.resExt, { noteRef: "Nota 34" }),
+        cfLine("DFC.OP.TOT", "Caixa líquida proveniente das actividades operacionais", c.fluxoOperacional, p.fluxoOperacional, { isSubtotal: true }),
+
+        cfLine("DFC.INV", "FLUXOS DE CAIXA DAS ACTIVIDADES DE INVESTIMENTO", c.fluxoInvestimento, p.fluxoInvestimento, { isSectionHeader: true }),
+        cfLine("DFC.INV.1", "Imobilizações corpóreas (aquisições / alienações)", c.invCorp, p.invCorp, { noteRef: "Nota 4" }),
+        cfLine("DFC.INV.2", "Imobilizações incorpóreas (aquisições / alienações)", c.invIncorp, p.invIncorp, { noteRef: "Nota 5" }),
+        cfLine("DFC.INV.3", "Investimentos financeiros, filiais e títulos", c.invFinOutros, p.invFinOutros, { noteRef: "Notas 45, 46" }),
+        cfLine("DFC.INV.TOT", "Caixa líquida usada nas actividades de investimento", c.fluxoInvestimento, p.fluxoInvestimento, { isSubtotal: true }),
+
+        cfLine("DFC.FIN", "FLUXOS DE CAIXA DAS ACTIVIDADES DE FINANCIAMENTO", c.fluxoFinanciamento, p.fluxoFinanciamento, { isSectionHeader: true }),
+        cfLine("DFC.FIN.1", "Empréstimos obtidos / (reembolsados) (33)", c.finEmprestimos, p.finEmprestimos, { noteRef: "Nota 15" }),
+        cfLine("DFC.FIN.2", "Aumentos / (reduções) de capital e reservas (Classe 5)", c.finCapital, p.finCapital, { noteRef: "Nota 12" }),
+        cfLine("DFC.FIN.3", "Dividendos pagos e outros movimentos de capital próprio (81/89)", c.finDividendosOutros, p.finDividendosOutros),
+        cfLine("DFC.FIN.TOT", "Caixa líquida proveniente / usada no financiamento", c.fluxoFinanciamento, p.fluxoFinanciamento, { isSubtotal: true }),
+
+        cfLine("DFC.VAR", "Aumento / (diminuição) líquido de caixa e equivalentes", c.totalFluxos, p.totalFluxos, { isTotal: true }),
+        cfLine("DFC.OPEN", "Caixa e equivalentes no início do período", openingCashMinor, priOpeningCashMinor, { noteRef: "Notas 43, 47" }),
+        cfLine("DFC.CLOSE", "Caixa e equivalentes no fim do período", closingCashMinor, priClosingCashMinor, { isTotal: true, noteRef: "Notas 43, 47" }),
       ],
       summary: {
         openingCashMinor,
         closingCashMinor,
         netCashVariationMinor,
-        fluxoOperacionalMinor: fluxoOperacional,
-        fluxoInvestimentoMinor: fluxoInvestimento,
-        fluxoFinanciamentoMinor: fluxoFinanciamento,
-        reconciliationDiffMinor: netCashVariationMinor - totalFluxos,
+        fluxoOperacionalMinor: c.fluxoOperacional,
+        fluxoInvestimentoMinor: c.fluxoInvestimento,
+        fluxoFinanciamentoMinor: c.fluxoFinanciamento,
+        reconciliationDiffMinor: diff,
+        isReconciled: diff === 0,
       },
     };
   }
 
-  // Método Directo: analisa os lançamentos publicados que movimentam contas 43/45 e classifica pela contrapartida
-  const entriesInRange = await db
-    .select({
-      entryId: journalEntries.id,
-      accountCode: accounts.code,
-      debitMinor: journalEntryLines.debitMinor,
-      creditMinor: journalEntryLines.creditMinor,
-    })
-    .from(journalEntryLines)
-    .innerJoin(journalEntries, eq(journalEntryLines.entryId, journalEntries.id))
-    .innerJoin(accounts, eq(journalEntryLines.accountId, accounts.id))
-    .where(
-      and(
-        eq(journalEntries.workspaceId, ctx.workspace.id),
-        eq(journalEntries.companyId, params.companyId),
-        inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
-        gte(journalEntries.entryDate, ctxRange.startDate),
-        lte(journalEntries.entryDate, ctxRange.endDate)
-      )
-    );
+  // Método Directo (multi-linha exacto): percorre cada contrapartida de lançamentos que tocam contas 42/43/44/45/48
+  const computeDirectForRange = async (startDate: string, endDate: string) => {
+    const entriesInRange = await db
+      .select({
+        entryId: journalEntries.id,
+        accountCode: accounts.code,
+        debitMinor: journalEntryLines.debitMinor,
+        creditMinor: journalEntryLines.creditMinor,
+      })
+      .from(journalEntryLines)
+      .innerJoin(journalEntries, eq(journalEntryLines.entryId, journalEntries.id))
+      .innerJoin(accounts, eq(journalEntryLines.accountId, accounts.id))
+      .where(
+        and(
+          eq(journalEntries.workspaceId, ctx.workspace.id),
+          eq(journalEntries.companyId, params.companyId),
+          inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
+          gte(journalEntries.entryDate, startDate),
+          lte(journalEntries.entryDate, endDate)
+        )
+      );
 
-  const byEntry = new Map<string, Array<{ code: string; d: number; c: number }>>();
-  for (const row of entriesInRange) {
-    const arr = byEntry.get(row.entryId) ?? [];
-    arr.push({ code: row.accountCode, d: row.debitMinor, c: row.creditMinor });
-    byEntry.set(row.entryId, arr);
-  }
+    const byEntry = new Map<string, Array<{ code: string; d: number; c: number }>>();
+    for (const row of entriesInRange) {
+      const arr = byEntry.get(row.entryId) ?? [];
+      arr.push({ code: row.accountCode, d: row.debitMinor, c: row.creditMinor });
+      byEntry.set(row.entryId, arr);
+    }
 
-  let recClientes = 0;
-  let pagFornecedores = 0;
-  let pagPessoal = 0;
-  let pagEstado = 0;
-  let outrosOp = 0;
-  let investimento = 0;
-  let financiamento = 0;
+    let recClientes = 0;
+    let pagFornecedores = 0;
+    let pagPessoal = 0;
+    let pagEstado = 0;
+    let jurosPagos = 0;
+    let impostosLucrosPagos = 0;
+    let extraOp = 0;
+    let outrosOp = 0;
+    let invCorpRec = 0;
+    let invCorpPag = 0;
+    let invIncorpRec = 0;
+    let invIncorpPag = 0;
+    let invFinRec = 0;
+    let invFinPag = 0;
+    let invSubJurosDiv = 0;
+    let finCapitalRec = 0;
+    let finCapitalPag = 0;
+    let finEmpRec = 0;
+    let finEmpPag = 0;
+    let finDivPag = 0;
+    let finSubs = 0;
 
-  for (const entryLines of byEntry.values()) {
-    const cashNet = entryLines
-      .filter((l) => matchesAnyPrefix(l.code, ["43", "45"]))
-      .reduce((s, l) => s + l.d - l.c, 0);
-    if (cashNet === 0) continue;
+    for (const entryLines of byEntry.values()) {
+      const cashNet = entryLines
+        .filter((l) => isCashEquivCode(l.code))
+        .reduce((s, l) => s + l.d - l.c, 0);
+      if (cashNet === 0) continue;
 
-    const contras = entryLines.filter((l) => !matchesAnyPrefix(l.code, ["43", "45"]));
-    if (contras.length === 0) continue; // Transferência interna banco <-> caixa (neutra no total)
+      const contras = entryLines.filter((l) => !isCashEquivCode(l.code));
+      if (contras.length === 0) continue; // Transferência interna entre caixa/bancos
 
-    const primary = contras[0].code;
-    if (matchesAnyPrefix(primary, ["11", "12", "13", "14"])) investimento += cashNet;
-    else if (matchesAnyPrefix(primary, ["33", "51", "52", "53", "54", "55", "56"])) financiamento += cashNet;
-    else if (matchesAnyPrefix(primary, ["31", "61", "62"])) recClientes += cashNet;
-    else if (matchesAnyPrefix(primary, ["32", "21", "71", "75"])) pagFornecedores += cashNet;
-    else if (matchesAnyPrefix(primary, ["36", "72"])) pagPessoal += cashNet;
-    else if (matchesAnyPrefix(primary, ["34"])) pagEstado += cashNet;
-    else outrosOp += cashNet;
-  }
+      const hasSaleLine = contras.some((l) => matchesAnyPrefix(l.code, ["61", "62"]));
+      const hasPurchaseLine = contras.some((l) =>
+        matchesAnyPrefix(l.code, ["21", "22", "23", "24", "25", "26", "27", "28", "71", "75"])
+      );
 
-  const fluxoOperacional = recClientes + pagFornecedores + pagPessoal + pagEstado + outrosOp;
-  const totalFluxos = fluxoOperacional + investimento + financiamento;
-  const line = (code: string, label: string, val: number, extra: Partial<StatementLine> = {}): StatementLine => ({
-    code,
-    label,
-    currentMinor: val,
-    priorMinor: 0,
-    variationMinor: val,
-    variationPct: null,
-    accountIds: [],
-    accountCodes: [],
-    ...extra,
-  });
+      for (const l of contras) {
+        const contrib = l.c - l.d; // positivo = entrada de caixa, negativo = saída de caixa
+        if (contrib === 0) continue;
+        const code = l.code;
+
+        if (matchesAnyPrefix(code, ["11", "14.1", "14.7", "37.1", "37.2"])) {
+          if (contrib > 0) invCorpRec += contrib;
+          else invCorpPag += contrib;
+        } else if (matchesAnyPrefix(code, ["12", "14.2", "14.8"])) {
+          if (contrib > 0) invIncorpRec += contrib;
+          else invIncorpPag += contrib;
+        } else if (matchesAnyPrefix(code, ["13", "14.9", "41"])) {
+          if (contrib > 0) invFinRec += contrib;
+          else invFinPag += contrib;
+        } else if (matchesAnyPrefix(code, ["63.4", "66.1", "66.4", "66.5", "67.1"])) {
+          invSubJurosDiv += contrib;
+        } else if (matchesAnyPrefix(code, ["51", "52", "53", "54", "55", "56", "57", "58", "59"])) {
+          if (contrib > 0) finCapitalRec += contrib;
+          else finCapitalPag += contrib;
+        } else if (matchesAnyPrefix(code, ["33"])) {
+          if (contrib > 0) finEmpRec += contrib;
+          else finEmpPag += contrib;
+        } else if (matchesAnyPrefix(code, ["81", "89"])) {
+          finDivPag += contrib;
+        } else if (matchesAnyPrefix(code, ["63.3"])) {
+          finSubs += contrib;
+        } else if (matchesAnyPrefix(code, ["34.1", "87"])) {
+          impostosLucrosPagos += contrib;
+        } else if (matchesAnyPrefix(code, ["76.1", "76.2", "76.3", "76.7", "77"])) {
+          jurosPagos += contrib;
+        } else if (matchesAnyPrefix(code, ["69", "79"])) {
+          extraOp += contrib;
+        } else if (
+          matchesAnyPrefix(code, ["31", "61", "62"]) ||
+          (matchesAnyPrefix(code, ["34.5.3"]) && hasSaleLine && contrib > 0)
+        ) {
+          recClientes += contrib;
+        } else if (
+          matchesAnyPrefix(code, ["32", "21", "22", "23", "24", "25", "26", "27", "28", "71", "75"]) ||
+          (matchesAnyPrefix(code, ["34.5.2"]) && hasPurchaseLine && contrib < 0)
+        ) {
+          pagFornecedores += contrib;
+        } else if (matchesAnyPrefix(code, ["36", "72"])) {
+          pagPessoal += contrib;
+        } else if (matchesAnyPrefix(code, ["34"])) {
+          pagEstado += contrib;
+        } else {
+          outrosOp += contrib;
+        }
+      }
+    }
+
+    const fluxoOperacional =
+      recClientes + pagFornecedores + pagPessoal + pagEstado + jurosPagos + impostosLucrosPagos + extraOp + outrosOp;
+    const fluxoInvestimento =
+      invCorpRec + invCorpPag + invIncorpRec + invIncorpPag + invFinRec + invFinPag + invSubJurosDiv;
+    const fluxoFinanciamento = finCapitalRec + finCapitalPag + finEmpRec + finEmpPag + finDivPag + finSubs;
+    const totalFluxos = fluxoOperacional + fluxoInvestimento + fluxoFinanciamento;
+
+    return {
+      recClientes,
+      pagFornecedores,
+      pagPessoal,
+      pagEstado,
+      jurosPagos,
+      impostosLucrosPagos,
+      extraOp,
+      outrosOp,
+      invCorpRec,
+      invCorpPag,
+      invIncorpRec,
+      invIncorpPag,
+      invFinRec,
+      invFinPag,
+      invSubJurosDiv,
+      finCapitalRec,
+      finCapitalPag,
+      finEmpRec,
+      finEmpPag,
+      finDivPag,
+      finSubs,
+      fluxoOperacional,
+      fluxoInvestimento,
+      fluxoFinanciamento,
+      totalFluxos,
+    };
+  };
+
+  const [c, p] = await Promise.all([
+    computeDirectForRange(ctxRange.startDate, ctxRange.endDate),
+    computeDirectForRange(ctxRange.priorStartDate, ctxRange.priorEndDate),
+  ]);
+  const diff = netCashVariationMinor - c.totalFluxos;
 
   return {
     statement: "CASH_FLOW_DIRECT" as const,
@@ -821,44 +1164,54 @@ export async function getCashFlowReport(
     periodLabel: ctxRange.periodLabel,
     startDate: ctxRange.startDate,
     endDate: ctxRange.endDate,
+    priorRange: `${ctxRange.priorStartDate} a ${ctxRange.priorEndDate}`,
     unit: params.unit ?? "AOA",
+    cashBreakdown,
     lines: [
-      line("DFCD.OP", "ACTIVIDADES OPERACIONAIS (MÉTODO DIRECTO)", fluxoOperacional, { isSectionHeader: true }),
-      line("DFCD.1", "Recebimentos de clientes e prestações a pronto", recClientes),
-      line("DFCD.2", "Pagamentos a fornecedores e custos operacionais", pagFornecedores),
-      line("DFCD.3", "Pagamentos ao pessoal", pagPessoal),
-      line("DFCD.4", "Pagamentos / recebimentos do Estado (impostos e INSS)", pagEstado),
-      line("DFCD.5", "Outros recebimentos e pagamentos operacionais", outrosOp),
-      line("DFCD.OP.TOT", "Fluxo Líquido das Actividades Operacionais", fluxoOperacional, { isSubtotal: true }),
-      line("DFCD.INV.TOT", "Fluxo Líquido das Actividades de Investimento", investimento, { isSubtotal: true }),
-      line("DFCD.FIN.TOT", "Fluxo Líquido das Actividades de Financiamento", financiamento, { isSubtotal: true }),
-      line("DFCD.VAR", "Variação Líquida de Caixa e Equivalentes", totalFluxos, { isTotal: true }),
-      line("DFCD.OPEN", "Caixa e equivalentes no início do período", openingCashMinor),
-      line("DFCD.CLOSE", "Caixa e equivalentes no fim do período", closingCashMinor, { isTotal: true }),
+      cfLine("DFCD.OP", "FLUXOS DE CAIXA DAS ACTIVIDADES OPERACIONAIS", c.fluxoOperacional, p.fluxoOperacional, { isSectionHeader: true }),
+      cfLine("DFCD.1", "Recebimentos (de caixa) de clientes e vendas a pronto", c.recClientes, p.recClientes),
+      cfLine("DFCD.2", "Pagamentos (de caixa) a fornecedores e FSE", c.pagFornecedores, p.pagFornecedores),
+      cfLine("DFCD.3", "Pagamentos ao pessoal", c.pagPessoal, p.pagPessoal),
+      cfLine("DFCD.4", "Pagamentos / recebimentos do Estado (IVA, IRT e INSS)", c.pagEstado, p.pagEstado),
+      cfLine("DFCD.5", "Juros e encargos bancários pagos", c.jurosPagos, p.jurosPagos),
+      cfLine("DFCD.6", "Impostos sobre os lucros pagos (87 / 34.1)", c.impostosLucrosPagos, p.impostosLucrosPagos),
+      cfLine("DFCD.7", "Outros recebimentos e pagamentos operacionais", c.outrosOp, p.outrosOp),
+      cfLine("DFCD.8", "Fluxos de rubricas extraordinárias", c.extraOp, p.extraOp),
+      cfLine("DFCD.OP.TOT", "Caixa líquida proveniente das actividades operacionais", c.fluxoOperacional, p.fluxoOperacional, { isSubtotal: true }),
+
+      cfLine("DFCD.INV", "FLUXOS DE CAIXA DAS ACTIVIDADES DE INVESTIMENTO", c.fluxoInvestimento, p.fluxoInvestimento, { isSectionHeader: true }),
+      cfLine("DFCD.INV.1", "Recebimentos de imobilizações corpóreas", c.invCorpRec, p.invCorpRec, { noteRef: "Nota 4" }),
+      cfLine("DFCD.INV.2", "Pagamentos respeitantes a imobilizações corpóreas", c.invCorpPag, p.invCorpPag, { noteRef: "Nota 4" }),
+      cfLine("DFCD.INV.3", "Recebimentos / pagamentos de imobilizações incorpóreas", c.invIncorpRec + c.invIncorpPag, p.invIncorpRec + p.invIncorpPag, { noteRef: "Nota 5" }),
+      cfLine("DFCD.INV.4", "Recebimentos de investimentos financeiros e filiais", c.invFinRec, p.invFinRec, { noteRef: "Nota 45" }),
+      cfLine("DFCD.INV.5", "Pagamentos de investimentos financeiros e filiais", c.invFinPag, p.invFinPag, { noteRef: "Nota 46" }),
+      cfLine("DFCD.INV.6", "Subsídios a investimento, juros e dividendos recebidos", c.invSubJurosDiv, p.invSubJurosDiv),
+      cfLine("DFCD.INV.TOT", "Caixa líquida usada nas actividades de investimento", c.fluxoInvestimento, p.fluxoInvestimento, { isSubtotal: true }),
+
+      cfLine("DFCD.FIN", "FLUXOS DE CAIXA DAS ACTIVIDADES DE FINANCIAMENTO", c.fluxoFinanciamento, p.fluxoFinanciamento, { isSectionHeader: true }),
+      cfLine("DFCD.FIN.1", "Aumentos de capital, prestações suplementares e reservas", c.finCapitalRec, p.finCapitalRec, { noteRef: "Nota 12" }),
+      cfLine("DFCD.FIN.2", "Reduções de capital e prestações suplementares", c.finCapitalPag, p.finCapitalPag, { noteRef: "Nota 12" }),
+      cfLine("DFCD.FIN.3", "Empréstimos obtidos (recebimentos)", c.finEmpRec, p.finEmpRec, { noteRef: "Nota 15" }),
+      cfLine("DFCD.FIN.4", "Reembolso de empréstimos obtidos", c.finEmpPag, p.finEmpPag, { noteRef: "Nota 15" }),
+      cfLine("DFCD.FIN.5", "Dividendos ou lucros pagos", c.finDivPag, p.finDivPag),
+      cfLine("DFCD.FIN.6", "Subsídios à exploração e doações", c.finSubs, p.finSubs),
+      cfLine("DFCD.FIN.TOT", "Caixa líquida proveniente / usada no financiamento", c.fluxoFinanciamento, p.fluxoFinanciamento, { isSubtotal: true }),
+
+      cfLine("DFCD.VAR", "Aumento / (diminuição) líquido de caixa e equivalentes", c.totalFluxos, p.totalFluxos, { isTotal: true }),
+      cfLine("DFCD.OPEN", "Caixa e equivalentes no início do período", openingCashMinor, priOpeningCashMinor, { noteRef: "Notas 43, 47" }),
+      cfLine("DFCD.CLOSE", "Caixa e equivalentes no fim do período", closingCashMinor, priClosingCashMinor, { isTotal: true, noteRef: "Notas 43, 47" }),
     ],
     summary: {
       openingCashMinor,
       closingCashMinor,
       netCashVariationMinor,
-      fluxoOperacionalMinor: fluxoOperacional,
-      fluxoInvestimentoMinor: investimento,
-      fluxoFinanciamentoMinor: financiamento,
-      reconciliationDiffMinor: netCashVariationMinor - totalFluxos,
+      fluxoOperacionalMinor: c.fluxoOperacional,
+      fluxoInvestimentoMinor: c.fluxoInvestimento,
+      fluxoFinanciamentoMinor: c.fluxoFinanciamento,
+      reconciliationDiffMinor: diff,
+      isReconciled: diff === 0,
     },
   };
-}
-
-export interface NoteTableRow {
-  code: string;
-  label: string;
-  currentMinor: number;
-  priorMinor: number;
-  isTotal?: boolean;
-}
-
-export interface NoteTable {
-  title: string;
-  rows: NoteTableRow[];
 }
 
 export interface GeneratedFinancialNote {
@@ -866,8 +1219,9 @@ export interface GeneratedFinancialNote {
   title: string;
   pgcaRef: string;
   ifrsRefs: string[];
-  category: "GERAL" | "BALANCO" | "RESULTADOS" | "FISCAL_IFRS";
+  category: FinancialNoteCategory;
   hasActivity: boolean;
+  isMaterial: boolean;
   isCustomized: boolean;
   autoContent: string;
   editedContent: string;
@@ -877,71 +1231,9 @@ export interface GeneratedFinancialNote {
   updatedAt: Date | null;
 }
 
-function buildSubaccountTable(
-  title: string,
-  curSnaps: AccountBalanceSnapshot[],
-  priSnaps: AccountBalanceSnapshot[],
-  predicate: (s: AccountBalanceSnapshot) => boolean,
-  mode: "DEBIT_NET" | "CREDIT_NET" | "PERIOD_CREDIT_NET" | "PERIOD_DEBIT_NET"
-): NoteTable[] {
-  const priMap = new Map(priSnaps.map((s) => [s.code, s]));
-  const rows: NoteTableRow[] = [];
-  let sumCur = 0;
-  let sumPri = 0;
-
-  for (const s of curSnaps) {
-    if (!predicate(s)) continue;
-    const p = priMap.get(s.code);
-    const valCur =
-      mode === "DEBIT_NET"
-        ? s.closingNetMinor
-        : mode === "CREDIT_NET"
-        ? -s.closingNetMinor
-        : mode === "PERIOD_CREDIT_NET"
-        ? s.periodCreditMinor - s.periodDebitMinor
-        : s.periodDebitMinor - s.periodCreditMinor;
-    const valPri = p
-      ? mode === "DEBIT_NET"
-        ? p.closingNetMinor
-        : mode === "CREDIT_NET"
-        ? -p.closingNetMinor
-        : mode === "PERIOD_CREDIT_NET"
-        ? p.periodCreditMinor - p.periodDebitMinor
-        : p.periodDebitMinor - p.periodCreditMinor
-      : 0;
-    if (valCur === 0 && valPri === 0) continue;
-    sumCur += valCur;
-    sumPri += valPri;
-    rows.push({
-      code: s.code,
-      label: s.name,
-      currentMinor: valCur,
-      priorMinor: valPri,
-    });
-  }
-
-  if (rows.length === 0) return [];
-  rows.sort((a, b) => comparePgcCodes(a.code, b.code));
-  rows.push({
-    code: "TOTAL",
-    label: `Total — ${title}`,
-    currentMinor: sumCur,
-    priorMinor: sumPri,
-    isTotal: true,
-  });
-  return [{ title, rows }];
-}
-
-function fmtVarSuffix(cur: number, pri: number): string {
-  if (pri === 0) return "";
-  const pct = Math.round(((cur - pri) / Math.abs(pri)) * 1000) / 10;
-  const sign = pct > 0 ? "+" : "";
-  return ` (N-1: ${formatKz(pri)}, var. ${sign}${pct}%)`;
-}
-
 /**
- * 4. Notas às Contas Automáticas (Notas 1 a 18 PGCA — Decreto n.º 82/01
- *    e Notas 19 a 22 Divulgações Internacionais IAS/IFRS quando framework="PGCA_IFRS").
+ * 4. Notas às Contas Oficiais PGCA (Notas 1 a 49 — Decreto n.º 82/01
+ *    e Notas 50 a 52 Complementares IAS/IFRS quando framework="PGCA_IFRS").
  */
 export async function getOrGenerateFinancialNotes(
   db: AppDb,
@@ -985,6 +1277,7 @@ export async function getOrGenerateFinancialNotes(
   const [
     bs,
     dr,
+    dfc,
     curSnaps,
     priSnaps,
     assets,
@@ -1008,6 +1301,12 @@ export async function getOrGenerateFinancialNotes(
       companyId: params.companyId,
       periodId: params.periodId,
       fiscalYear: params.fiscalYear,
+    }),
+    getCashFlowReport(db, ctx, {
+      companyId: params.companyId,
+      periodId: params.periodId,
+      fiscalYear: params.fiscalYear,
+      method: "INDIRECT",
     }),
     getAccountBalanceSnapshots(
       db,
@@ -1133,381 +1432,71 @@ export async function getOrGenerateFinancialNotes(
   );
   const totalWithholdings = whRows.reduce((s, w) => s + Number(w.withholdingMinor), 0);
 
-  const finProv = sumByPredicate(curSnaps, (s) => matchesAnyPrefix(s.code, ["66", "67"]), "PERIOD_CREDIT_NET").total;
-  const finCust = sumByPredicate(curSnaps, (s) => matchesAnyPrefix(s.code, ["76", "77"]), "PERIOD_DEBIT_NET").total;
-  const sociosBal = sumByPredicate(curSnaps, (s) => matchesAnyPrefix(s.code, ["35"]), "DEBIT_NET").total;
-  const boardRemun = sumByPredicate(curSnaps, (s) => matchesAnyPrefix(s.code, ["72.1"]), "PERIOD_DEBIT_NET").total;
-
-  const nominalRate = co.regimeImpostoIndustrial === "REDUZIDO" ? 10 : 25;
   const rai = dr.summary.raiMinor;
   const impostoLucro = dr.summary.impostoLucroMinor;
-  const effectiveTaxRatePct = rai > 0 ? Math.round((impostoLucro / rai) * 1000) / 10 : 0;
-  const deferredTaxAssetMinor = Math.round(((totalExcessDepr + totalLossRemaining) * 25) / 100);
 
-  const latestUsdRate = fxRows.filter((r) => r.currencyCode === "USD").sort((a, b) => b.rateDate.localeCompare(a.rateDate))[0];
-  const latestEurRate = fxRows.filter((r) => r.currencyCode === "EUR").sort((a, b) => b.rateDate.localeCompare(a.rateDate))[0];
+  const latestUsdRate = fxRows.filter((r) => r.currencyCode === "USD").sort((a, b) => b.rateDate.localeCompare(a.rateDate))[0] ?? null;
+  const latestEurRate = fxRows.filter((r) => r.currencyCode === "EUR").sort((a, b) => b.rateDate.localeCompare(a.rateDate))[0] ?? null;
 
-  const baseSpecs: Array<{
-    num: number;
-    title: string;
-    pgcaRef: string;
-    ifrsRefs: string[];
-    category: "GERAL" | "BALANCO" | "RESULTADOS" | "FISCAL_IFRS";
-    hasActivity: boolean;
-    autoContent: string;
-    tables: NoteTable[];
-  }> = [
-    {
-      num: 1,
-      title: "Identificação da entidade e actividade",
-      pgcaRef: "PGCA Nota 1 (Dec. n.º 82/01)",
-      ifrsRefs: ["IAS 1.138"],
-      category: "GERAL",
-      hasActivity: true,
-      autoContent: `${co.name}, NIF ${co.nif}, com sede em ${[co.address, co.municipality || co.city, co.province].filter(Boolean).join(", ") || "Angola"}, CAE principal ${co.caePrincipal || "por preencher"}. Regime IVA: ${co.regimeIva}. Regime de Imposto Industrial: ${co.regimeImpostoIndustrial}${co.aipexZone && co.aipexZone !== "NONE" ? ` (Zona AIPEX: ${co.aipexZone})` : ""}${co.grandeContribuinte ? " · Grande Contribuinte AGT" : ""}. Contabilista responsável: ${co.accountantName || "a designar"}${co.ocpcaNumber ? ` (OCPCA n.º ${co.ocpcaNumber})` : ""}.`,
-      tables: [],
+  const allSpecs = buildPgcOfficialNoteSpecs({
+    company: {
+      name: co.name,
+      nif: co.nif,
+      address: co.address ?? null,
+      municipality: co.municipality ?? null,
+      city: co.city ?? null,
+      province: co.province ?? null,
+      caePrincipal: co.caePrincipal ?? null,
+      regimeIva: co.regimeIva,
+      regimeImpostoIndustrial: co.regimeImpostoIndustrial,
+      aipexZone: co.aipexZone ?? null,
+      grandeContribuinte: Boolean(co.grandeContribuinte),
+      accountantName: co.accountantName ?? null,
+      ocpcaNumber: co.ocpcaNumber ?? null,
+      defaultCurrency: co.defaultCurrency,
     },
-    {
-      num: 2,
-      title: "Bases de apresentação e políticas contabilísticas",
-      pgcaRef: "PGCA Nota 2 (Dec. n.º 82/01)",
-      ifrsRefs: ["IAS 1", "IFRS para PMEs"],
-      category: "GERAL",
-      hasActivity: true,
-      autoContent: `As demonstrações financeiras do período ${bs.periodLabel} (${bs.startDate} a ${bs.endDate}) foram preparadas em conformidade com o Plano Geral de Contabilidade Angolano (Decreto n.º 82/01)${framework === "PGCA_IFRS" ? ", complementadas por divulgações de convergência para as Normas Internacionais de Relato Financeiro (IAS/IFRS)" : ""}. A moeda funcional e de apresentação é o ${co.defaultCurrency} (Kwanza Angolano), adoptando-se os pressupostos da continuidade das operações e do regime de acréscimo.`,
-      tables: [],
-    },
-    {
-      num: 3,
-      title: "Alterações nas políticas contabilísticas e estimativas",
-      pgcaRef: "PGCA Nota 3 (Dec. n.º 82/01)",
-      ifrsRefs: ["IAS 8"],
-      category: "GERAL",
-      hasActivity: true,
-      autoContent: "Durante o período não foram registadas alterações materiais nas políticas contabilísticas face ao exercício anterior. Eventuais correcções de erros ou revisões de estimativas (vidas úteis, provisões e imparidades) seguem aplicação prospectiva ou retrospectiva conforme previsto no PGCA e na IAS 8.",
-      tables: [],
-    },
-    {
-      num: 4,
-      title: "Imobilizações corpóreas",
-      pgcaRef: "PGCA Classe 11 / 18.1 / 19.1",
-      ifrsRefs: ["IAS 16", "IAS 36"],
-      category: "BALANCO",
-      hasActivity: findBs("ANC.1") !== 0 || findBsPri("ANC.1") !== 0 || assets.length > 0,
-      autoContent: `Valor líquido contabilístico em ${bs.endDate}: ${formatKz(findBs("ANC.1"))}${fmtVarSuffix(findBs("ANC.1"), findBsPri("ANC.1"))}. Ficheiro de imobilizado com ${assets.length} bem(ns) registado(s), custo de aquisição bruto de ${formatKz(totalAcquisitionCost)} e amortizações acumuladas de ${formatKz(totalAccumDepr)}, segundo taxas máximas do Decreto Presidencial n.º 207/15.${totalExcessDepr > 0 ? ` Excesso de amortização não aceite fiscalmente acumulado: ${formatKz(totalExcessDepr)} (acrescer no Modelo 1 II).` : ""}`,
-      tables: buildSubaccountTable(
-        "Imobilizações Corpóreas e Amortizações",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["11", "18.1", "19.1"]),
-        "DEBIT_NET"
-      ),
-    },
-    {
-      num: 5,
-      title: "Imobilizações incorpóreas",
-      pgcaRef: "PGCA Classe 12 / 18.2 / 19.2",
-      ifrsRefs: ["IAS 38"],
-      category: "BALANCO",
-      hasActivity: findBs("ANC.2") !== 0 || findBsPri("ANC.2") !== 0,
-      autoContent: `Valor líquido de imobilizações incorpóreas (software, licenças, patentes e trespasses) em ${bs.endDate}: ${formatKz(findBs("ANC.2"))}${fmtVarSuffix(findBs("ANC.2"), findBsPri("ANC.2"))}. Amortizadas pelo método das quotas constantes de acordo com a vida útil estimada (DP n.º 207/15 / IAS 38).`,
-      tables: buildSubaccountTable(
-        "Imobilizações Incorpóreas",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["12", "18.2", "19.2"]),
-        "DEBIT_NET"
-      ),
-    },
-    {
-      num: 6,
-      title: "Investimentos financeiros",
-      pgcaRef: "PGCA Classes 13 e 14",
-      ifrsRefs: ["IFRS 9", "IAS 28"],
-      category: "BALANCO",
-      hasActivity: findBs("ANC.3") !== 0 || findBsPri("ANC.3") !== 0,
-      autoContent: `Investimentos financeiros líquidos de provisões/ajustamentos em ${bs.endDate}: ${formatKz(findBs("ANC.3"))}${fmtVarSuffix(findBs("ANC.3"), findBsPri("ANC.3"))}.`,
-      tables: buildSubaccountTable(
-        "Investimentos Financeiros",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["13", "14", "18.3", "19.3", "19.4"]),
-        "DEBIT_NET"
-      ),
-    },
-    {
-      num: 7,
-      title: "Outros activos não correntes",
-      pgcaRef: "PGCA 37.1 a 37.3",
-      ifrsRefs: ["IAS 1"],
-      category: "BALANCO",
-      hasActivity: findBs("ANC.4") !== 0 || findBsPri("ANC.4") !== 0,
-      autoContent: `Outros valores a receber de médio e longo prazo em ${bs.endDate}: ${formatKz(findBs("ANC.4"))}${fmtVarSuffix(findBs("ANC.4"), findBsPri("ANC.4"))}.`,
-      tables: buildSubaccountTable(
-        "Outros Activos Não Correntes",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["37.1", "37.2", "37.3"]) && s.closingNetMinor > 0,
-        "DEBIT_NET"
-      ),
-    },
-    {
-      num: 8,
-      title: "Existências / Inventários",
-      pgcaRef: "PGCA Classe 2",
-      ifrsRefs: ["IAS 2"],
-      category: "BALANCO",
-      hasActivity: findBs("AC.1") !== 0 || findBsPri("AC.1") !== 0 || invRows.length > 0,
-      autoContent: `Saldo líquido de existências (Classe 2) em ${bs.endDate}: ${formatKz(findBs("AC.1"))}${fmtVarSuffix(findBs("AC.1"), findBsPri("AC.1"))}. Mapa de inventários (Circular 05/2026) com ${invRows.length} artigo(s) valorizado(s) num total de ${formatKz(totalInvCatalogMinor)}. Valorimetria pelo menor valor entre o custo e o valor realizável líquido.`,
-      tables: buildSubaccountTable(
-        "Existências (Classe 2)",
-        curSnaps,
-        priSnaps,
-        (s) => s.classCode === "2",
-        "DEBIT_NET"
-      ),
-    },
-    {
-      num: 9,
-      title: "Contas a receber",
-      pgcaRef: "PGCA 31, 34, 35, 36, 37 e 38",
-      ifrsRefs: ["IFRS 9"],
-      category: "BALANCO",
-      hasActivity: findBs("AC.2") !== 0 || findBsPri("AC.2") !== 0,
-      autoContent: `Total de contas a receber correntes (apresentadas sem compensação com saldos credores): ${formatKz(findBs("AC.2"))}${fmtVarSuffix(findBs("AC.2"), findBsPri("AC.2"))}. Cadastro actual com ${parties.filter((p) => p.kind !== "SUPPLIER").length} cliente(s). As perdas de crédito esperadas (IFRS 9) e provisões (conta 38) devem ser revistas em cada fecho anual.`,
-      tables: buildSubaccountTable(
-        "Contas a Receber (Saldos Devedores)",
-        curSnaps,
-        priSnaps,
-        (s) =>
-          (matchesAnyPrefix(s.code, ["31", "32", "34", "35", "36", "37.4", "37.5", "37.6", "37.7", "37.8", "37.9"]) &&
-            s.closingNetMinor > 0) ||
-          matchesAnyPrefix(s.code, ["38"]),
-        "DEBIT_NET"
-      ),
-    },
-    {
-      num: 10,
-      title: "Disponibilidades (Caixa e Bancos)",
-      pgcaRef: "PGCA Classe 4 (41–45, 48, 49)",
-      ifrsRefs: ["IAS 7"],
-      category: "BALANCO",
-      hasActivity: findBs("AC.3") !== 0 || findBsPri("AC.3") !== 0,
-      autoContent: `Saldo de caixa, depósitos bancários e títulos negociáveis em ${bs.endDate}: ${formatKz(findBs("AC.3"))}${fmtVarSuffix(findBs("AC.3"), findBsPri("AC.3"))}. Os saldos em moeda estrangeira são convertidos à taxa de câmbio de referência do Banco Nacional de Angola (BNA).`,
-      tables: buildSubaccountTable(
-        "Disponibilidades (Caixa e Bancos)",
-        curSnaps,
-        priSnaps,
-        (s) =>
-          (matchesAnyPrefix(s.code, ["41", "42", "43", "44", "45", "48"]) && s.closingNetMinor > 0) ||
-          matchesAnyPrefix(s.code, ["49"]),
-        "DEBIT_NET"
-      ),
-    },
-    {
-      num: 11,
-      title: "Capital social e prestações suplementares",
-      pgcaRef: "PGCA 51–54",
-      ifrsRefs: ["IAS 1.79"],
-      category: "BALANCO",
-      hasActivity: findBs("CP.1") !== 0 || findBsPri("CP.1") !== 0,
-      autoContent: `Capital realizado e instrumentos de capital próprio em ${bs.endDate}: ${formatKz(findBs("CP.1"))}${fmtVarSuffix(findBs("CP.1"), findBsPri("CP.1"))}.`,
-      tables: buildSubaccountTable(
-        "Capital Próprio — Subscrição e Prestações",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["51", "52", "53", "54"]),
-        "CREDIT_NET"
-      ),
-    },
-    {
-      num: 12,
-      title: "Reservas e resultados transitados",
-      pgcaRef: "PGCA 55–59 e 81",
-      ifrsRefs: ["IAS 1.106"],
-      category: "BALANCO",
-      hasActivity:
-        findBs("CP.2") !== 0 ||
-        findBsPri("CP.2") !== 0 ||
-        findBs("CP.3") !== 0 ||
-        findBsPri("CP.3") !== 0,
-      autoContent: `Reservas (legais, reavaliação e livres): ${formatKz(findBs("CP.2"))}${fmtVarSuffix(findBs("CP.2"), findBsPri("CP.2"))}. Resultados transitados de exercícios anteriores (conta 81): ${formatKz(findBs("CP.3"))}${fmtVarSuffix(findBs("CP.3"), findBsPri("CP.3"))}.`,
-      tables: buildSubaccountTable(
-        "Reservas e Resultados Transitados",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["55", "56", "57", "58", "59", "81"]),
-        "CREDIT_NET"
-      ),
-    },
-    {
-      num: 13,
-      title: "Empréstimos obtidos (médio/longo e curto prazo)",
-      pgcaRef: "PGCA 33 e descobertos 43/45",
-      ifrsRefs: ["IFRS 9", "IFRS 7"],
-      category: "BALANCO",
-      hasActivity: findBs("PNC.1") !== 0 || findBs("PC.2") !== 0,
-      autoContent: `Empréstimos de médio e longo prazo: ${formatKz(findBs("PNC.1"))}${fmtVarSuffix(findBs("PNC.1"), findBsPri("PNC.1"))}. Empréstimos de curto prazo e descobertos bancários: ${formatKz(findBs("PC.2"))}${fmtVarSuffix(findBs("PC.2"), findBsPri("PC.2"))}.`,
-      tables: buildSubaccountTable(
-        "Financiamentos Obtidos",
-        curSnaps,
-        priSnaps,
-        (s) =>
-          (matchesAnyPrefix(s.code, ["33"]) || matchesAnyPrefix(s.code, ["43", "45"])) &&
-          s.closingNetMinor < 0,
-        "CREDIT_NET"
-      ),
-    },
-    {
-      num: 14,
-      title: "Provisões para outros riscos e encargos",
-      pgcaRef: "PGCA Conta 39",
-      ifrsRefs: ["IAS 37"],
-      category: "BALANCO",
-      hasActivity: findBs("PNC.2") !== 0 || findBsPri("PNC.2") !== 0,
-      autoContent: `Provisões constituídas na conta 39 em ${bs.endDate}: ${formatKz(findBs("PNC.2"))}${fmtVarSuffix(findBs("PNC.2"), findBsPri("PNC.2"))}. Reconhecidas apenas quando existe obrigação presente resultante de acontecimento passado e saída provável de recursos (IAS 37).`,
-      tables: buildSubaccountTable(
-        "Provisões (Conta 39)",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["39"]) && s.closingNetMinor < 0,
-        "CREDIT_NET"
-      ),
-    },
-    {
-      num: 15,
-      title: "Contas a pagar (fornecedores, Estado e outros credores)",
-      pgcaRef: "PGCA 31, 32, 34, 35, 36 e 37",
-      ifrsRefs: ["IFRS 9", "IAS 1"],
-      category: "BALANCO",
-      hasActivity: findBs("PC.1") !== 0 || findBsPri("PC.1") !== 0 || totalWithholdings > 0,
-      autoContent: `Total de contas a pagar correntes (sem compensação com saldos devedores): ${formatKz(findBs("PC.1"))}${fmtVarSuffix(findBs("PC.1"), findBsPri("PC.1"))}. Cadastro actual com ${parties.filter((p) => p.kind !== "CUSTOMER").length} fornecedor(es).${totalWithholdings > 0 ? ` Total de retenções na fonte registadas no módulo fiscal: ${formatKz(totalWithholdings)}.` : ""}`,
-      tables: buildSubaccountTable(
-        "Contas a Pagar (Saldos Credores)",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["31", "32", "34", "35", "36", "37"]) && s.closingNetMinor < 0,
-        "CREDIT_NET"
-      ),
-    },
-    {
-      num: 16,
-      title: "Vendas e prestações de serviços",
-      pgcaRef: "PGCA 61 e 62",
-      ifrsRefs: ["IFRS 15"],
-      category: "RESULTADOS",
-      hasActivity: dr.summary.volumeNegociosMinor !== 0 || findDrPri("DR.61") !== 0 || findDrPri("DR.62") !== 0,
-      autoContent: `Vendas de mercadorias/produtos (61): ${formatKz(findDr("DR.61"))}${fmtVarSuffix(findDr("DR.61"), findDrPri("DR.61"))}. Prestações de serviços (62): ${formatKz(findDr("DR.62"))}${fmtVarSuffix(findDr("DR.62"), findDrPri("DR.62"))}. Volume de negócios total: ${formatKz(dr.summary.volumeNegociosMinor)}. Rédito reconhecido na transferência de controlo ou execução da obrigação de desempenho (IFRS 15).`,
-      tables: buildSubaccountTable(
-        "Volume de Negócios (61 e 62)",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["61", "62"]),
-        "PERIOD_CREDIT_NET"
-      ),
-    },
-    {
-      num: 17,
-      title: "Custos com o pessoal e encargos sociais",
-      pgcaRef: "PGCA Conta 72",
-      ifrsRefs: ["IAS 19"],
-      category: "RESULTADOS",
-      hasActivity: dr.summary.pessoalMinor !== 0 || activeEmployees.length > 0,
-      autoContent: `Total de custos com o pessoal (conta 72): ${formatKz(dr.summary.pessoalMinor)}${fmtVarSuffix(Math.abs(dr.summary.pessoalMinor), Math.abs(findDrPri("DR.72")))}. Quadro activo com ${activeEmployees.length} colaborador(es).${payrollGrossSum > 0 ? ` Folhas processadas no sistema: bruto ${formatKz(payrollGrossSum)}, IRT retido ${formatKz(payrollIrtSum)}, contribuições INSS (3% + 8%) ${formatKz(payrollInssSum)} (DP n.º 227/18).` : ""}`,
-      tables: buildSubaccountTable(
-        "Custos com o Pessoal (72)",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["72"]),
-        "PERIOD_DEBIT_NET"
-      ),
-    },
-    {
-      num: 18,
-      title: "Imposto sobre lucros, resultado líquido e acontecimentos subsequentes",
-      pgcaRef: "PGCA 87 e 88",
-      ifrsRefs: ["IAS 12", "IAS 10"],
-      category: "RESULTADOS",
-      hasActivity: rai !== 0 || impostoLucro !== 0 || dr.summary.resultadoLiquidoMinor !== 0,
-      autoContent: `Resultado Antes de Impostos (RAI): ${formatKz(rai)}. Imposto sobre lucros (conta 87): ${formatKz(impostoLucro)} (taxa efectiva ${effectiveTaxRatePct}% vs taxa nominal ${nominalRate}%). Resultado Líquido do Período: ${formatKz(dr.summary.resultadoLiquidoMinor)}.${indFiling ? ` Declaração Modelo 1 (${fiscalYear}) calculada com colecta de ${formatKz(indFiling.collectedTaxMinor)}.` : " Recomenda-se o apuramento anual do Imposto Industrial (Modelo 1)."}`,
-      tables: buildSubaccountTable(
-        "Imposto sobre Lucros e Resultados (82–88)",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["82", "83", "84", "85", "86", "87", "88"]),
-        "PERIOD_CREDIT_NET"
-      ),
-    },
-  ];
-
-  const ifrsSpecs: typeof baseSpecs = [
-    {
-      num: 19,
-      title: "Resultados financeiros, diferenças de câmbio e risco cambial",
-      pgcaRef: "PGCA 66/67 e 76/77",
-      ifrsRefs: ["IAS 21", "IFRS 7"],
-      category: "FISCAL_IFRS",
-      hasActivity: finProv !== 0 || finCust !== 0 || fxRows.length > 0,
-      autoContent: `Proveitos e ganhos financeiros (66/67): ${formatKz(finProv)}. Custos e perdas financeiros (76/77): ${formatKz(finCust)}. Resultado financeiro líquido: ${formatKz(finProv - finCust)}. Taxas de referência BNA registadas: ${latestUsdRate ? `USD/AOA = ${(latestUsdRate.rateToAoaMicro / 1_000_000).toFixed(2)} (${latestUsdRate.rateDate})` : "USD sem registo"}${latestEurRate ? ` · EUR/AOA = ${(latestEurRate.rateToAoaMicro / 1_000_000).toFixed(2)} (${latestEurRate.rateDate})` : ""}. Activos e passivos monetários em moeda estrangeira devem ser reexpressos à taxa de fecho BNA (IAS 21).`,
-      tables: buildSubaccountTable(
-        "Resultados Financeiros e Diferenças de Câmbio",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["66", "67", "76", "77"]),
-        "PERIOD_CREDIT_NET"
-      ),
-    },
-    {
-      num: 20,
-      title: "Impostos diferidos e conciliação da taxa efectiva (IAS 12)",
-      pgcaRef: "PGCA 87 / Modelo 1 CII",
-      ifrsRefs: ["IAS 12"],
-      category: "FISCAL_IFRS",
-      hasActivity: totalExcessDepr > 0 || totalLossRemaining > 0 || rai !== 0,
-      autoContent: `Conciliação da taxa efectiva de Imposto Industrial: RAI de ${formatKz(rai)}, imposto corrente (87) de ${formatKz(impostoLucro)} (taxa efectiva ${effectiveTaxRatePct}% vs nominal ${nominalRate}%). Diferenças temporárias dedutíveis identificadas: excesso de amortizações DP 207/15 (${formatKz(totalExcessDepr)}) e prejuízos fiscais reportáveis activos (${formatKz(totalLossRemaining)}). Activo por Imposto Diferido estimado (a 25%): ${formatKz(deferredTaxAssetMinor)}, sujeito a teste de recuperabilidade em lucros tributáveis futuros (IAS 12.24).`,
-      tables: [
-        {
-          title: "Conciliação Fiscal PGCA → IAS 12",
-          rows: [
-            { code: "RAI", label: "Resultado Antes de Impostos", currentMinor: rai, priorMinor: findDrPri("DR.RAI") },
-            { code: "IMP_NOM", label: `Imposto esperado à taxa nominal (${nominalRate}%)`, currentMinor: Math.round((Math.max(0, rai) * nominalRate) / 100), priorMinor: 0 },
-            { code: "IMP_87", label: "Imposto corrente contabilizado (conta 87)", currentMinor: impostoLucro, priorMinor: Math.abs(findDrPri("DR.87")) },
-            { code: "EXC_DEP", label: "Diferenças temporárias — Amortizações > DP 207/15", currentMinor: totalExcessDepr, priorMinor: 0 },
-            { code: "PREJ", label: "Prejuízos fiscais reportáveis activos", currentMinor: totalLossRemaining, priorMinor: 0 },
-            { code: "AID", label: "Activo por Imposto Diferido estimado (25%)", currentMinor: deferredTaxAssetMinor, priorMinor: 0, isTotal: true },
-          ],
-        },
-      ],
-    },
-    {
-      num: 21,
-      title: "Partes relacionadas, órgãos sociais e passivos contingentes",
-      pgcaRef: "PGCA 35 e 72.1",
-      ifrsRefs: ["IAS 24", "IAS 37"],
-      category: "FISCAL_IFRS",
-      hasActivity: sociosBal !== 0 || boardRemun !== 0,
-      autoContent: `Saldo líquido com sócios/accionistas (conta 35): ${formatKz(sociosBal)}. Remunerações dos órgãos sociais no período (conta 72.1): ${formatKz(boardRemun)}. A administração declara não ter conhecimento de passivos contingentes fiscais ou judiciais materiais além dos já provisionados na conta 39 (IAS 24 / IAS 37).`,
-      tables: buildSubaccountTable(
-        "Saldos com Sócios e Órgãos Sociais",
-        curSnaps,
-        priSnaps,
-        (s) => matchesAnyPrefix(s.code, ["35", "72.1"]),
-        "DEBIT_NET"
-      ),
-    },
-    {
-      num: 22,
-      title: "Convergência PGCA → IAS/IFRS, hiperinflação (IAS 29) e eventos subsequentes",
-      pgcaRef: "PGCA (Dec. n.º 82/01) ↔ IAS/IFRS",
-      ifrsRefs: ["IFRS 1", "IAS 10", "IAS 29"],
-      category: "FISCAL_IFRS",
-      hasActivity: true,
-      autoContent: `Para efeitos de reporte internacional, grupo económico ou auditoria externa, as demonstrações PGCA devem ser acompanhadas da reconciliação de Capital Próprio e Resultado Líquido disponível no separador "Normas IAS/IFRS". Em contexto de inflação acumulada elevada em Angola, a aplicabilidade da IAS 29 (Reexpressão Monetária de Economias Hiperinflacionárias) deve ser avaliada face à orientação anual da OCPCA/CMC. Não foram registados acontecimentos subsequentes após ${bs.endDate} que exijam ajustamento (IAS 10).`,
-      tables: [],
-    },
-  ];
-
-  const allSpecs = framework === "PGCA_IFRS" ? [...baseSpecs, ...ifrsSpecs] : baseSpecs;
+    periodLabel: bs.periodLabel,
+    startDate: bs.startDate,
+    endDate: bs.endDate,
+    fiscalYear,
+    framework,
+    curSnaps,
+    priSnaps,
+    findBs,
+    findBsPri,
+    findDr,
+    findDrPri,
+    totalActivoMinor: bs.summary.totalActivoMinor,
+    proveitosOperacionaisMinor: dr.summary.totalProveitosOperacionaisMinor,
+    raiMinor: rai,
+    impostoLucroMinor: impostoLucro,
+    resultadoLiquidoMinor: dr.summary.resultadoLiquidoMinor,
+    pessoalMinor: dr.summary.pessoalMinor,
+    volumeNegociosMinor: dr.summary.volumeNegociosMinor,
+    assetsCount: assets.length,
+    totalAcquisitionCost,
+    totalAccumDepr,
+    totalExcessDepr,
+    totalLossRemaining,
+    invItemsCount: invRows.length,
+    totalInvCatalogMinor,
+    customersCount: parties.filter((p) => p.kind !== "SUPPLIER").length,
+    suppliersCount: parties.filter((p) => p.kind !== "CUSTOMER").length,
+    activeEmployeesCount: activeEmployees.length,
+    payrollGrossSum,
+    payrollIrtSum,
+    payrollInssSum,
+    totalWithholdings,
+    indFilingCollectedMinor: indFiling ? Number(indFiling.collectedTaxMinor) : null,
+    latestUsdRate: latestUsdRate
+      ? { rateToAoaMicro: latestUsdRate.rateToAoaMicro, rateDate: latestUsdRate.rateDate }
+      : null,
+    latestEurRate: latestEurRate
+      ? { rateToAoaMicro: latestEurRate.rateToAoaMicro, rateDate: latestEurRate.rateDate }
+      : null,
+    cashFlowSummary: dfc.summary,
+    cashBreakdown: dfc.cashBreakdown,
+  });
 
   const notes: GeneratedFinancialNote[] = allSpecs.map((spec) => {
     const existing = savedMap.get(spec.num);
@@ -1519,6 +1508,7 @@ export async function getOrGenerateFinancialNotes(
       ifrsRefs: spec.ifrsRefs,
       category: spec.category,
       hasActivity: spec.hasActivity,
+      isMaterial: spec.isMaterial || isCustomized,
       isCustomized,
       autoContent: spec.autoContent,
       editedContent: existing?.editedContent || "",
@@ -1547,8 +1537,8 @@ export async function saveFinancialStatementNote(
 ) {
   assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "editar Notas às Contas");
   await assertCompanyAccess(db, ctx, input.companyId);
-  if (input.noteNumber < 1 || input.noteNumber > 22) {
-    throw new ValidationError("O número da nota deve estar entre 1 e 22 (PGCA 1–18, IAS/IFRS 19–22).");
+  if (input.noteNumber < 1 || input.noteNumber > 52) {
+    throw new ValidationError("O número da nota deve estar entre 1 e 52 (PGCA 1–49, IAS/IFRS 50–52).");
   }
 
   const [existing] = await db
@@ -1825,7 +1815,7 @@ export async function reopenResultClosingEntry(
 }
 
 /**
- * Exportadores PDF pronto a assinar, Excel (.xlsx) e CSV para Demonstrações Financeiras
+ * Exportadores PDF pronto a assinar, Word (.docx) editável, Excel (.xlsx) e CSV para Demonstrações Financeiras
  */
 export async function exportFinancialStatementFile(params: {
   title: string;
@@ -1833,7 +1823,7 @@ export async function exportFinancialStatementFile(params: {
   periodLabel: string;
   unit: "AOA" | "THOUSANDS";
   lines: StatementLine[];
-  format: "pdf" | "xlsx" | "csv";
+  format: "pdf" | "xlsx" | "csv" | "docx";
 }): Promise<{ buffer: Buffer; contentType: string; filename: string }> {
   const safeBase = params.title
     .toLowerCase()
@@ -2021,6 +2011,22 @@ export async function exportFinancialStatementFile(params: {
     },
   ];
 
+  if (params.format === "docx") {
+    const docxBuffer = generateDocxBuffer({
+      title: params.title,
+      subtitle: `Unidade monetária: ${params.unit === "THOUSANDS" ? "Milhares de Kwanzas (mKz)" : "Kwanzas (AOA/Kz)"} · Modelo PGCA (Decreto n.º 82/01)`,
+      companyName: params.company.name,
+      companyNif: params.company.nif,
+      periodLabel: params.periodLabel,
+      sections: sections as DocxSection[],
+    });
+    return {
+      buffer: docxBuffer,
+      contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      filename: `${safeBase}.docx`,
+    };
+  }
+
   const pdfBuffer = generatePdfBuffer({
     title: params.title,
     subtitle: `Unidade monetária: ${params.unit === "THOUSANDS" ? "Milhares de Kwanzas (mKz)" : "Kwanzas (AOA/Kz)"} · Modelo PGCA (Decreto n.º 82/01)`,
@@ -2177,17 +2183,96 @@ export async function getEquityChangesReport(
   };
 }
 
+function buildNoteTablePdfSection(tbl: NoteTable): PdfSection {
+  if (tbl.columns && tbl.columns.length > 0 && tbl.matrixRows && tbl.matrixRows.length > 0) {
+    const colCount = tbl.columns.length;
+    const labelW = colCount === 5 ? 195 : 175;
+    const remaining = 515 - labelW;
+    const otherCount = Math.max(1, colCount - 1);
+    const otherW = Math.floor(remaining / otherCount);
+    const widths = tbl.columns.map((_, i) =>
+      i === 0 ? labelW : i === colCount - 1 ? 515 - labelW - otherW * (otherCount - 1) : otherW
+    );
+    return {
+      type: "table",
+      columns: tbl.columns.map((c, i) => ({
+        header: c.label,
+        width: widths[i],
+        align: c.align ?? (c.isMoney ? "right" : "left"),
+      })),
+      rows: tbl.matrixRows.map((mr) => {
+        const bold = Boolean(mr.isTotal || mr.isSection);
+        return tbl.columns!.map((c) => {
+          const val = mr[c.key];
+          if (val === null || val === undefined || val === "") return { text: "", bold };
+          if (c.isMoney && typeof val === "number") return { text: formatKz(val), bold };
+          return { text: String(val), bold };
+        });
+      }),
+    };
+  }
+  return {
+    type: "table",
+    columns: [
+      { header: "Conta", width: 68, align: "left" },
+      { header: tbl.title, width: 247, align: "left" },
+      { header: "Período N", width: 100, align: "right" },
+      { header: "Período N-1", width: 100, align: "right" },
+    ],
+    rows: tbl.rows.map((r) => [
+      { text: r.code, bold: Boolean(r.isTotal) },
+      { text: r.label, bold: Boolean(r.isTotal) },
+      { text: formatKz(r.currentMinor), bold: Boolean(r.isTotal) },
+      { text: formatKz(r.priorMinor), bold: Boolean(r.isTotal) },
+    ]),
+  };
+}
+
+function buildNotesSections(notes: GeneratedFinancialNote[]): DocxSection[] {
+  const sections: DocxSection[] = [];
+  for (const n of notes) {
+    const refTag = n.ifrsRefs.length > 0 ? ` [${n.pgcaRef} · ${n.ifrsRefs.join(", ")}]` : ` [${n.pgcaRef}]`;
+    sections.push({
+      type: "heading",
+      text: `Nota ${n.noteNumber} — ${n.title}${refTag}`,
+    });
+    sections.push({
+      type: "paragraph",
+      text: n.effectiveContent,
+    });
+    for (const tbl of n.tables) {
+      if (tbl.columns && tbl.columns.length > 0 && tbl.matrixRows && tbl.matrixRows.length > 0) {
+        sections.push({
+          type: "paragraph",
+          text: tbl.title,
+        });
+      }
+      sections.push(buildNoteTablePdfSection(tbl));
+    }
+  }
+  return sections;
+}
+
 /**
- * Exportação das Notas às Contas Automáticas (18 PGCA ou 22 PGCA + IAS/IFRS)
- * em PDF Assinável, Excel (.xlsx) com 2 folhas ou CSV.
+ * Exportação das Notas às Contas Oficiais (49 PGCA ou 52 PGCA + IAS/IFRS)
+ * em PDF Assinável, Word (.docx) Editável, Excel (.xlsx) ou CSV.
  */
 export async function exportFinancialNotesFile(params: {
   company: { name: string; nif: string; accountantName?: string; ocpcaNumber?: string };
   periodLabel: string;
   framework: "PGCA" | "PGCA_IFRS";
   notes: GeneratedFinancialNote[];
-  format: "pdf" | "xlsx" | "csv";
+  filterMode?: "ALL" | "ACTIVE" | "MATERIAL";
+  format: "pdf" | "xlsx" | "csv" | "docx";
 }): Promise<{ buffer: Buffer; contentType: string; filename: string }> {
+  const filterMode = params.filterMode ?? "ALL";
+  const selectedNotes =
+    filterMode === "ACTIVE"
+      ? params.notes.filter((n) => n.hasActivity || n.isCustomized)
+      : filterMode === "MATERIAL"
+      ? params.notes.filter((n) => n.isMaterial || n.isCustomized)
+      : params.notes;
+
   const safeSlug = `notas-contas-${params.framework.toLowerCase()}-${params.periodLabel
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -2195,11 +2280,11 @@ export async function exportFinancialNotesFile(params: {
     .slice(0, 32)}`;
 
   if (params.format === "csv") {
-    const header = "Numero;Titulo;Ref_PGCA;Normas_IFRS;Versao;Conteudo\n";
-    const rows = params.notes
+    const header = "Numero;Titulo;Categoria;Material;Ref_PGCA;Normas_IFRS;Versao;Conteudo\n";
+    const rows = selectedNotes
       .map(
         (n) =>
-          `${n.noteNumber};"${n.title.replace(/"/g, '""')}";"${n.pgcaRef.replace(/"/g, '""')}";"${n.ifrsRefs.join(", ")}";${n.version};"${n.effectiveContent.replace(/\r?\n/g, " ").replace(/"/g, '""')}"`
+          `${n.noteNumber};"${n.title.replace(/"/g, '""')}";${n.category};${n.isMaterial ? "SIM" : "NAO"};"${n.pgcaRef.replace(/"/g, '""')}";"${n.ifrsRefs.join(", ")}";${n.version};"${n.effectiveContent.replace(/\r?\n/g, " ").replace(/"/g, '""')}"`
       )
       .join("\n");
     return {
@@ -2217,40 +2302,39 @@ export async function exportFinancialNotesFile(params: {
     const ws1 = wb.addWorksheet("Notas às Contas");
     const ws1Title = ws1.addRow([
       params.framework === "PGCA_IFRS"
-        ? "Anexo às Demonstrações Financeiras — PGCA & IAS/IFRS (Notas 1–22)"
-        : "Notas às Contas — PGCA Decreto n.º 82/01 (Notas 1–18)",
+        ? "Anexo às Demonstrações Financeiras — PGCA & IAS/IFRS (Notas 1–52)"
+        : "Notas às Contas — PGCA Decreto n.º 82/01 (Notas 1–49)",
     ]);
     ws1Title.font = { name: "Arial", size: 13, bold: true, color: { argb: "FF1A73E8" } };
     ws1Title.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
     ws1Title.height = 24;
-    ws1.mergeCells(1, 1, 1, 6);
-    const ws1Meta = ws1.addRow([`Entidade: ${params.company.name} · NIF: ${params.company.nif} · Período: ${params.periodLabel}`]);
-    ws1Meta.font = {
-      name: "Arial",
-      size: 10,
-      color: { argb: "FF5F6368" },
-    };
+    ws1.mergeCells(1, 1, 1, 7);
+    const ws1Meta = ws1.addRow([
+      `Entidade: ${params.company.name} · NIF: ${params.company.nif} · Período: ${params.periodLabel} · Notas incluídas: ${selectedNotes.length}`,
+    ]);
+    ws1Meta.font = { name: "Arial", size: 10, color: { argb: "FF5F6368" } };
     ws1Meta.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
     ws1Meta.height = 18;
-    ws1.mergeCells(2, 1, 2, 6);
+    ws1.mergeCells(2, 1, 2, 7);
     ws1.addRow([]);
 
-    const hdr1 = ws1.addRow(["Nota", "Título", "Referência PGCA", "Normas IAS/IFRS", "Versão", "Conteúdo"]);
+    const hdr1 = ws1.addRow(["Nota", "Título", "Secção", "Referência PGCA", "Normas IAS/IFRS", "Versão", "Conteúdo"]);
     hdr1.height = 22;
     hdr1.eachCell((cell, colNumber) => {
       cell.font = { name: "Arial", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A73E8" } };
       cell.alignment = {
         vertical: "middle",
-        horizontal: colNumber === 1 || colNumber === 5 ? "center" : "left",
+        horizontal: colNumber === 1 || colNumber === 6 ? "center" : "left",
         wrapText: true,
       };
     });
 
-    for (const n of params.notes) {
+    for (const n of selectedNotes) {
       const r = ws1.addRow([
         `Nota ${n.noteNumber}`,
         n.title,
+        n.category,
         n.pgcaRef,
         n.ifrsRefs.join(", "),
         `v${n.version}`,
@@ -2260,7 +2344,7 @@ export async function exportFinancialNotesFile(params: {
         cell.font = { name: "Arial", size: 9.5, color: { argb: "FF202124" } };
         cell.alignment = {
           vertical: "top",
-          horizontal: colNumber === 1 || colNumber === 5 ? "center" : "left",
+          horizontal: colNumber === 1 || colNumber === 6 ? "center" : "left",
           wrapText: true,
         };
       });
@@ -2268,6 +2352,7 @@ export async function exportFinancialNotesFile(params: {
     ws1.columns = [
       { width: 10 },
       { width: 32 },
+      { width: 14 },
       { width: 22 },
       { width: 18 },
       { width: 8 },
@@ -2275,30 +2360,71 @@ export async function exportFinancialNotesFile(params: {
     ];
 
     const ws2 = wb.addWorksheet("Quadros Analíticos");
-    const hdr2 = ws2.addRow(["Nota", "Quadro", "Conta", "Designação", "Período N (Kz)", "Período N-1 (Kz)"]);
+    const hdr2 = ws2.addRow(["Nota", "Quadro", "Conta / Rubrica", "Coluna 1 (Kz)", "Coluna 2 (Kz)", "Coluna 3 (Kz)", "Coluna 4 (Kz)"]);
     hdr2.height = 22;
     hdr2.eachCell((cell, colNumber) => {
       cell.font = { name: "Arial", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A73E8" } };
       cell.alignment = {
         vertical: "middle",
-        horizontal: colNumber >= 5 ? "right" : "left",
+        horizontal: colNumber >= 4 ? "right" : "left",
         wrapText: true,
       };
     });
-    for (const n of params.notes) {
+    for (const n of selectedNotes) {
       for (const tbl of n.tables) {
+        if (tbl.columns && tbl.columns.length > 0 && tbl.matrixRows && tbl.matrixRows.length > 0) {
+          const hdrRow = ws2.addRow([
+            `Nota ${n.noteNumber}`,
+            tbl.title,
+            ...tbl.columns.slice(0, 5).map((c) => c.label),
+          ]);
+          hdrRow.eachCell((c) => {
+            c.font = { name: "Arial", size: 9.5, bold: true, color: { argb: "FF001D35" } };
+            c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF0F4F9" } };
+          });
+          for (const mr of tbl.matrixRows) {
+            const vals = tbl.columns.slice(0, 5).map((col) => {
+              const v = mr[col.key];
+              if (v === null || v === undefined || v === "") return "";
+              if (col.isMoney && typeof v === "number") return Number((v / 100).toFixed(2));
+              return String(v);
+            });
+            const added = ws2.addRow([`Nota ${n.noteNumber}`, tbl.title, ...vals]);
+            tbl.columns.slice(0, 5).forEach((col, ci) => {
+              if (col.isMoney) added.getCell(3 + ci).numFmt = "#,##0.00";
+            });
+            added.eachCell({ includeEmpty: true }, (c, colNumber) => {
+              c.font = {
+                name: "Arial",
+                size: 9.5,
+                bold: Boolean(mr.isTotal || mr.isSection),
+                color: { argb: mr.isSection ? "FF0B57D0" : "FF202124" },
+              };
+              c.alignment = {
+                vertical: "middle",
+                horizontal: colNumber >= 4 ? "right" : "left",
+                wrapText: colNumber <= 3,
+              };
+              if (mr.isTotal) {
+                c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8F0FE" } };
+              }
+            });
+          }
+          continue;
+        }
         for (const row of tbl.rows) {
           const added = ws2.addRow([
             `Nota ${n.noteNumber}`,
             tbl.title,
-            row.code,
-            row.label,
+            `${row.code} — ${row.label}`,
             Number((row.currentMinor / 100).toFixed(2)),
             Number((row.priorMinor / 100).toFixed(2)),
+            "",
+            "",
           ]);
+          added.getCell(4).numFmt = "#,##0.00";
           added.getCell(5).numFmt = "#,##0.00";
-          added.getCell(6).numFmt = "#,##0.00";
           added.eachCell({ includeEmpty: true }, (c, colNumber) => {
             c.font = {
               name: "Arial",
@@ -2308,8 +2434,8 @@ export async function exportFinancialNotesFile(params: {
             };
             c.alignment = {
               vertical: "middle",
-              horizontal: colNumber >= 5 ? "right" : "left",
-              wrapText: colNumber === 2 || colNumber === 4,
+              horizontal: colNumber >= 4 ? "right" : "left",
+              wrapText: colNumber <= 3,
             };
             if (row.isTotal) {
               c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE8F0FE" } };
@@ -2321,8 +2447,9 @@ export async function exportFinancialNotesFile(params: {
     ws2.columns = [
       { width: 10 },
       { width: 30 },
-      { width: 12 },
       { width: 42 },
+      { width: 18 },
+      { width: 18 },
       { width: 18 },
       { width: 18 },
     ];
@@ -2335,58 +2462,50 @@ export async function exportFinancialNotesFile(params: {
     };
   }
 
-  const sections: PdfSection[] = [];
-  for (const n of params.notes) {
-    const refTag = n.ifrsRefs.length > 0 ? ` [${n.pgcaRef} · ${n.ifrsRefs.join(", ")}]` : ` [${n.pgcaRef}]`;
-    sections.push({
-      type: "heading",
-      text: `Nota ${n.noteNumber} — ${n.title}${refTag}`,
+  const sections: DocxSection[] = [
+    ...buildNotesSections(selectedNotes),
+    {
+      type: "signatures",
+      signatures: [
+        {
+          role: "A Administração / Gerência",
+          name: params.company.name,
+          credential: `NIF: ${params.company.nif}`,
+        },
+        {
+          role: "O Contabilista Certificado",
+          name: params.company.accountantName || "Contabilista Responsável",
+          credential: params.company.ocpcaNumber ? `OCPCA n.º ${params.company.ocpcaNumber}` : "Inscrição OCPCA: ____",
+        },
+      ],
+    },
+  ];
+
+  const docTitle =
+    params.framework === "PGCA_IFRS"
+      ? "Anexo às Demonstrações Financeiras (PGCA & IAS/IFRS)"
+      : "Notas às Contas — PGCA (Decreto n.º 82/01)";
+  const docSubtitle = `Notas oficiais (${selectedNotes.length} de ${params.notes.length}) geradas automaticamente a partir do razão contabilístico`;
+
+  if (params.format === "docx") {
+    const docxBuffer = generateDocxBuffer({
+      title: docTitle,
+      subtitle: docSubtitle,
+      companyName: params.company.name,
+      companyNif: params.company.nif,
+      periodLabel: params.periodLabel,
+      sections,
     });
-    sections.push({
-      type: "paragraph",
-      text: n.effectiveContent,
-    });
-    for (const tbl of n.tables) {
-      sections.push({
-        type: "table",
-        columns: [
-          { header: "Conta", width: 68, align: "left" },
-          { header: tbl.title, width: 247, align: "left" },
-          { header: "Período N", width: 100, align: "right" },
-          { header: "Período N-1", width: 100, align: "right" },
-        ],
-        rows: tbl.rows.map((r) => [
-          { text: r.code, bold: Boolean(r.isTotal) },
-          { text: r.label, bold: Boolean(r.isTotal) },
-          { text: formatKz(r.currentMinor), bold: Boolean(r.isTotal) },
-          { text: formatKz(r.priorMinor), bold: Boolean(r.isTotal) },
-        ]),
-      });
-    }
+    return {
+      buffer: docxBuffer,
+      contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      filename: `${safeSlug}.docx`,
+    };
   }
 
-  sections.push({
-    type: "signatures",
-    signatures: [
-      {
-        role: "A Administração / Gerência",
-        name: params.company.name,
-        credential: `NIF: ${params.company.nif}`,
-      },
-      {
-        role: "O Contabilista Certificado",
-        name: params.company.accountantName || "Contabilista Responsável",
-        credential: params.company.ocpcaNumber ? `OCPCA n.º ${params.company.ocpcaNumber}` : "Inscrição OCPCA: ____",
-      },
-    ],
-  });
-
   const pdfBuffer = generatePdfBuffer({
-    title:
-      params.framework === "PGCA_IFRS"
-        ? "Anexo às Demonstrações Financeiras (PGCA & IAS/IFRS)"
-        : "Notas às Contas — PGCA (Decreto n.º 82/01)",
-    subtitle: `Notas 1 a ${params.notes.length} geradas automaticamente a partir do razão contabilístico`,
+    title: docTitle,
+    subtitle: docSubtitle,
     companyName: params.company.name,
     companyNif: params.company.nif,
     periodLabel: params.periodLabel,
@@ -2395,6 +2514,351 @@ export async function exportFinancialNotesFile(params: {
 
   return {
     buffer: pdfBuffer,
+    contentType: "application/pdf",
+    filename: `${safeSlug}.pdf`,
+  };
+}
+
+/**
+ * Exportação do Balancete Comparativo (N vs N-1) em PDF, Word (.docx), Excel (.xlsx) ou CSV.
+ */
+export async function exportComparativeTrialBalanceFile(params: {
+  company: { name: string; nif: string; accountantName?: string; ocpcaNumber?: string };
+  periodLabel: string;
+  stage: "BEFORE_CLOSING" | "AFTER_CLOSING";
+  rows: Array<{
+    code: string;
+    name: string;
+    closingNetMinor: number;
+    priorClosingNetMinor: number;
+    variationMinor: number;
+    variationPct: number | null;
+  }>;
+  format: "pdf" | "xlsx" | "csv" | "docx";
+}): Promise<{ buffer: Buffer; contentType: string; filename: string }> {
+  const stageLabel = params.stage === "BEFORE_CLOSING" ? "Antes do Apuramento" : "Depois do Apuramento";
+  const safeBase = `balancete-comparativo-${params.periodLabel
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 32)}`;
+
+  if (params.format === "csv") {
+    const header = "Codigo;Conta;Saldo_N;Saldo_N_1;Variacao;Variacao_Pct\n";
+    const lines = params.rows
+      .map(
+        (r) =>
+          `${r.code};"${r.name.replace(/"/g, '""')}";${(r.closingNetMinor / 100).toFixed(2)};${(r.priorClosingNetMinor / 100).toFixed(2)};${(r.variationMinor / 100).toFixed(2)};${r.variationPct ?? ""}`
+      )
+      .join("\n");
+    return {
+      buffer: Buffer.from("\uFEFF" + header + lines, "utf-8"),
+      contentType: "text/csv; charset=utf-8",
+      filename: `${safeBase}.csv`,
+    };
+  }
+
+  if (params.format === "xlsx") {
+    const wb = new ExcelJS.Workbook();
+    wb.creator = "SOMAQUI · DISRUPTA";
+    const ws = wb.addWorksheet("Balancete Comparativo");
+    ws.addRow([`Balancete Comparativo (N vs N-1) — ${stageLabel}`]).font = {
+      name: "Arial",
+      size: 13,
+      bold: true,
+      color: { argb: "FF1A73E8" },
+    };
+    ws.mergeCells(1, 1, 1, 6);
+    ws.addRow([`Entidade: ${params.company.name} · NIF: ${params.company.nif} · Período: ${params.periodLabel}`]);
+    ws.mergeCells(2, 1, 2, 6);
+    ws.addRow([]);
+    const hdr = ws.addRow(["Código", "Conta PGCA", "Saldo N (Kz)", "Saldo N-1 (Kz)", "Variação (Kz)", "Var. %"]);
+    hdr.eachCell((c, colNumber) => {
+      c.font = { name: "Arial", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+      c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A73E8" } };
+      c.alignment = { vertical: "middle", horizontal: colNumber >= 3 ? "right" : "left" };
+    });
+    for (const r of params.rows) {
+      const row = ws.addRow([
+        r.code,
+        r.name,
+        Number((r.closingNetMinor / 100).toFixed(2)),
+        Number((r.priorClosingNetMinor / 100).toFixed(2)),
+        Number((r.variationMinor / 100).toFixed(2)),
+        r.variationPct !== null ? `${r.variationPct}%` : "—",
+      ]);
+      row.getCell(3).numFmt = "#,##0.00";
+      row.getCell(4).numFmt = "#,##0.00";
+      row.getCell(5).numFmt = "#,##0.00";
+    }
+    ws.columns = [{ width: 12 }, { width: 42 }, { width: 18 }, { width: 18 }, { width: 18 }, { width: 10 }];
+    const arr = await wb.xlsx.writeBuffer();
+    return {
+      buffer: Buffer.from(arr),
+      contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      filename: `${safeBase}.xlsx`,
+    };
+  }
+
+  const sections: DocxSection[] = [
+    {
+      type: "table",
+      columns: [
+        { header: "Código", width: 65, align: "left" },
+        { header: "Conta PGCA", width: 205, align: "left" },
+        { header: "Saldo N", width: 92, align: "right" },
+        { header: "Saldo N-1", width: 92, align: "right" },
+        { header: "Var. %", width: 61, align: "right" },
+      ],
+      rows: params.rows.map((r) => [
+        r.code,
+        r.name,
+        formatKz(r.closingNetMinor, { signed: true }),
+        formatKz(r.priorClosingNetMinor, { signed: true }),
+        r.variationPct !== null ? `${r.variationPct}%` : "—",
+      ]),
+    },
+    {
+      type: "signatures",
+      signatures: [
+        { role: "A Administração / Gerência", name: params.company.name, credential: `NIF: ${params.company.nif}` },
+        {
+          role: "O Contabilista Certificado",
+          name: params.company.accountantName || "Contabilista Responsável",
+          credential: params.company.ocpcaNumber ? `OCPCA n.º ${params.company.ocpcaNumber}` : "Inscrição OCPCA: ____",
+        },
+      ],
+    },
+  ];
+
+  const title = `Balancete Comparativo (N vs N-1) — ${stageLabel}`;
+  if (params.format === "docx") {
+    return {
+      buffer: generateDocxBuffer({
+        title,
+        subtitle: "Plano Geral de Contabilidade Angolano (Decreto n.º 82/01)",
+        companyName: params.company.name,
+        companyNif: params.company.nif,
+        periodLabel: params.periodLabel,
+        sections,
+      }),
+      contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      filename: `${safeBase}.docx`,
+    };
+  }
+  return {
+    buffer: generatePdfBuffer({
+      title,
+      subtitle: "Plano Geral de Contabilidade Angolano (Decreto n.º 82/01)",
+      companyName: params.company.name,
+      companyNif: params.company.nif,
+      periodLabel: params.periodLabel,
+      sections,
+    }),
+    contentType: "application/pdf",
+    filename: `${safeBase}.pdf`,
+  };
+}
+
+/**
+ * Pacote Completo de Relatório & Contas (PGCA — Decreto n.º 82/01) num único ficheiro editável (.docx),
+ * PDF (.pdf) ou Excel multi-folha (.xlsx): Balanço + DR + DFC (Directo e Indirecto) + DMCP + Notas (1–49 ou 1–52).
+ */
+export async function exportFullAnnualReportPackage(
+  db: AppDb,
+  ctx: AuthContext,
+  params: {
+    companyId: string;
+    periodId?: string;
+    fiscalYear?: number;
+    framework?: "PGCA" | "PGCA_IFRS";
+    filterMode?: "ALL" | "ACTIVE" | "MATERIAL";
+    unit?: "AOA" | "THOUSANDS";
+    format: "docx" | "pdf" | "xlsx";
+  }
+): Promise<{ buffer: Buffer; contentType: string; filename: string }> {
+  const unit = params.unit ?? "AOA";
+  const framework = params.framework ?? "PGCA";
+  const filterMode = params.filterMode ?? "ALL";
+
+  const [bs, dr, dfcDirect, dfcIndirect, dmcp, notesData] = await Promise.all([
+    getBalanceSheetReport(db, ctx, { companyId: params.companyId, periodId: params.periodId, fiscalYear: params.fiscalYear, unit }),
+    getIncomeStatementReport(db, ctx, { companyId: params.companyId, periodId: params.periodId, fiscalYear: params.fiscalYear, mode: "NATURE", unit }),
+    getCashFlowReport(db, ctx, { companyId: params.companyId, periodId: params.periodId, fiscalYear: params.fiscalYear, method: "DIRECT", unit }),
+    getCashFlowReport(db, ctx, { companyId: params.companyId, periodId: params.periodId, fiscalYear: params.fiscalYear, method: "INDIRECT", unit }),
+    getEquityChangesReport(db, ctx, { companyId: params.companyId, periodId: params.periodId, fiscalYear: params.fiscalYear, unit }),
+    getOrGenerateFinancialNotes(db, ctx, { companyId: params.companyId, periodId: params.periodId, fiscalYear: params.fiscalYear, framework }),
+  ]);
+
+  const selectedNotes =
+    filterMode === "ACTIVE"
+      ? notesData.notes.filter((n) => n.hasActivity || n.isCustomized)
+      : filterMode === "MATERIAL"
+      ? notesData.notes.filter((n) => n.isMaterial || n.isCustomized)
+      : notesData.notes;
+
+  const safeSlug = `relatorio-contas-pgca-${bs.company.nif}-${bs.periodLabel
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 24)}`;
+
+  if (params.format === "xlsx") {
+    const wb = new ExcelJS.Workbook();
+    wb.creator = "SOMAQUI · DISRUPTA";
+    wb.created = new Date();
+    const divisor = unit === "THOUSANDS" ? 100_000 : 100;
+
+    const addStatementSheet = (name: string, title: string, lines: StatementLine[]) => {
+      const ws = wb.addWorksheet(name.slice(0, 31));
+      ws.addRow([title]).font = { name: "Arial", size: 13, bold: true, color: { argb: "FF1A73E8" } };
+      ws.mergeCells(1, 1, 1, 6);
+      ws.addRow([`Entidade: ${bs.company.name} · NIF: ${bs.company.nif} · Período: ${bs.periodLabel}`]);
+      ws.mergeCells(2, 1, 2, 6);
+      ws.addRow([]);
+      const hdr = ws.addRow(["Código", "Rubrica", "Nota", "Período N", "Período N-1", "Var. %"]);
+      hdr.eachCell((c, colNumber) => {
+        c.font = { name: "Arial", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+        c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A73E8" } };
+        c.alignment = { vertical: "middle", horizontal: colNumber >= 4 ? "right" : colNumber === 3 ? "center" : "left" };
+      });
+      for (const l of lines) {
+        const r = ws.addRow([
+          l.code,
+          l.label,
+          l.noteRef ?? "",
+          l.isSectionHeader ? "" : Number((l.currentMinor / divisor).toFixed(2)),
+          l.isSectionHeader ? "" : Number((l.priorMinor / divisor).toFixed(2)),
+          l.variationPct !== null ? `${l.variationPct}%` : "—",
+        ]);
+        if (typeof r.getCell(4).value === "number") r.getCell(4).numFmt = "#,##0.00";
+        if (typeof r.getCell(5).value === "number") r.getCell(5).numFmt = "#,##0.00";
+        if (l.isTotal || l.isSubtotal || l.isSectionHeader) {
+          r.eachCell((c) => {
+            c.font = { name: "Arial", size: 10, bold: true, color: { argb: l.isSectionHeader ? "FF0B57D0" : "FF202124" } };
+            c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: l.isTotal ? "FFE8F0FE" : "FFF0F4F9" } };
+          });
+        }
+      }
+      ws.columns = [{ width: 12 }, { width: 52 }, { width: 12 }, { width: 18 }, { width: 18 }, { width: 10 }];
+    };
+
+    addStatementSheet("Balanço", bs.title, bs.lines);
+    addStatementSheet("DR Natureza", dr.title, dr.lines);
+    addStatementSheet("DFC Directo", dfcDirect.title, dfcDirect.lines);
+    addStatementSheet("DFC Indirecto", dfcIndirect.title, dfcIndirect.lines);
+    addStatementSheet("DMCP", dmcp.title, dmcp.lines);
+
+    const wsNotes = wb.addWorksheet("Notas às Contas");
+    wsNotes.addRow(["Nota", "Título", "Referência PGCA", "Normas IAS/IFRS", "Conteúdo"]).eachCell((c) => {
+      c.font = { name: "Arial", size: 10, bold: true, color: { argb: "FFFFFFFF" } };
+      c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A73E8" } };
+    });
+    for (const n of selectedNotes) {
+      const row = wsNotes.addRow([`Nota ${n.noteNumber}`, n.title, n.pgcaRef, n.ifrsRefs.join(", "), n.effectiveContent]);
+      row.eachCell((c) => {
+        c.alignment = { vertical: "top", wrapText: true };
+      });
+    }
+    wsNotes.columns = [{ width: 10 }, { width: 34 }, { width: 22 }, { width: 18 }, { width: 76 }];
+
+    const arr = await wb.xlsx.writeBuffer();
+    return {
+      buffer: Buffer.from(arr),
+      contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      filename: `${safeSlug}.xlsx`,
+    };
+  }
+
+  const linesToTable = (lines: StatementLine[]): DocxSection => ({
+    type: "table",
+    columns: [
+      { header: "Rubrica", width: 223, align: "left" },
+      { header: "Nota", width: 42, align: "center" },
+      { header: "Período N", width: 98, align: "right" },
+      { header: "Período N-1", width: 98, align: "right" },
+      { header: "Var. %", width: 54, align: "right" },
+    ],
+    rows: lines.map((l) => {
+      const bold = Boolean(l.isTotal || l.isSubtotal || l.isSectionHeader);
+      return [
+        { text: l.isSectionHeader ? l.label : `${l.code}  ${l.label}`, bold },
+        { text: l.noteRef ?? "", bold },
+        { text: l.isSectionHeader ? "" : formatScale(l.currentMinor, unit), bold },
+        { text: l.isSectionHeader ? "" : formatScale(l.priorMinor, unit), bold },
+        { text: l.variationPct !== null ? `${l.variationPct}%` : "—", bold },
+      ];
+    }),
+  });
+
+  const sections: DocxSection[] = [
+    {
+      type: "kpis",
+      kpis: [
+        { label: "Total do Activo", value: formatScale(bs.summary.totalActivoMinor, unit) },
+        { label: "Capital Próprio", value: formatScale(bs.summary.totalCapitalProprioMinor, unit) },
+        { label: "Volume de Negócios", value: formatScale(dr.summary.volumeNegociosMinor, unit) },
+        { label: "Resultado Líquido", value: formatScale(dr.summary.resultadoLiquidoMinor, unit) },
+      ],
+    },
+    { type: "heading", text: "1. Balanço Patrimonial (PGCA — Decreto n.º 82/01)" },
+    linesToTable(bs.lines),
+    { type: "heading", text: "2. Demonstração de Resultados por Natureza (PGCA)", pageBreakBefore: true },
+    linesToTable(dr.lines),
+    { type: "heading", text: "3. Demonstração de Fluxos de Caixa — Método Directo (PGCA)", pageBreakBefore: true },
+    linesToTable(dfcDirect.lines),
+    { type: "heading", text: "4. Demonstração de Fluxos de Caixa — Método Indirecto (PGCA)", pageBreakBefore: true },
+    linesToTable(dfcIndirect.lines),
+    { type: "heading", text: "5. Demonstração de Alterações no Capital Próprio (DMCP)", pageBreakBefore: true },
+    linesToTable(dmcp.lines),
+    {
+      type: "heading",
+      text:
+        framework === "PGCA_IFRS"
+          ? `6. Notas às Contas — PGCA & IAS/IFRS (${selectedNotes.length} notas)`
+          : `6. Notas às Contas — PGCA Decreto n.º 82/01 (${selectedNotes.length} notas)`,
+      pageBreakBefore: true,
+    },
+    ...buildNotesSections(selectedNotes),
+    {
+      type: "signatures",
+      signatures: [
+        { role: "A Administração / Gerência", name: bs.company.name, credential: `NIF: ${bs.company.nif}` },
+        {
+          role: "O Contabilista Certificado",
+          name: bs.company.accountantName || "Contabilista Responsável",
+          credential: bs.company.ocpcaNumber ? `OCPCA n.º ${bs.company.ocpcaNumber}` : "Inscrição OCPCA: ____",
+        },
+      ],
+    },
+  ];
+
+  const title = "Relatório e Contas — PGCA (Decreto n.º 82/01)";
+  const subtitle = `Unidade: ${unit === "THOUSANDS" ? "Milhares de Kwanzas (mKz)" : "Kwanzas (AOA/Kz)"} · Inclui Balanço, DR, DFC (Directo & Indirecto), DMCP e Notas às Contas`;
+
+  if (params.format === "docx") {
+    return {
+      buffer: generateDocxBuffer({
+        title,
+        subtitle,
+        companyName: bs.company.name,
+        companyNif: bs.company.nif,
+        periodLabel: bs.periodLabel,
+        sections,
+      }),
+      contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      filename: `${safeSlug}.docx`,
+    };
+  }
+  return {
+    buffer: generatePdfBuffer({
+      title,
+      subtitle,
+      companyName: bs.company.name,
+      companyNif: bs.company.nif,
+      periodLabel: bs.periodLabel,
+      sections,
+    }),
     contentType: "application/pdf",
     filename: `${safeSlug}.pdf`,
   };

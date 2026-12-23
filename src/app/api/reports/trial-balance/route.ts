@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { assertCompanyAccess, requireSession } from "@/lib/auth";
 import { handleApiError, ValidationError } from "@/lib/errors";
+import { generateDocxBuffer } from "@/lib/docx-generator";
 import { AOA_NUM_FMT, generateExcelBuffer, minorToExcelNumber } from "@/lib/excel-export";
+import { docxResponse } from "@/lib/export-response";
 import { buildCsv } from "@/lib/format";
 import { formatKz, minorToCsvDecimal } from "@/lib/money";
 import { generatePdfBuffer, type PdfSection } from "@/lib/pdf-generator";
@@ -142,7 +144,7 @@ export async function GET(request: Request) {
       });
     }
 
-    if (format === "pdf") {
+    if (format === "pdf" || format === "docx") {
       const tableColumns = [
         { header: "Código", width: 56 },
         { header: isRazao ? "Conta do Razão" : "Conta", width: 196 },
@@ -261,7 +263,7 @@ export async function GET(request: Request) {
         ],
       });
 
-      const pdf = generatePdfBuffer({
+      const docPayload = {
         title: isRazao
           ? "Balancete do Razão (PGCA)"
           : "Balancete Analítico de Verificação (PGCA)",
@@ -274,9 +276,18 @@ export async function GET(request: Request) {
         footerNote: isRazao
           ? "SOMAQUI · Um produto DISRUPTA · Balancete do Razão"
           : "SOMAQUI · Um produto DISRUPTA · Balancete de Verificação",
-        orientation: "landscape",
+        orientation: "landscape" as const,
         sections,
-      });
+      };
+
+      if (format === "docx") {
+        const docxFilename = isRazao
+          ? `somaqui-balancete-razao-${company.nif}.docx`
+          : `somaqui-balancete-${company.nif}.docx`;
+        return docxResponse(generateDocxBuffer(docPayload), docxFilename);
+      }
+
+      const pdf = generatePdfBuffer(docPayload);
 
       const pdfFilename = isRazao
         ? `somaqui-balancete-razao-${company.nif}.pdf`

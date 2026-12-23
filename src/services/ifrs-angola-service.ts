@@ -10,6 +10,7 @@ import {
   taxLossCarryforwards,
 } from "@/db/schema";
 import { assertCompanyAccess, type AuthContext } from "@/lib/auth";
+import { generateDocxBuffer } from "@/lib/docx-generator";
 import { formatKz } from "@/lib/money";
 import { generatePdfBuffer, type PdfSection } from "@/lib/pdf-generator";
 import {
@@ -38,7 +39,7 @@ export const ANGOLA_IFRS_STANDARDS: IfrsStandardCatalogItem[] = [
     pgcaTreatment: "Balanço, DR (Natureza), DFC e Anexo segundo modelos do Decreto n.º 82/01.",
     ifrsTreatment: "Inclui Demonstração do Resultado Integral (OCI), DMCP e notas comparativas extensas.",
     angolaLegalContext: "Decreto n.º 82/01 (PGCA) e normas da CMC para entidades de interesse público.",
-    keyDivergence: "PGCA não exige formalmente OCI; o Somaqui já gera Balanço, DR, DFC, DMCP e Notas 1–22.",
+    keyDivergence: "PGCA não exige formalmente OCI; o Somaqui já gera Balanço, DR, DFC, DMCP e Notas 1–49 (+50–52 IFRS).",
   },
   {
     code: "IAS 2",
@@ -411,7 +412,7 @@ export async function getIfrsAngolaComplianceReport(
         if (totalExcessDepr > 0 || activeLossRemaining > 0) {
           status = "ACTION_REQUIRED";
           finding = `Identificados ${formatKz(totalExcessDepr)} de excesso DP 207/15 e ${formatKz(activeLossRemaining)} de prejuízos fiscais (AID estimado ${formatKz(Math.round(((totalExcessDepr + activeLossRemaining) * 25) / 100))}).`;
-          recommendation = "Reconhecer ou divulgar Activo por Imposto Diferido na Nota 20 se houver lucros tributáveis prováveis.";
+          recommendation = "Reconhecer ou divulgar Activo por Imposto Diferido na Nota 16 se houver lucros tributáveis prováveis.";
         } else {
           status = "COMPLIANT";
           finding = "Sem diferenças temporárias materiais registadas no módulo fiscal.";
@@ -482,7 +483,7 @@ export async function getIfrsAngolaComplianceReport(
         if (balanceMinor > 0) {
           status = "COMPLIANT";
           finding = `Movimento/saldo identificado no razão PGCA (${formatKz(balanceMinor)}).`;
-          recommendation = "Rever divulgações específicas no Anexo às Contas (Notas 1–22).";
+          recommendation = "Rever divulgações específicas no Anexo às Contas (Notas 1–49 PGCA / 50–52 IFRS).";
         }
         break;
     }
@@ -574,7 +575,7 @@ export type IfrsComplianceReport = Awaited<ReturnType<typeof getIfrsAngolaCompli
 
 export async function exportIfrsComplianceFile(
   report: IfrsComplianceReport,
-  format: "pdf" | "xlsx" | "csv"
+  format: "pdf" | "xlsx" | "csv" | "docx"
 ): Promise<{ buffer: Buffer; contentType: string; filename: string }> {
   const safeBase = `ias-ifrs-reconciliacao-${report.fiscalYear}`;
 
@@ -776,6 +777,22 @@ export async function exportIfrsComplianceFile(
       ],
     },
   ];
+
+  if (format === "docx") {
+    const docxBuffer = generateDocxBuffer({
+      title: report.title,
+      subtitle: `Análise comparativa PGCA (Decreto n.º 82/01) vs Normas Internacionais de Relato Financeiro (NIC/NIRF)`,
+      companyName: report.company.name,
+      companyNif: report.company.nif,
+      periodLabel: report.periodLabel,
+      sections,
+    });
+    return {
+      buffer: docxBuffer,
+      contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      filename: `${safeBase}.docx`,
+    };
+  }
 
   const pdfBuffer = generatePdfBuffer({
     title: report.title,

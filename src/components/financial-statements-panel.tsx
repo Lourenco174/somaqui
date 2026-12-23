@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Download,
+  FileCode2,
   FileSpreadsheet,
   FileText,
   Lock,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Search,
 } from "lucide-react";
 import { IfrsAngolaPanel } from "@/components/ifrs-angola-panel";
 import { SomaquiWordmark } from "@/components/somaqui-logo";
@@ -27,10 +29,20 @@ export type StatementKind =
   | "ifrs_compliance"
   | "comparative_tb";
 
+type NoteCategoryFilter =
+  | "ALL"
+  | "INTRODUCAO"
+  | "BALANCO"
+  | "RESULTADOS"
+  | "OUTRAS"
+  | "FLUXOS_CAIXA"
+  | "IFRS";
+
 interface Props {
   companyId: string;
   periodId: string;
   initialKind?: StatementKind;
+  lockedCashFlowView?: boolean;
   onDrillDownAccount: (accountId: string) => void;
 }
 
@@ -41,21 +53,35 @@ const STATEMENT_LABELS: Record<StatementKind, string> = {
   cash_flow_indirect: "Demonstração de Fluxos de Caixa (Método Indirecto)",
   cash_flow_direct: "Demonstração de Fluxos de Caixa (Método Directo)",
   equity_changes: "Demonstração de Alterações no Capital Próprio (DMCP)",
-  notes: "Notas às Contas Automáticas — PGCA & IAS/IFRS",
+  notes: "Notas às Contas Oficiais — PGCA (Decreto n.º 82/01)",
   ifrs_compliance: "Normas Internacionais (IAS/IFRS) na Contabilidade Angolana",
   comparative_tb: "Balancete Comparativo (N vs N-1)",
 };
+
+const NOTE_CATEGORY_CHIPS: Array<[NoteCategoryFilter, string]> = [
+  ["ALL", "Todas"],
+  ["INTRODUCAO", "Introdução (1–3)"],
+  ["BALANCO", "Balanço (4–21)"],
+  ["RESULTADOS", "Resultados (22–35)"],
+  ["OUTRAS", "Outras (36–42)"],
+  ["FLUXOS_CAIXA", "Fluxos de Caixa (43–49)"],
+  ["IFRS", "IAS/IFRS (50–52)"],
+];
 
 export function FinancialStatementsPanel({
   companyId,
   periodId,
   initialKind = "balance_sheet",
+  lockedCashFlowView = false,
   onDrillDownAccount,
 }: Props) {
   const [kind, setKind] = useState<StatementKind>(initialKind);
   const [unit, setUnit] = useState<"AOA" | "THOUSANDS">("AOA");
-  const [notesFramework, setNotesFramework] = useState<"PGCA_IFRS" | "PGCA">("PGCA_IFRS");
+  const [notesFramework, setNotesFramework] = useState<"PGCA" | "PGCA_IFRS">("PGCA");
+  const [noteCategory, setNoteCategory] = useState<NoteCategoryFilter>("ALL");
+  const [noteSearch, setNoteSearch] = useState("");
   const [onlyActiveNotes, setOnlyActiveNotes] = useState(false);
+  const [onlyMaterialNotes, setOnlyMaterialNotes] = useState(false);
   const [tbStage, setTbStage] = useState<"BEFORE_CLOSING" | "AFTER_CLOSING">("AFTER_CLOSING");
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
@@ -230,21 +256,50 @@ export function FinancialStatementsPanel({
     }
   }
 
-  const exportUrl = (format: "pdf" | "xlsx" | "csv") => {
+  const notesFilterMode: "ALL" | "ACTIVE" | "MATERIAL" = onlyMaterialNotes
+    ? "MATERIAL"
+    : onlyActiveNotes
+    ? "ACTIVE"
+    : "ALL";
+
+  const exportUrl = (format: "pdf" | "xlsx" | "csv" | "docx") => {
     const qs = new URLSearchParams({ companyId, statement: kind, unit, format });
     if (periodId) qs.set("periodId", periodId);
-    if (kind === "notes") qs.set("framework", notesFramework);
+    if (kind === "notes") {
+      qs.set("framework", notesFramework);
+      qs.set("filterMode", notesFilterMode);
+    }
+    if (kind === "comparative_tb") qs.set("stage", tbStage);
+    return `/api/reports/financial-statements?${qs.toString()}`;
+  };
+
+  const fullPackageUrl = (format: "docx" | "pdf" | "xlsx") => {
+    const qs = new URLSearchParams({
+      companyId,
+      statement: "full_package",
+      unit,
+      format,
+      framework: notesFramework,
+      filterMode: notesFilterMode,
+    });
+    if (periodId) qs.set("periodId", periodId);
     return `/api/reports/financial-statements?${qs.toString()}`;
   };
 
   function jumpToNoteRef(noteRef: string) {
     const m = noteRef.match(/(\d+)/);
     if (!m) return;
+    // Limpar filtros para garantir que a nota destino fica sempre visível
+    setNoteCategory("ALL");
+    setNoteSearch("");
+    setOnlyActiveNotes(false);
+    setOnlyMaterialNotes(false);
     setKind("notes");
     setPendingNoteScroll(Number(m[1]));
   }
 
-  const canExportStatement = kind !== "comparative_tb" && kind !== "ifrs_compliance";
+  const isCashFlowKind = kind === "cash_flow_direct" || kind === "cash_flow_indirect";
+  const canExportStatement = kind !== "ifrs_compliance";
   const docTitle = data?.title || STATEMENT_LABELS[kind];
   const companyName = data?.company?.name ?? "";
   const companyNif = data?.company?.nif ?? "";
@@ -252,31 +307,45 @@ export function FinancialStatementsPanel({
   const accountantName = data?.company?.accountantName ?? "";
   const ocpcaNum = data?.company?.ocpcaNumber ?? "";
 
+  const allNotes: any[] = kind === "notes" && Array.isArray(data?.notes) ? data.notes : [];
+  const searchNorm = noteSearch.trim().toLowerCase();
   const visibleNotes: any[] =
-    kind === "notes" && Array.isArray(data?.notes)
-      ? onlyActiveNotes
-        ? data.notes.filter((n: any) => n.hasActivity)
-        : data.notes
+    kind === "notes"
+      ? allNotes.filter((n: any) => {
+          if (noteCategory !== "ALL" && n.category !== noteCategory) return false;
+          if (onlyActiveNotes && !n.hasActivity && !n.isCustomized) return false;
+          if (onlyMaterialNotes && !n.isMaterial && !n.isCustomized) return false;
+          if (searchNorm) {
+            const hay = `${n.noteNumber} nota ${n.noteNumber} ${n.title} ${n.pgcaRef}`.toLowerCase();
+            if (!hay.includes(searchNorm)) return false;
+          }
+          return true;
+        })
       : [];
+
+  const statementTabs: Array<[StatementKind, string]> = lockedCashFlowView
+    ? [
+        ["cash_flow_direct", "Fluxo de Caixa (Directo)"],
+        ["cash_flow_indirect", "Fluxo de Caixa (Indirecto)"],
+      ]
+    : [
+        ["balance_sheet", "Balanço Patrimonial"],
+        ["income_nature", "DR Natureza"],
+        ["income_function", "DR Funções"],
+        ["cash_flow_direct", "Fluxo de Caixa (Directo)"],
+        ["cash_flow_indirect", "Fluxo de Caixa (Indirecto)"],
+        ["equity_changes", "Alterações Cap. Próprio"],
+        ["notes", "Notas PGCA (1–49)"],
+        ["ifrs_compliance", "Normas IAS/IFRS"],
+        ["comparative_tb", "Balancete Comparativo"],
+      ];
 
   return (
     <div className="space-y-4">
       {/* Barra de ferramentas estilo Google Docs Material 3 */}
       <div className="no-print rounded-3xl border border-[#E0E3EB] bg-[#F8FAFD] p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              ["balance_sheet", "Balanço Patrimonial"],
-              ["income_nature", "DR Natureza"],
-              ["income_function", "DR Funções"],
-              ["cash_flow_indirect", "DFC Indirecto"],
-              ["cash_flow_direct", "DFC Directo"],
-              ["equity_changes", "Alterações Cap. Próprio"],
-              ["notes", "Notas Automáticas (PGCA + IFRS)"],
-              ["ifrs_compliance", "Normas IAS/IFRS"],
-              ["comparative_tb", "Balancete Comparativo"],
-            ] as Array<[StatementKind, string]>
-          ).map(([id, label]) => (
+          {statementTabs.map(([id, label]) => (
             <button
               key={id}
               type="button"
@@ -305,26 +374,21 @@ export function FinancialStatementsPanel({
             </select>
 
             {kind === "notes" ? (
-              <>
-                <select
-                  aria-label="Normativo das Notas às Contas"
-                  value={notesFramework}
-                  onChange={(e) => setNotesFramework(e.target.value as "PGCA_IFRS" | "PGCA")}
-                  className="rounded-full border border-[#C4C7C5] bg-white px-3.5 py-1.5 text-xs text-[#1F1F1F]"
-                >
-                  <option value="PGCA_IFRS">PGCA + IAS/IFRS (22 Notas)</option>
-                  <option value="PGCA">PGCA Clássico (18 Notas)</option>
-                </select>
-                <label className="inline-flex items-center gap-1.5 px-2 text-xs text-[#444746] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={onlyActiveNotes}
-                    onChange={(e) => setOnlyActiveNotes(e.target.checked)}
-                    className="accent-[#0B57D0]"
-                  />
-                  <span>Só notas com movimento</span>
-                </label>
-              </>
+              <select
+                aria-label="Normativo das Notas às Contas"
+                value={notesFramework}
+                onChange={(e) => {
+                  const next = e.target.value as "PGCA" | "PGCA_IFRS";
+                  setNotesFramework(next);
+                  if (next === "PGCA" && noteCategory === "IFRS") {
+                    setNoteCategory("ALL");
+                  }
+                }}
+                className="rounded-full border border-[#C4C7C5] bg-white px-3.5 py-1.5 text-xs text-[#1F1F1F]"
+              >
+                <option value="PGCA">PGCA Oficial — Decreto n.º 82/01 (49 Notas)</option>
+                <option value="PGCA_IFRS">PGCA Oficial + IAS/IFRS (52 Notas)</option>
+              </select>
             ) : null}
 
             {kind === "comparative_tb" ? (
@@ -357,6 +421,13 @@ export function FinancialStatementsPanel({
               {canExportStatement ? (
                 <>
                   <a
+                    href={exportUrl("docx")}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#185ABC] hover:bg-[#174EA6] text-white px-4 py-1.5 font-medium shadow-xs transition-colors"
+                  >
+                    <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Word (.docx)
+                  </a>
+                  <a
                     href={exportUrl("pdf")}
                     className="inline-flex items-center gap-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] text-white px-4 py-1.5 font-medium shadow-xs transition-colors"
                   >
@@ -380,6 +451,16 @@ export function FinancialStatementsPanel({
                 </>
               ) : null}
 
+              {!lockedCashFlowView ? (
+                <a
+                  href={fullPackageUrl("docx")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F0FE] hover:bg-[#D2E3FC] text-[#001D35] border border-[#C2E7FF] px-3.5 py-1.5 font-medium transition-colors"
+                >
+                  <FileText className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
+                  Relatório &amp; Contas (.docx)
+                </a>
+              ) : null}
+
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -389,7 +470,7 @@ export function FinancialStatementsPanel({
                 Imprimir
               </button>
 
-              {kind !== "notes" ? (
+              {!lockedCashFlowView && kind !== "notes" ? (
                 <button
                   type="button"
                   disabled={busy || !periodId}
@@ -403,6 +484,65 @@ export function FinancialStatementsPanel({
             </div>
           ) : null}
         </div>
+
+        {/* Filtros dedicados das Notas às Contas PGCA (1–49 / 1–52) */}
+        {kind === "notes" ? (
+          <div className="pt-2 border-t border-[#E0E3EB] space-y-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {NOTE_CATEGORY_CHIPS.filter(([c]) => c !== "IFRS" || notesFramework === "PGCA_IFRS").map(
+                ([cat, label]) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setNoteCategory(cat)}
+                    className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      noteCategory === cat
+                        ? "bg-[#0B57D0] text-white"
+                        : "bg-white border border-[#E0E3EB] text-[#444746] hover:bg-[#EDF2FA]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                )
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="relative flex items-center">
+                  <Search className="h-3.5 w-3.5 text-[#5F6368] absolute left-2.5" aria-hidden="true" />
+                  <input
+                    type="text"
+                    placeholder="Pesquisar nota (ex.: 9, clientes, caixa...)"
+                    value={noteSearch}
+                    onChange={(e) => setNoteSearch(e.target.value)}
+                    className="rounded-full border border-[#C4C7C5] bg-white pl-8 pr-3 py-1 text-xs text-[#1F1F1F] w-64 outline-none focus:border-[#0B57D0]"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-xs text-[#444746] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={onlyActiveNotes}
+                    onChange={(e) => setOnlyActiveNotes(e.target.checked)}
+                    className="accent-[#0B57D0]"
+                  />
+                  <span>Só com movimento</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-xs text-[#444746] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={onlyMaterialNotes}
+                    onChange={(e) => setOnlyMaterialNotes(e.target.checked)}
+                    className="accent-[#0B57D0]"
+                  />
+                  <span>Só materiais (≥10% Activo / ≥5% Proveitos)</span>
+                </label>
+              </div>
+              <span className="text-[11px] text-[#5F6368]">
+                A mostrar {visibleNotes.length} de {allNotes.length} notas
+              </span>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       {msg ? (
@@ -460,9 +600,14 @@ export function FinancialStatementsPanel({
                 <div className="h-[2px] w-full bg-[#0B57D0] rounded-full" />
               </header>
 
-              {/* Conteúdo 1: Notas às Contas Automáticas (1–18 PGCA ou 1–22 PGCA + IAS/IFRS) */}
+              {/* Conteúdo 1: Notas às Contas Oficiais (1–49 PGCA ou 1–52 PGCA + IAS/IFRS) */}
               {kind === "notes" && data?.notes ? (
                 <div className="space-y-6">
+                  {visibleNotes.length === 0 ? (
+                    <p className="text-xs text-[#5F6368] py-8 text-center">
+                      Nenhuma nota corresponde ao filtro seleccionado.
+                    </p>
+                  ) : null}
                   {visibleNotes.map((n: any) => (
                     <section
                       key={n.noteNumber}
@@ -486,6 +631,11 @@ export function FinancialStatementsPanel({
                                 {ref}
                               </span>
                             ))}
+                            {n.isMaterial ? (
+                              <span className="rounded-full bg-[#E6F4EA] border border-[#CEEAD6] px-2 py-0.5 text-[#137333] font-medium">
+                                Material
+                              </span>
+                            ) : null}
                             {n.isCustomized ? (
                               <span className="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-amber-800">
                                 Editada
@@ -524,7 +674,7 @@ export function FinancialStatementsPanel({
                       </div>
 
                       <textarea
-                        rows={3}
+                        rows={n.noteNumber === 2 || n.noteNumber === 9 ? 5 : 3}
                         value={noteDrafts[n.noteNumber] ?? ""}
                         onChange={(e) => setNoteDrafts((d) => ({ ...d, [n.noteNumber]: e.target.value }))}
                         className="no-print w-full rounded-xl border border-[#E0E3EB] bg-[#F8FAFD] focus:bg-white focus:border-[#0B57D0] p-3 text-xs text-[#1F1F1F] leading-relaxed outline-none transition-colors"
@@ -533,34 +683,108 @@ export function FinancialStatementsPanel({
                         {noteDrafts[n.noteNumber] ?? ""}
                       </div>
 
-                      {(n.tables ?? []).map((tbl: any, tIdx: number) => (
-                        <div key={tIdx} className="overflow-x-auto rounded-xl border border-[#E0E3EB]">
-                          <table className="w-full text-[11px]">
-                            <thead>
-                              <tr className="bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]">
-                                <th className="px-3 py-1.5 text-left font-semibold">Conta</th>
-                                <th className="px-3 py-1.5 text-left font-semibold">{tbl.title}</th>
-                                <th className="px-3 py-1.5 text-right font-semibold whitespace-nowrap">Período N</th>
-                                <th className="px-3 py-1.5 text-right font-semibold whitespace-nowrap">Período N-1</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[#EDF0F5]">
-                              {tbl.rows.map((r: any, rIdx: number) => (
-                                <tr key={rIdx} className={r.isTotal ? "bg-[#F0F4F9] font-semibold" : ""}>
-                                  <td className="px-3 py-1.5 font-mono whitespace-nowrap">{r.code}</td>
-                                  <td className="px-3 py-1.5">{r.label}</td>
-                                  <td className="px-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">
-                                    {fmtVal(r.currentMinor)}
-                                  </td>
-                                  <td className="px-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">
-                                    {fmtVal(r.priorMinor)}
-                                  </td>
+                      {(n.tables ?? []).map((tbl: any, tIdx: number) => {
+                        const isMatrix =
+                          Array.isArray(tbl.columns) &&
+                          tbl.columns.length > 0 &&
+                          Array.isArray(tbl.matrixRows) &&
+                          tbl.matrixRows.length > 0;
+                        if (isMatrix) {
+                          return (
+                            <div key={tIdx} className="space-y-1">
+                              <p className="text-[11px] font-semibold text-[#001D35]">{tbl.title}</p>
+                              <div className="overflow-x-auto rounded-xl border border-[#E0E3EB]">
+                                <table className="w-full text-[11px]">
+                                  <thead>
+                                    <tr className="bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]">
+                                      {tbl.columns.map((col: any) => (
+                                        <th
+                                          key={col.key}
+                                          className={`px-3 py-1.5 font-semibold whitespace-nowrap ${
+                                            col.align === "right"
+                                              ? "text-right"
+                                              : col.align === "center"
+                                              ? "text-center"
+                                              : "text-left"
+                                          }`}
+                                        >
+                                          {col.label}
+                                        </th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-[#EDF0F5]">
+                                    {tbl.matrixRows.map((mr: any, rIdx: number) => (
+                                      <tr
+                                        key={rIdx}
+                                        className={
+                                          mr.isSection
+                                            ? "bg-[#F0F4F9] font-semibold uppercase tracking-wider text-[10px] text-[#0B57D0]"
+                                            : mr.isTotal
+                                            ? "bg-[#E8F0FE]/70 font-semibold text-[#001D35]"
+                                            : ""
+                                        }
+                                      >
+                                        {tbl.columns.map((col: any) => {
+                                          const rawVal = mr[col.key];
+                                          const formatted =
+                                            rawVal === null || rawVal === undefined || rawVal === ""
+                                              ? ""
+                                              : col.isMoney && typeof rawVal === "number"
+                                              ? fmtVal(rawVal)
+                                              : String(rawVal);
+                                          return (
+                                            <td
+                                              key={col.key}
+                                              className={`px-3 py-1.5 ${
+                                                col.align === "right"
+                                                  ? "text-right font-mono tabular-nums whitespace-nowrap"
+                                                  : col.align === "center"
+                                                  ? "text-center whitespace-nowrap"
+                                                  : ""
+                                              }`}
+                                            >
+                                              {formatted}
+                                            </td>
+                                          );
+                                        })}
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          );
+                        }
+                        return (
+                          <div key={tIdx} className="overflow-x-auto rounded-xl border border-[#E0E3EB]">
+                            <table className="w-full text-[11px]">
+                              <thead>
+                                <tr className="bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]">
+                                  <th className="px-3 py-1.5 text-left font-semibold">Conta</th>
+                                  <th className="px-3 py-1.5 text-left font-semibold">{tbl.title}</th>
+                                  <th className="px-3 py-1.5 text-right font-semibold whitespace-nowrap">Período N</th>
+                                  <th className="px-3 py-1.5 text-right font-semibold whitespace-nowrap">Período N-1</th>
                                 </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      ))}
+                              </thead>
+                              <tbody className="divide-y divide-[#EDF0F5]">
+                                {tbl.rows.map((r: any, rIdx: number) => (
+                                  <tr key={rIdx} className={r.isTotal ? "bg-[#F0F4F9] font-semibold" : ""}>
+                                    <td className="px-3 py-1.5 font-mono whitespace-nowrap">{r.code}</td>
+                                    <td className="px-3 py-1.5">{r.label}</td>
+                                    <td className="px-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                      {fmtVal(r.currentMinor)}
+                                    </td>
+                                    <td className="px-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                      {fmtVal(r.priorMinor)}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        );
+                      })}
                     </section>
                   ))}
                 </div>
@@ -637,7 +861,7 @@ export function FinancialStatementsPanel({
                 </div>
               ) : null}
 
-              {/* Conteúdo 4: Demonstrações (Balanço, DR, DFC) */}
+              {/* Conteúdo 4: Demonstrações (Balanço, DR, Fluxo de Caixa) */}
               {kind !== "equity_changes" && data?.lines ? (
                 <div className="space-y-4">
                   {data.statement === "BALANCE_SHEET" && data.summary ? (
@@ -661,6 +885,57 @@ export function FinancialStatementsPanel({
                           `Diferença: ${fmtVal(data.summary.differenceMinor)}`
                         )}
                       </span>
+                    </div>
+                  ) : null}
+
+                  {/* KPIs + selo de reconciliação na vista de Fluxo de Caixa */}
+                  {isCashFlowKind && data.summary ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                        {[
+                          { label: "Caixa Inicial", value: data.summary.openingCashMinor },
+                          { label: "Operacional", value: data.summary.fluxoOperacionalMinor },
+                          { label: "Investimento", value: data.summary.fluxoInvestimentoMinor },
+                          { label: "Financiamento", value: data.summary.fluxoFinanciamentoMinor },
+                          { label: "Variação Líquida", value: data.summary.netCashVariationMinor },
+                          { label: "Caixa Final", value: data.summary.closingCashMinor, highlight: true },
+                        ].map((k) => (
+                          <div
+                            key={k.label}
+                            className={`rounded-2xl border px-3 py-2.5 ${
+                              k.highlight
+                                ? "border-[#C2E7FF] bg-[#E8F0FE]/70"
+                                : "border-[#E0E3EB] bg-[#F8FAFD]"
+                            }`}
+                          >
+                            <div className="text-[10px] uppercase tracking-wider text-[#5F6368]">{k.label}</div>
+                            <div className="font-mono font-semibold text-xs text-[#001D35] mt-0.5 tabular-nums">
+                              {fmtVal(k.value)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E0E3EB] bg-[#F8FAFD] px-4 py-2.5 text-xs">
+                        <span className="text-[#444746]">
+                          Caixa e Equivalentes (PGCA 42, 43, 44, 45 e 48 — Nota 47)
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 font-medium ${
+                            data.summary.isReconciled || data.summary.reconciliationDiffMinor === 0
+                              ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                              : "bg-rose-50 text-rose-800 border border-rose-200"
+                          }`}
+                        >
+                          {data.summary.isReconciled || data.summary.reconciliationDiffMinor === 0 ? (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              DFC Reconciliada (diff. 0,00 Kz)
+                            </>
+                          ) : (
+                            `Diferença: ${fmtVal(data.summary.reconciliationDiffMinor)}`
+                          )}
+                        </span>
+                      </div>
                     </div>
                   ) : null}
 
@@ -730,6 +1005,39 @@ export function FinancialStatementsPanel({
                       </tbody>
                     </table>
                   </div>
+
+                  {/* Decomposição de Caixa e Equivalentes (Nota 47) */}
+                  {isCashFlowKind && Array.isArray(data.cashBreakdown) && data.cashBreakdown.length > 0 ? (
+                    <div className="space-y-1.5 pt-2">
+                      <h3 className="text-xs font-semibold text-[#001D35]">
+                        Decomposição de Caixa e Equivalentes de Caixa (Nota 47 — PGCA)
+                      </h3>
+                      <div className="overflow-x-auto rounded-xl border border-[#E0E3EB]">
+                        <table className="w-full text-[11px]">
+                          <thead>
+                            <tr className="bg-[#F0F4F9] text-[#001D35] border-b border-[#E0E3EB]">
+                              <th className="px-3 py-1.5 text-left font-semibold">Conta</th>
+                              <th className="px-3 py-1.5 text-left font-semibold">Designação</th>
+                              <th className="px-3 py-1.5 text-right font-semibold whitespace-nowrap">Abertura</th>
+                              <th className="px-3 py-1.5 text-right font-semibold whitespace-nowrap">Variação</th>
+                              <th className="px-3 py-1.5 text-right font-semibold whitespace-nowrap">Fecho</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#EDF0F5]">
+                            {data.cashBreakdown.map((b: any) => (
+                              <tr key={b.code}>
+                                <td className="px-3 py-1.5 font-mono">{b.code}</td>
+                                <td className="px-3 py-1.5">{b.name}</td>
+                                <td className="px-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">{fmtVal(b.openingMinor)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">{fmtVal(b.variationMinor)}</td>
+                                <td className="px-3 py-1.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">{fmtVal(b.closingMinor)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
 

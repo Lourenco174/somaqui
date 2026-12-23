@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { handleApiError, ValidationError } from "@/lib/errors";
-import { pdfResponse, safeFileToken, xlsxResponse } from "@/lib/export-response";
+import { docxResponse, pdfResponse, safeFileToken, xlsxResponse } from "@/lib/export-response";
 import {
   createFiscalYearPeriods,
   executeAnnualClose,
+  generateAnnualCloseDocx,
   generateAnnualCloseExcel,
   generateAnnualClosePdf,
+  getAnnualCloseDetailedReport,
   getAnnualCloseOverview,
   openNextFiscalYearAndTransferResult,
   runAnnualResultClosing,
@@ -20,20 +22,52 @@ export async function GET(req: NextRequest) {
     if (!companyId) throw new ValidationError("Indique companyId.");
     const fiscalYear = Number(req.nextUrl.searchParams.get("fiscalYear") ?? new Date().getFullYear());
     const format = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase();
+    const download = req.nextUrl.searchParams.get("download") === "1";
+    const detailed = req.nextUrl.searchParams.get("detailed") === "1";
 
-    const overview = await getAnnualCloseOverview(db, ctx, { companyId, fiscalYear });
-    const token = safeFileToken(overview.company.nif);
+    if (format === "pdf" || format === "docx") {
+      const detailedReport = await getAnnualCloseDetailedReport(db, ctx, {
+        companyId,
+        fiscalYear,
+      });
+      const token = safeFileToken(detailedReport.overview.company.nif);
+      if (format === "docx") {
+        const docx = generateAnnualCloseDocx(detailedReport.overview, detailedReport.details);
+        return docxResponse(
+          docx,
+          `somaqui-fecho-anual-${token}-${detailedReport.overview.fiscalYear}.docx`
+        );
+      }
+      const pdf = generateAnnualClosePdf(detailedReport.overview, detailedReport.details);
+      return pdfResponse(
+        pdf,
+        `somaqui-fecho-anual-${token}-${detailedReport.overview.fiscalYear}.pdf`,
+        !download
+      );
+    }
 
-    if (format === "pdf") {
-      const pdf = generateAnnualClosePdf(overview);
-      return pdfResponse(pdf, `somaqui-fecho-anual-${token}-${overview.fiscalYear}.pdf`, true);
+    if (format === "json" && detailed) {
+      const detailedReport = await getAnnualCloseDetailedReport(db, ctx, {
+        companyId,
+        fiscalYear,
+      });
+      return NextResponse.json(detailedReport);
     }
 
     if (format === "xlsx") {
-      const xlsx = await generateAnnualCloseExcel(overview);
-      return xlsxResponse(xlsx, `somaqui-fecho-anual-${token}-${overview.fiscalYear}.xlsx`);
+      const detailedReport = await getAnnualCloseDetailedReport(db, ctx, {
+        companyId,
+        fiscalYear,
+      });
+      const token = safeFileToken(detailedReport.overview.company.nif);
+      const xlsx = await generateAnnualCloseExcel(detailedReport.overview, detailedReport.details);
+      return xlsxResponse(
+        xlsx,
+        `somaqui-fecho-anual-${token}-${detailedReport.overview.fiscalYear}.xlsx`
+      );
     }
 
+    const overview = await getAnnualCloseOverview(db, ctx, { companyId, fiscalYear });
     return NextResponse.json(overview);
   } catch (err) {
     return handleApiError(err);

@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  FileCode2,
   FileSpreadsheet,
   FileText,
   Globe2,
@@ -85,7 +86,7 @@ export function IfrsAngolaPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyId, periodId, fiscalYear, unit]);
 
-  const exportUrl = (format: "pdf" | "xlsx" | "csv") => {
+  const exportUrl = (format: "pdf" | "xlsx" | "csv" | "docx") => {
     const qs = new URLSearchParams({
       companyId,
       statement: "ifrs_compliance",
@@ -167,6 +168,13 @@ export function IfrsAngolaPanel({
           >
             <FileText className="h-3.5 w-3.5" aria-hidden="true" />
             PDF Assinável
+          </a>
+          <a
+            href={exportUrl("docx")}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#185ABC] hover:bg-[#174EA6] text-white px-4 py-1.5 font-medium transition-colors"
+          >
+            <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Word (.docx)
           </a>
           <a
             href={exportUrl("xlsx")}

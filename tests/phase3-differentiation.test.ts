@@ -167,6 +167,6 @@ describe("Fase 3 — Diferenciação: Portal do Cliente/WhatsApp, Calendário Fi
       periodId,
       format: "pdf",
     });
-    expect("pdf" in pdfRes && pdfRes.pdf.subarray(0, 8).toString("latin1")).toContain("%PDF-1.4");
+    expect("pdf" in pdfRes && pdfRes.pdf && pdfRes.pdf.subarray(0, 8).toString("latin1")).toContain("%PDF-1.4");
   });
 });

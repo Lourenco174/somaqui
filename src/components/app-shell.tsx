@@ -108,9 +108,15 @@ const MORE_SHORTCUT_GROUPS = [
         Icon: BarChart3,
       },
       {
+        href: "/relatorios?tab=cash-flow",
+        label: "Fluxo de Caixa (Directo / Indirecto)",
+        hint: "DFC reconciliada (42–48) em PDF, Word e Excel",
+        Icon: BarChart3,
+      },
+      {
         href: "/relatorios?tab=financial-statements&kind=notes",
-        label: "Notas às Contas Automáticas",
-        hint: "PGCA (1–18) e IAS/IFRS (19–22) em PDF/Excel",
+        label: "Notas às Contas Oficiais (PGCA 1–49)",
+        hint: "PGCA Oficial (1–49) + IAS/IFRS em PDF, Word e Excel",
         Icon: FileText,
       },
       {

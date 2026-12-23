@@ -14,6 +14,7 @@ import {
 } from "@/db/schema";
 import { assertCompanyAccess, assertRole, getAccessibleCompanyIds, type AuthContext } from "@/lib/auth";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { generateDocxBuffer } from "@/lib/docx-generator";
 import { formatKz } from "@/lib/money";
 import { generatePdfBuffer } from "@/lib/pdf-generator";
 import { pickDefaultPeriod } from "@/lib/periods";
@@ -603,7 +604,7 @@ export async function updateFiscalObligation(
 export async function generateExecutiveAdvisoryReport(
   db: AppDb,
   ctx: AuthContext,
-  params: { companyId: string; periodId?: string; format?: "json" | "pdf" }
+  params: { companyId: string; periodId?: string; format?: "json" | "pdf" | "docx" }
 ) {
   await assertCompanyAccess(db, ctx, params.companyId);
   const [bs, dr] = await Promise.all([
@@ -682,8 +683,8 @@ export async function generateExecutiveAdvisoryReport(
     recommendations: recommendations.slice(0, 3),
   };
 
-  if (params.format === "pdf") {
-    const pdf = generatePdfBuffer({
+  if (params.format === "pdf" || params.format === "docx") {
+    const docPayload = {
       title: `Relatório Executivo Consultivo — ${bs.periodLabel}`,
       subtitle: `Preparado por ${ctx.workspace.name} · Gestão Financeira e Fiscal para Decisão`,
       companyName: bs.company.name,
@@ -691,11 +692,11 @@ export async function generateExecutiveAdvisoryReport(
       periodLabel: bs.periodLabel,
       sections: [
         {
-          type: "heading",
+          type: "heading" as const,
           text: "1. Indicadores-Chave de Desempenho (KPIs)",
         },
         {
-          type: "kpis",
+          type: "kpis" as const,
           kpis: [
             { label: "Volume de Negócios", value: formatKz(vn) },
             { label: "EBITDA", value: formatKz(ebitda), hint: `Margem ${margemEbitdaPct.toFixed(1)}%` },
@@ -704,7 +705,7 @@ export async function generateExecutiveAdvisoryReport(
           ],
         },
         {
-          type: "kpis",
+          type: "kpis" as const,
           kpis: [
             { label: "Liquidez Corrente", value: liquidezCorrente !== null ? liquidezCorrente.toFixed(2) : "N/A" },
             { label: "PMR (Recebimento)", value: pmrDays !== null ? `${pmrDays} dias` : "N/A" },
@@ -713,7 +714,7 @@ export async function generateExecutiveAdvisoryReport(
           ],
         },
         {
-          type: "heading",
+          type: "heading" as const,
           text: "2. 3 Recomendações Práticas do Escritório",
         },
         ...recommendations.slice(0, 3).map((rec, idx) => ({
@@ -721,15 +722,18 @@ export async function generateExecutiveAdvisoryReport(
           text: `${idx + 1}. ${rec}`,
         })),
         {
-          type: "signatures",
+          type: "signatures" as const,
           signatures: [
             { role: "Direcção / Sócio do Escritório", name: ctx.workspace.name },
             { role: "Gerência da Empresa", name: bs.company.name, credential: `NIF ${bs.company.nif}` },
           ],
         },
       ],
-    });
-    return { pdf, filename: `relatorio-executivo-${bs.company.nif}.pdf` };
+    };
+    if (params.format === "docx") {
+      return { docx: generateDocxBuffer(docPayload), filename: `relatorio-executivo-${bs.company.nif}.docx` };
+    }
+    return { pdf: generatePdfBuffer(docPayload), filename: `relatorio-executivo-${bs.company.nif}.pdf` };
   }
 
   return payload;

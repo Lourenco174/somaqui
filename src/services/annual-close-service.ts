@@ -22,13 +22,20 @@ import {
   type AuthContext,
 } from "@/lib/auth";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { generateDocxBuffer } from "@/lib/docx-generator";
 import { AOA_NUM_FMT, generateExcelBuffer, minorToExcelNumber } from "@/lib/excel-export";
-import { formatDateAO } from "@/lib/format";
+import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
 import { generatePdfBuffer, type PdfSection } from "@/lib/pdf-generator";
 import { recordAudit } from "./audit";
 import { closePeriod, createPeriod } from "./company-service";
+import {
+  getBalanceSheetReport,
+  getCashFlowReport,
+  getIncomeStatementReport,
+} from "./financial-statements-service";
 import { createJournalEntry, postJournalEntry } from "./ledger-service";
+import { getTrialBalance } from "./report-service";
 
 const LEDGER_EFFECTIVE_STATUSES = ["POSTED", "REVERSED"] as const;
 
@@ -1170,7 +1177,273 @@ export async function openNextFiscalYearAndTransferResult(
 
 type AnnualCloseOverview = Awaited<ReturnType<typeof getAnnualCloseOverview>>;
 
-export function generateAnnualClosePdf(overview: AnnualCloseOverview): Buffer {
+export interface AnnualMonthlyBreakdownRow {
+  monthKey: string;
+  label: string;
+  startDate: string;
+  endDate: string;
+  status: string;
+  revenueMinor: number;
+  expenseMinor: number;
+  taxMinor: number;
+  netResultMinor: number;
+  entriesCount: number;
+}
+
+export interface AnnualCloseReportDetails {
+  balanceSheet: Awaited<ReturnType<typeof getBalanceSheetReport>>;
+  incomeStatement: Awaited<ReturnType<typeof getIncomeStatementReport>>;
+  cashFlow: Awaited<ReturnType<typeof getCashFlowReport>>;
+  cashFlowDirect: Awaited<ReturnType<typeof getCashFlowReport>>;
+  trialBalance: Awaited<ReturnType<typeof getTrialBalance>>;
+  monthlyBreakdown: AnnualMonthlyBreakdownRow[];
+  auditTrail: Array<{
+    id: string;
+    action: string;
+    summary: string;
+    actorName: string;
+    createdAt: string;
+  }>;
+  overrideInfo: {
+    actorName: string;
+    createdAt: string;
+    overrideReason: string;
+  } | null;
+}
+
+function fmtAmountCell(minor: number, showZeroDash = false): string {
+  if (showZeroDash && minor === 0) return "-";
+  return formatKz(minor, { showCurrency: false });
+}
+
+function fmtSignedAmountCell(minor: number, showZeroDash = false): string {
+  if (showZeroDash && minor === 0) return "-";
+  return formatKz(minor, { showCurrency: false, signed: true });
+}
+
+export async function getAnnualCloseDetailedReport(
+  db: AppDb,
+  ctx: AuthContext,
+  params: { companyId: string; fiscalYear: number }
+): Promise<{ overview: AnnualCloseOverview; details: AnnualCloseReportDetails }> {
+  const fiscalYear = validateFiscalYear(params.fiscalYear);
+  const yearStart = `${fiscalYear}-01-01`;
+  const yearEnd = `${fiscalYear}-12-31`;
+
+  const [
+    overview,
+    balanceSheet,
+    incomeStatement,
+    cashFlow,
+    cashFlowDirect,
+    trialBalance,
+    yearLines,
+    candidateAudits,
+  ] =
+    await Promise.all([
+      getAnnualCloseOverview(db, ctx, { companyId: params.companyId, fiscalYear }),
+      getBalanceSheetReport(db, ctx, { companyId: params.companyId, fiscalYear }),
+      getIncomeStatementReport(db, ctx, {
+        companyId: params.companyId,
+        fiscalYear,
+        mode: "NATURE",
+      }),
+      getCashFlowReport(db, ctx, {
+        companyId: params.companyId,
+        fiscalYear,
+        method: "INDIRECT",
+      }),
+      getCashFlowReport(db, ctx, {
+        companyId: params.companyId,
+        fiscalYear,
+        method: "DIRECT",
+      }),
+      getTrialBalance(db, ctx, { companyId: params.companyId, fiscalYear }),
+      db
+        .select({
+          entryId: journalEntries.id,
+          entryDate: journalEntries.entryDate,
+          entryDescription: journalEntries.description,
+          classCode: accounts.classCode,
+          accountCode: accounts.code,
+          debitMinor: journalEntryLines.debitMinor,
+          creditMinor: journalEntryLines.creditMinor,
+        })
+        .from(journalEntryLines)
+        .innerJoin(journalEntries, eq(journalEntryLines.entryId, journalEntries.id))
+        .innerJoin(accounts, eq(journalEntryLines.accountId, accounts.id))
+        .where(
+          and(
+            eq(journalEntries.workspaceId, ctx.workspace.id),
+            eq(journalEntries.companyId, params.companyId),
+            inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
+            gte(journalEntries.entryDate, yearStart),
+            lte(journalEntries.entryDate, yearEnd)
+          )
+        ),
+      db
+        .select({
+          id: auditLogs.id,
+          action: auditLogs.action,
+          summary: auditLogs.summary,
+          actorName: auditLogs.actorName,
+          entityId: auditLogs.entityId,
+          afterJson: auditLogs.afterJson,
+          createdAt: auditLogs.createdAt,
+        })
+        .from(auditLogs)
+        .where(
+          and(
+            eq(auditLogs.workspaceId, ctx.workspace.id),
+            eq(auditLogs.companyId, params.companyId),
+            inArray(auditLogs.action, [
+              "ANNUAL_CLOSE_COMPLETED",
+              "ANNUAL_YEAR_OPENED",
+              "PERIOD_CLOSED_OVERRIDE",
+            ])
+          )
+        )
+        .orderBy(desc(auditLogs.createdAt))
+        .limit(40),
+    ]);
+
+  // Agrupamento mensal de P&L (excluindo lançamentos de apuramento [APURAMENTO_RESULTADOS])
+  const monthBuckets = new Map<
+    string,
+    { revenueMinor: number; expenseMinor: number; taxMinor: number; entryIds: Set<string> }
+  >();
+  for (const l of yearLines) {
+    if (l.entryDescription.startsWith("[APURAMENTO_RESULTADOS]")) continue;
+    const monthKey = l.entryDate.slice(0, 7);
+    const bucket = monthBuckets.get(monthKey) ?? {
+      revenueMinor: 0,
+      expenseMinor: 0,
+      taxMinor: 0,
+      entryIds: new Set<string>(),
+    };
+    bucket.entryIds.add(l.entryId);
+    if (l.classCode === "6") {
+      bucket.revenueMinor += l.creditMinor - l.debitMinor;
+    } else if (l.classCode === "7") {
+      bucket.expenseMinor += l.debitMinor - l.creditMinor;
+    } else if (matchesPrefix(l.accountCode, "87")) {
+      bucket.taxMinor += l.debitMinor - l.creditMinor;
+    }
+    monthBuckets.set(monthKey, bucket);
+  }
+
+  const mappedMonthKeys = new Set<string>();
+  const monthlyBreakdown: AnnualMonthlyBreakdownRow[] = overview.periods.map((p) => {
+    const monthKey = p.startDate.slice(0, 7);
+    mappedMonthKeys.add(monthKey);
+    const b = monthBuckets.get(monthKey);
+    const revenueMinor = b?.revenueMinor ?? 0;
+    const expenseMinor = b?.expenseMinor ?? 0;
+    const taxMinor = b?.taxMinor ?? 0;
+    return {
+      monthKey,
+      label: p.name,
+      startDate: p.startDate,
+      endDate: p.endDate,
+      status: p.status,
+      revenueMinor,
+      expenseMinor,
+      taxMinor,
+      netResultMinor: revenueMinor - expenseMinor - taxMinor,
+      entriesCount: b?.entryIds.size ?? 0,
+    };
+  });
+
+  // Inclui eventuais meses com lançamentos fora de períodos configurados
+  for (const [monthKey, b] of Array.from(monthBuckets.entries()).sort((a, b) =>
+    a[0].localeCompare(b[0])
+  )) {
+    if (mappedMonthKeys.has(monthKey)) continue;
+    const mIdx = Math.max(0, Math.min(11, Number(monthKey.slice(5, 7)) - 1));
+    const range = monthDateRange(fiscalYear, mIdx);
+    monthlyBreakdown.push({
+      monthKey,
+      label: range.name,
+      startDate: range.startDate,
+      endDate: range.endDate,
+      status: "OPEN",
+      revenueMinor: b.revenueMinor,
+      expenseMinor: b.expenseMinor,
+      taxMinor: b.taxMinor,
+      netResultMinor: b.revenueMinor - b.expenseMinor - b.taxMinor,
+      entriesCount: b.entryIds.size,
+    });
+  }
+
+  monthlyBreakdown.sort((a, b) => a.startDate.localeCompare(b.startDate));
+
+  // Auditoria filtrada ao exercício fiscal ou aos seus períodos
+  const periodIdSet = new Set(overview.periods.map((p) => p.id));
+  const yearEntityId = `${overview.company.id}:${fiscalYear}`;
+  const filteredAudits = candidateAudits
+    .filter(
+      (a) =>
+        a.entityId === yearEntityId ||
+        periodIdSet.has(a.entityId) ||
+        (a.action === "ANNUAL_YEAR_OPENED" && a.entityId === `${overview.company.id}:${fiscalYear + 1}`)
+    )
+    .slice(0, 15);
+
+  const overrideAudit = filteredAudits.find((a) => {
+    if (a.action === "PERIOD_CLOSED_OVERRIDE") return true;
+    if (a.action === "ANNUAL_CLOSE_COMPLETED") {
+      const after = (a.afterJson ?? {}) as { overrideUsed?: unknown };
+      return Boolean(after.overrideUsed);
+    }
+    return false;
+  });
+
+  const overrideInfo = overrideAudit
+    ? {
+        actorName: overrideAudit.actorName,
+        createdAt:
+          typeof overrideAudit.createdAt === "string"
+            ? overrideAudit.createdAt
+            : overrideAudit.createdAt.toISOString(),
+        overrideReason: overrideAudit.summary,
+      }
+    : null;
+
+  return {
+    overview,
+    details: {
+      balanceSheet,
+      incomeStatement,
+      cashFlow,
+      cashFlowDirect,
+      trialBalance,
+      monthlyBreakdown,
+      auditTrail: filteredAudits.map((a) => ({
+        id: a.id,
+        action: a.action,
+        summary: a.summary,
+        actorName: a.actorName,
+        createdAt:
+          typeof a.createdAt === "string" ? a.createdAt : a.createdAt.toISOString(),
+      })),
+      overrideInfo,
+    },
+  };
+}
+
+function buildAnnualCloseDocParts(
+  overview: AnnualCloseOverview,
+  details?: AnnualCloseReportDetails
+): {
+  title: string;
+  subtitle: string;
+  companyName: string;
+  companyNif: string;
+  periodLabel: string;
+  footerNote: string;
+  orientation: "portrait";
+  sections: PdfSection[];
+} {
   const statusPt =
     overview.annualState === "CLOSED"
       ? "Exercício Encerrado"
@@ -1178,87 +1451,438 @@ export function generateAnnualClosePdf(overview: AnnualCloseOverview): Buffer {
       ? "Pronto para Fecho Anual"
       : "Com Pendências";
 
-  const sections: PdfSection[] = [
-    {
-      type: "kpis",
-      kpis: [
-        { label: "Proveitos (Classe 6)", value: formatKz(overview.summary.revenueMinor) },
-        {
-          label: "Custos + Imposto (Cl. 7 + 87)",
-          value: formatKz(overview.summary.expenseMinor + overview.summary.taxMinor),
-        },
-        {
-          label: "Resultado Líquido",
-          value: formatKz(overview.summary.netResultMinor, { signed: true }),
-          hint: overview.summary.openResultAccountsCount === 0 ? "6/7/87 saldadas" : "Apuramento pendente",
-        },
-        {
-          label: "Estado do Exercício",
-          value: statusPt,
-          hint: `${overview.summary.periodsClosed}/${overview.summary.periodsTotal} períodos fechados`,
-        },
-      ],
-    },
-    {
-      type: "heading",
-      text: `Checklist de Encerramento Anual — ${overview.fiscalYear}`,
-    },
-    {
-      type: "table",
-      columns: [
-        { header: "Verificação", width: 235 },
-        { header: "Detalhe", width: 175 },
-        { header: "Tipo", width: 55, align: "center" },
-        { header: "Estado", width: 50, align: "center" },
-      ],
-      rows: overview.checks.map((ch) => [
-        ch.title,
-        ch.detail,
-        ch.isBlocking ? "Obrig." : "Info",
-        { text: ch.passed ? "OK" : ch.isBlocking ? "BLOQ." : "PEND.", bold: !ch.passed },
-      ]),
-    },
-    {
-      type: "heading",
-      text: `Períodos Contabilísticos de ${overview.fiscalYear}`,
-    },
-    {
-      type: "table",
-      columns: [
-        { header: "Período", width: 190 },
-        { header: "Data Início", width: 105, align: "center" },
-        { header: "Data Fim", width: 105, align: "center" },
-        { header: "Estado", width: 115, align: "center" },
-      ],
-      rows:
-        overview.periods.length > 0
-          ? overview.periods.map((p) => [
-              p.name,
-              formatDateAO(p.startDate),
-              formatDateAO(p.endDate),
-              { text: p.status === "CLOSED" ? "Fechado" : "Aberto", bold: p.status === "CLOSED" },
-            ])
-          : [["Sem períodos configurados no exercício", "-", "-", "Pendente"]],
-    },
-    {
-      type: "signatures",
-      signatures: [
-        {
-          role: "A Administração / Gerência",
-          name: overview.company.name,
-          credential: `NIF ${overview.company.nif}`,
-        },
-        {
-          role: "O Contabilista Certificado",
-          name: overview.company.accountantName || "Contabilista Responsável",
-          credential: overview.company.ocpcaNumber ? `OCPCA n.º ${overview.company.ocpcaNumber}` : "",
-        },
-      ],
-    },
-  ];
+  const sections: PdfSection[] = [];
 
-  return generatePdfBuffer({
-    title: `Dossiê de Fecho Anual — Exercício ${overview.fiscalYear}`,
+  if (details) {
+    if (details.overrideInfo) {
+      sections.push({
+        type: "notice",
+        text: `AVISO DE FECHO EXCEPCIONAL (ADMINISTRADOR): Exercício ou período encerrado com autorização excepcional por ${details.overrideInfo.actorName} em ${formatDateTimeAO(details.overrideInfo.createdAt)}. ${details.overrideInfo.overrideReason}`,
+      });
+    } else if (overview.annualState !== "CLOSED") {
+      sections.push({
+        type: "notice",
+        text: "Pré-visualização de conferência: o exercício ainda não se encontra totalmente encerrado. Os valores apresentados reflectem os movimentos publicados até ao momento.",
+      });
+    }
+
+    // 1. Resumo Executivo e Indicadores Financeiros
+    sections.push(
+      { type: "heading", text: "1. Resumo Executivo e Indicadores Financeiros" },
+      {
+        type: "kpis",
+        kpis: [
+          { label: "Proveitos (Classe 6)", value: formatKz(overview.summary.revenueMinor) },
+          {
+            label: "Custos + Imposto (Cl. 7 + 87)",
+            value: formatKz(overview.summary.expenseMinor + overview.summary.taxMinor),
+          },
+          {
+            label: "Resultado Líquido",
+            value: formatKz(overview.summary.netResultMinor, { signed: true }),
+            hint:
+              overview.summary.openResultAccountsCount === 0
+                ? "6/7/87 saldadas"
+                : "Apuramento pendente",
+          },
+          {
+            label: "Estado do Exercício",
+            value: statusPt,
+            hint: `${overview.summary.periodsClosed}/${overview.summary.periodsTotal} períodos fechados`,
+          },
+        ],
+      },
+      {
+        type: "kpis",
+        kpis: [
+          {
+            label: "Total do Activo",
+            value: formatKz(details.balanceSheet.summary.totalActivoMinor),
+          },
+          {
+            label: "Capital Próprio",
+            value: formatKz(details.balanceSheet.summary.totalCapitalProprioMinor, {
+              signed: true,
+            }),
+          },
+          {
+            label: "Passivo Total",
+            value: formatKz(details.balanceSheet.summary.totalPassivoMinor),
+          },
+          {
+            label: "Disponibilidades",
+            value: formatKz(details.balanceSheet.summary.disponibilidadesMinor),
+          },
+        ],
+      }
+    );
+
+    // 2. Demonstração de Resultados Anual por Natureza (245 + 95 + 95 + 80 = 515)
+    sections.push(
+      {
+        type: "heading",
+        text: `2. Demonstração de Resultados Anual por Natureza — ${overview.fiscalYear} (AOA)`,
+      },
+      {
+        type: "table",
+        columns: [
+          { header: "Rubrica", width: 245 },
+          { header: `Exercício ${overview.fiscalYear}`, width: 95, align: "right" },
+          { header: `Exercício ${overview.fiscalYear - 1}`, width: 95, align: "right" },
+          { header: "Variação", width: 80, align: "right" },
+        ],
+        rows: details.incomeStatement.lines.map((l) => {
+          const isBold = Boolean(l.isSubtotal || l.isTotal);
+          return [
+            { text: l.label, bold: isBold },
+            { text: fmtAmountCell(l.currentMinor), bold: isBold },
+            { text: fmtAmountCell(l.priorMinor), bold: isBold },
+            { text: fmtSignedAmountCell(l.variationMinor, true), bold: isBold },
+          ];
+        }),
+      }
+    );
+
+    // 3. Balanço Patrimonial de Encerramento (245 + 95 + 95 + 80 = 515)
+    sections.push(
+      {
+        type: "heading",
+        text: `3. Balanço Patrimonial de Encerramento — ${overview.fiscalYear} (AOA)`,
+      },
+      {
+        type: "table",
+        columns: [
+          { header: "Rubrica", width: 245 },
+          { header: `Exercício ${overview.fiscalYear}`, width: 95, align: "right" },
+          { header: `Exercício ${overview.fiscalYear - 1}`, width: 95, align: "right" },
+          { header: "Variação", width: 80, align: "right" },
+        ],
+        rows: details.balanceSheet.lines.map((l) => {
+          if (l.isSectionHeader) {
+            return [{ text: l.label, bold: true }, "", "", ""];
+          }
+          const isBold = Boolean(l.isSubtotal || l.isTotal);
+          return [
+            { text: l.label, bold: isBold },
+            { text: fmtAmountCell(l.currentMinor), bold: isBold },
+            { text: fmtAmountCell(l.priorMinor), bold: isBold },
+            { text: fmtSignedAmountCell(l.variationMinor, true), bold: isBold },
+          ];
+        }),
+      }
+    );
+
+    // 4. Demonstração de Fluxos de Caixa Anual (Método Indirecto)
+    sections.push(
+      {
+        type: "heading",
+        text: `3B. Demonstração de Fluxos de Caixa Anual — Método Indirecto (${overview.fiscalYear} — AOA)`,
+      },
+      {
+        type: "table",
+        columns: [
+          { header: "Rubrica", width: 245 },
+          { header: `Exercício ${overview.fiscalYear}`, width: 95, align: "right" },
+          { header: `Exercício ${overview.fiscalYear - 1}`, width: 95, align: "right" },
+          { header: "Variação", width: 80, align: "right" },
+        ],
+        rows: details.cashFlow.lines.map((l) => {
+          if (l.isSectionHeader) return [{ text: l.label, bold: true }, "", "", ""];
+          const isBold = Boolean(l.isSubtotal || l.isTotal);
+          return [
+            { text: l.label, bold: isBold },
+            { text: fmtAmountCell(l.currentMinor), bold: isBold },
+            { text: fmtAmountCell(l.priorMinor), bold: isBold },
+            { text: fmtSignedAmountCell(l.variationMinor, true), bold: isBold },
+          ];
+        }),
+      }
+    );
+
+    // 4. Evolução Mensal e Períodos Contabilísticos (95 + 95 + 55 + 90 + 90 + 90 = 515)
+    const mbTotalRev = details.monthlyBreakdown.reduce((s, r) => s + r.revenueMinor, 0);
+    const mbTotalExpTax = details.monthlyBreakdown.reduce(
+      (s, r) => s + r.expenseMinor + r.taxMinor,
+      0
+    );
+    const mbTotalNet = details.monthlyBreakdown.reduce((s, r) => s + r.netResultMinor, 0);
+
+    sections.push(
+      {
+        type: "heading",
+        text: `4. Evolução Mensal e Períodos Contabilísticos de ${overview.fiscalYear}`,
+      },
+      {
+        type: "table",
+        columns: [
+          { header: "Período", width: 95 },
+          { header: "Intervalo", width: 95, align: "center" },
+          { header: "Estado", width: 55, align: "center" },
+          { header: "Proveitos", width: 90, align: "right" },
+          { header: "Custos+Imp.", width: 90, align: "right" },
+          { header: "Resultado", width: 90, align: "right" },
+        ],
+        rows:
+          details.monthlyBreakdown.length > 0
+            ? [
+                ...details.monthlyBreakdown.map((m) => [
+                  m.label,
+                  `${formatDateAO(m.startDate).slice(0, 5)}–${formatDateAO(m.endDate).slice(0, 5)}`,
+                  m.status === "CLOSED" ? "Fechado" : "Aberto",
+                  fmtAmountCell(m.revenueMinor, true),
+                  fmtAmountCell(m.expenseMinor + m.taxMinor, true),
+                  fmtSignedAmountCell(m.netResultMinor, true),
+                ]),
+                [
+                  { text: "TOTAL", bold: true },
+                  { text: `${details.monthlyBreakdown.length} período(s)`, bold: true },
+                  { text: "", bold: true },
+                  { text: fmtAmountCell(mbTotalRev), bold: true },
+                  { text: fmtAmountCell(mbTotalExpTax), bold: true },
+                  { text: fmtSignedAmountCell(mbTotalNet), bold: true },
+                ],
+              ]
+            : [["Sem períodos configurados", "-", "Pendente", "-", "-", "-"]],
+      }
+    );
+
+    // 5. Apuramento de Resultados, Transição (88 -> 81) e Enquadramento Fiscal (215 + 300 = 515)
+    sections.push(
+      {
+        type: "heading",
+        text: "5. Apuramento de Resultados, Transição (88 -> 81) e Enquadramento Fiscal",
+      },
+      {
+        type: "table",
+        columns: [
+          { header: "Elemento / Obrigação", width: 215 },
+          { header: "Situação e Detalhe", width: 300 },
+        ],
+        rows: [
+          [
+            "Lançamento de Apuramento (6/7/87 -> 88)",
+            overview.closingEntry
+              ? `#${overview.closingEntry.entryNumber} · ${formatDateAO(overview.closingEntry.entryDate)} · ${overview.closingEntry.status} · ${formatKz(overview.closingEntry.totalDebitMinor)}`
+              : "Ainda não gerado / pendente",
+          ],
+          [
+            `Transição de Resultados (88 -> 81 em ${overview.nextYear})`,
+            overview.transferEntry
+              ? `#${overview.transferEntry.entryNumber} · ${formatDateAO(overview.transferEntry.entryDate)} · ${overview.transferEntry.status}`
+              : "Ainda não executada / pendente",
+          ],
+          [
+            "Saldo Actual Conta 88",
+            `${formatKz(Math.abs(overview.account88NetMinor))} (${
+              overview.account88NetMinor < 0
+                ? "Credor / Lucro"
+                : overview.account88NetMinor > 0
+                ? "Devedor / Prejuízo"
+                : "Zerado"
+            })`,
+          ],
+          [
+            "Imposto Industrial (Modelo 1)",
+            overview.industrialFiling
+              ? `Calculado · Mat. Colectável: ${formatKz(overview.industrialFiling.taxableProfitMinor)} · Colecta: ${formatKz(overview.industrialFiling.collectedTaxMinor)}`
+              : "Ainda não calculado (Prazo legal: Maio)",
+          ],
+          [
+            "Mapa de Inventários (Circular 05/2026)",
+            overview.inventorySummary.itemCount > 0
+              ? `${overview.inventorySummary.itemCount} artigo(s) · Valor total: ${formatKz(overview.inventorySummary.totalValueMinor)}`
+              : "0 artigos registados (ou Declaração de Inexistência)",
+          ],
+          [
+            `Novo Exercício ${overview.nextYear}`,
+            overview.nextYearPeriods.length > 0
+              ? `${overview.nextYearPeriods.length} período(s) criados`
+              : "Ainda sem períodos criados",
+          ],
+        ],
+      }
+    );
+
+    if (overview.openResultAccounts.length > 0) {
+      sections.push({
+        type: "table",
+        columns: [
+          { header: "Código", width: 65 },
+          { header: "Conta de Resultados ainda Aberta (6 / 7 / 87)", width: 330 },
+          { header: "Saldo Líquido (AOA)", width: 120, align: "right" },
+        ],
+        rows: overview.openResultAccounts.map((acc) => [
+          acc.code,
+          acc.name,
+          fmtSignedAmountCell(acc.netMinor),
+        ]),
+      });
+    }
+
+    // 6. Balancete Anual Consolidado (46 + 157 + 78 + 78 + 78 + 78 = 515)
+    sections.push(
+      { type: "heading", text: `6. Balancete Anual Consolidado — ${overview.fiscalYear} (AOA)` },
+      {
+        type: "table",
+        columns: [
+          { header: "Código", width: 46 },
+          { header: "Conta", width: 157 },
+          { header: "Mov. Débito", width: 78, align: "right" },
+          { header: "Mov. Crédito", width: 78, align: "right" },
+          { header: "Saldo Dev.", width: 78, align: "right" },
+          { header: "Saldo Cred.", width: 78, align: "right" },
+        ],
+        rows:
+          details.trialBalance.rows.length > 0
+            ? [
+                ...details.trialBalance.rows.map((r) => [
+                  r.code,
+                  r.name,
+                  fmtAmountCell(r.periodDebitMinor, true),
+                  fmtAmountCell(r.periodCreditMinor, true),
+                  fmtAmountCell(r.closingDebitMinor, true),
+                  fmtAmountCell(r.closingCreditMinor, true),
+                ]),
+                [
+                  { text: "TOTAL", bold: true },
+                  { text: "TOTAIS GERAIS (AOA)", bold: true },
+                  { text: fmtAmountCell(details.trialBalance.totals.periodDebitMinor), bold: true },
+                  { text: fmtAmountCell(details.trialBalance.totals.periodCreditMinor), bold: true },
+                  { text: fmtAmountCell(details.trialBalance.totals.closingDebitMinor), bold: true },
+                  { text: fmtAmountCell(details.trialBalance.totals.closingCreditMinor), bold: true },
+                ],
+              ]
+            : [["-", "Sem contas movimentadas no exercício", "-", "-", "-", "-"]],
+      }
+    );
+
+    // 7. Checklist de Encerramento Anual (235 + 175 + 55 + 50 = 515)
+    sections.push(
+      { type: "heading", text: `7. Checklist de Encerramento Anual — ${overview.fiscalYear}` },
+      {
+        type: "table",
+        columns: [
+          { header: "Verificação", width: 235 },
+          { header: "Detalhe", width: 175 },
+          { header: "Tipo", width: 55, align: "center" },
+          { header: "Estado", width: 50, align: "center" },
+        ],
+        rows: overview.checks.map((ch) => [
+          ch.title,
+          ch.detail,
+          ch.isBlocking ? "Obrig." : "Info",
+          { text: ch.passed ? "OK" : ch.isBlocking ? "BLOQ." : "PEND.", bold: !ch.passed },
+        ]),
+      }
+    );
+
+    // 8. Registo de Auditoria do Encerramento (95 + 110 + 310 = 515)
+    if (details.auditTrail.length > 0) {
+      sections.push(
+        { type: "heading", text: "8. Registo de Auditoria do Encerramento" },
+        {
+          type: "table",
+          columns: [
+            { header: "Data/Hora", width: 95 },
+            { header: "Utilizador", width: 110 },
+            { header: "Registo", width: 310 },
+          ],
+          rows: details.auditTrail.map((a) => [
+            formatDateTimeAO(a.createdAt),
+            a.actorName,
+            a.summary,
+          ]),
+        }
+      );
+    }
+  } else {
+    // Formato compacto (retrocompatibilidade)
+    sections.push(
+      {
+        type: "kpis",
+        kpis: [
+          { label: "Proveitos (Classe 6)", value: formatKz(overview.summary.revenueMinor) },
+          {
+            label: "Custos + Imposto (Cl. 7 + 87)",
+            value: formatKz(overview.summary.expenseMinor + overview.summary.taxMinor),
+          },
+          {
+            label: "Resultado Líquido",
+            value: formatKz(overview.summary.netResultMinor, { signed: true }),
+            hint:
+              overview.summary.openResultAccountsCount === 0
+                ? "6/7/87 saldadas"
+                : "Apuramento pendente",
+          },
+          {
+            label: "Estado do Exercício",
+            value: statusPt,
+            hint: `${overview.summary.periodsClosed}/${overview.summary.periodsTotal} períodos fechados`,
+          },
+        ],
+      },
+      {
+        type: "heading",
+        text: `Checklist de Encerramento Anual — ${overview.fiscalYear}`,
+      },
+      {
+        type: "table",
+        columns: [
+          { header: "Verificação", width: 235 },
+          { header: "Detalhe", width: 175 },
+          { header: "Tipo", width: 55, align: "center" },
+          { header: "Estado", width: 50, align: "center" },
+        ],
+        rows: overview.checks.map((ch) => [
+          ch.title,
+          ch.detail,
+          ch.isBlocking ? "Obrig." : "Info",
+          { text: ch.passed ? "OK" : ch.isBlocking ? "BLOQ." : "PEND.", bold: !ch.passed },
+        ]),
+      },
+      {
+        type: "heading",
+        text: `Períodos Contabilísticos de ${overview.fiscalYear}`,
+      },
+      {
+        type: "table",
+        columns: [
+          { header: "Período", width: 190 },
+          { header: "Data Início", width: 105, align: "center" },
+          { header: "Data Fim", width: 105, align: "center" },
+          { header: "Estado", width: 115, align: "center" },
+        ],
+        rows:
+          overview.periods.length > 0
+            ? overview.periods.map((p) => [
+                p.name,
+                formatDateAO(p.startDate),
+                formatDateAO(p.endDate),
+                { text: p.status === "CLOSED" ? "Fechado" : "Aberto", bold: p.status === "CLOSED" },
+              ])
+            : [["Sem períodos configurados no exercício", "-", "-", "Pendente"]],
+      }
+    );
+  }
+
+  sections.push({
+    type: "signatures",
+    signatures: [
+      {
+        role: "A Administração / Gerência",
+        name: overview.company.name,
+        credential: `NIF ${overview.company.nif}`,
+      },
+      {
+        role: "O Contabilista Certificado",
+        name: overview.company.accountantName || "Contabilista Responsável",
+        credential: overview.company.ocpcaNumber ? `OCPCA n.º ${overview.company.ocpcaNumber}` : "",
+      },
+    ],
+  });
+
+  return {
+    title: `Relatório Detalhado de Fecho Anual — Exercício ${overview.fiscalYear}`,
     subtitle: `Plano Geral de Contabilidade Angolano (Decreto n.º 82/01) · Estado: ${statusPt}`,
     companyName: overview.company.name,
     companyNif: overview.company.nif,
@@ -1266,10 +1890,27 @@ export function generateAnnualClosePdf(overview: AnnualCloseOverview): Buffer {
     footerNote: `SOMAQUI · Um produto DISRUPTA · Fecho Anual ${overview.fiscalYear}`,
     orientation: "portrait",
     sections,
-  });
+  };
 }
 
-export async function generateAnnualCloseExcel(overview: AnnualCloseOverview): Promise<Buffer> {
+export function generateAnnualClosePdf(
+  overview: AnnualCloseOverview,
+  details?: AnnualCloseReportDetails
+): Buffer {
+  return generatePdfBuffer(buildAnnualCloseDocParts(overview, details));
+}
+
+export function generateAnnualCloseDocx(
+  overview: AnnualCloseOverview,
+  details?: AnnualCloseReportDetails
+): Buffer {
+  return generateDocxBuffer(buildAnnualCloseDocParts(overview, details));
+}
+
+export async function generateAnnualCloseExcel(
+  overview: AnnualCloseOverview,
+  details?: AnnualCloseReportDetails
+): Promise<Buffer> {
   return generateExcelBuffer({
     sheetName: `Fecho Anual ${overview.fiscalYear}`,
     title: `Dossiê de Fecho Anual — Exercício ${overview.fiscalYear}`,
@@ -1302,6 +1943,16 @@ export async function generateAnnualCloseExcel(overview: AnnualCloseOverview): P
         detail: "Acumulado antes do apuramento",
         amount: minorToExcelNumber(overview.summary.taxMinor),
       },
+      ...(details
+        ? details.cashFlow.lines
+            .filter((l) => !l.isSectionHeader)
+            .map((l) => ({
+              section: "Fluxo de Caixa",
+              item: l.label,
+              detail: l.noteRef ?? `Exercício ${overview.fiscalYear}`,
+              amount: minorToExcelNumber(l.currentMinor),
+            }))
+        : []),
       ...overview.checks.map((ch) => ({
         section: ch.isBlocking ? "Checklist Obrig." : "Checklist Fiscal",
         item: ch.title,
