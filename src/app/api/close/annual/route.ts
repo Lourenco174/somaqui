@@ -24,6 +24,9 @@ export async function GET(req: NextRequest) {
     const format = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase();
     const download = req.nextUrl.searchParams.get("download") === "1";
     const detailed = req.nextUrl.searchParams.get("detailed") === "1";
+    const variant: "detailed" | "summary" =
+      req.nextUrl.searchParams.get("variant") === "summary" ? "summary" : "detailed";
+    const variantSuffix = variant === "summary" ? "-resumido" : "";
 
     if (format === "pdf" || format === "docx") {
       const detailedReport = await getAnnualCloseDetailedReport(db, ctx, {
@@ -32,16 +35,24 @@ export async function GET(req: NextRequest) {
       });
       const token = safeFileToken(detailedReport.overview.company.nif);
       if (format === "docx") {
-        const docx = generateAnnualCloseDocx(detailedReport.overview, detailedReport.details);
+        const docx = generateAnnualCloseDocx(
+          detailedReport.overview,
+          detailedReport.details,
+          variant
+        );
         return docxResponse(
           docx,
-          `somaqui-fecho-anual-${token}-${detailedReport.overview.fiscalYear}.docx`
+          `somaqui-fecho-anual${variantSuffix}-${token}-${detailedReport.overview.fiscalYear}.docx`
         );
       }
-      const pdf = generateAnnualClosePdf(detailedReport.overview, detailedReport.details);
+      const pdf = generateAnnualClosePdf(
+        detailedReport.overview,
+        detailedReport.details,
+        variant
+      );
       return pdfResponse(
         pdf,
-        `somaqui-fecho-anual-${token}-${detailedReport.overview.fiscalYear}.pdf`,
+        `somaqui-fecho-anual${variantSuffix}-${token}-${detailedReport.overview.fiscalYear}.pdf`,
         !download
       );
     }

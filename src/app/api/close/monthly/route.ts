@@ -29,6 +29,9 @@ export async function GET(req: NextRequest) {
 
     const format = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase();
     const download = req.nextUrl.searchParams.get("download") === "1";
+    const variant: "detailed" | "summary" =
+      req.nextUrl.searchParams.get("variant") === "summary" ? "summary" : "detailed";
+    const variantSuffix = variant === "summary" ? "-resumido" : "";
 
     const report = await getMonthlyCloseReportData(db, ctx, {
       companyId: companyIdParsed.data,
@@ -39,17 +42,20 @@ export async function GET(req: NextRequest) {
     const periodToken = safeFileToken(report.period.name);
 
     if (format === "pdf") {
-      const pdf = generateMonthlyClosePdf(report);
+      const pdf = generateMonthlyClosePdf(report, variant);
       return pdfResponse(
         pdf,
-        `somaqui-fecho-mensal-${companyToken}-${periodToken}.pdf`,
+        `somaqui-fecho-mensal${variantSuffix}-${companyToken}-${periodToken}.pdf`,
         !download
       );
     }
 
     if (format === "docx") {
-      const docx = generateMonthlyCloseDocx(report);
-      return docxResponse(docx, `somaqui-fecho-mensal-${companyToken}-${periodToken}.docx`);
+      const docx = generateMonthlyCloseDocx(report, variant);
+      return docxResponse(
+        docx,
+        `somaqui-fecho-mensal${variantSuffix}-${companyToken}-${periodToken}.docx`
+      );
     }
 
     if (format === "xlsx") {

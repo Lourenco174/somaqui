@@ -1433,7 +1433,8 @@ export async function getAnnualCloseDetailedReport(
 
 function buildAnnualCloseDocParts(
   overview: AnnualCloseOverview,
-  details?: AnnualCloseReportDetails
+  details?: AnnualCloseReportDetails,
+  variant: "detailed" | "summary" = "detailed"
 ): {
   title: string;
   subtitle: string;
@@ -1444,6 +1445,7 @@ function buildAnnualCloseDocParts(
   orientation: "portrait";
   sections: PdfSection[];
 } {
+  const isSummary = variant === "summary";
   const statusPt =
     overview.annualState === "CLOSED"
       ? "Exercício Encerrado"
@@ -1703,7 +1705,7 @@ function buildAnnualCloseDocParts(
       }
     );
 
-    if (overview.openResultAccounts.length > 0) {
+    if (!isSummary && overview.openResultAccounts.length > 0) {
       sections.push({
         type: "table",
         columns: [
@@ -1719,46 +1721,53 @@ function buildAnnualCloseDocParts(
       });
     }
 
-    // 6. Balancete Anual Consolidado (46 + 157 + 78 + 78 + 78 + 78 = 515)
-    sections.push(
-      { type: "heading", text: `6. Balancete Anual Consolidado — ${overview.fiscalYear} (AOA)` },
-      {
-        type: "table",
-        columns: [
-          { header: "Código", width: 46 },
-          { header: "Conta", width: 157 },
-          { header: "Mov. Débito", width: 78, align: "right" },
-          { header: "Mov. Crédito", width: 78, align: "right" },
-          { header: "Saldo Dev.", width: 78, align: "right" },
-          { header: "Saldo Cred.", width: 78, align: "right" },
-        ],
-        rows:
-          details.trialBalance.rows.length > 0
-            ? [
-                ...details.trialBalance.rows.map((r) => [
-                  r.code,
-                  r.name,
-                  fmtAmountCell(r.periodDebitMinor, true),
-                  fmtAmountCell(r.periodCreditMinor, true),
-                  fmtAmountCell(r.closingDebitMinor, true),
-                  fmtAmountCell(r.closingCreditMinor, true),
-                ]),
-                [
-                  { text: "TOTAL", bold: true },
-                  { text: "TOTAIS GERAIS (AOA)", bold: true },
-                  { text: fmtAmountCell(details.trialBalance.totals.periodDebitMinor), bold: true },
-                  { text: fmtAmountCell(details.trialBalance.totals.periodCreditMinor), bold: true },
-                  { text: fmtAmountCell(details.trialBalance.totals.closingDebitMinor), bold: true },
-                  { text: fmtAmountCell(details.trialBalance.totals.closingCreditMinor), bold: true },
-                ],
-              ]
-            : [["-", "Sem contas movimentadas no exercício", "-", "-", "-", "-"]],
-      }
-    );
+    // 6. Balancete Anual Consolidado (apenas na versão Detalhada)
+    if (!isSummary) {
+      sections.push(
+        { type: "heading", text: `6. Balancete Anual Consolidado — ${overview.fiscalYear} (AOA)` },
+        {
+          type: "table",
+          columns: [
+            { header: "Código", width: 46 },
+            { header: "Conta", width: 157 },
+            { header: "Mov. Débito", width: 78, align: "right" },
+            { header: "Mov. Crédito", width: 78, align: "right" },
+            { header: "Saldo Dev.", width: 78, align: "right" },
+            { header: "Saldo Cred.", width: 78, align: "right" },
+          ],
+          rows:
+            details.trialBalance.rows.length > 0
+              ? [
+                  ...details.trialBalance.rows.map((r) => [
+                    r.code,
+                    r.name,
+                    fmtAmountCell(r.periodDebitMinor, true),
+                    fmtAmountCell(r.periodCreditMinor, true),
+                    fmtAmountCell(r.closingDebitMinor, true),
+                    fmtAmountCell(r.closingCreditMinor, true),
+                  ]),
+                  [
+                    { text: "TOTAL", bold: true },
+                    { text: "TOTAIS GERAIS (AOA)", bold: true },
+                    { text: fmtAmountCell(details.trialBalance.totals.periodDebitMinor), bold: true },
+                    { text: fmtAmountCell(details.trialBalance.totals.periodCreditMinor), bold: true },
+                    { text: fmtAmountCell(details.trialBalance.totals.closingDebitMinor), bold: true },
+                    { text: fmtAmountCell(details.trialBalance.totals.closingCreditMinor), bold: true },
+                  ],
+                ]
+              : [["-", "Sem contas movimentadas no exercício", "-", "-", "-", "-"]],
+        }
+      );
+    }
 
     // 7. Checklist de Encerramento Anual (235 + 175 + 55 + 50 = 515)
     sections.push(
-      { type: "heading", text: `7. Checklist de Encerramento Anual — ${overview.fiscalYear}` },
+      {
+        type: "heading",
+        text: isSummary
+          ? `6. Checklist de Encerramento Anual — ${overview.fiscalYear}`
+          : `7. Checklist de Encerramento Anual — ${overview.fiscalYear}`,
+      },
       {
         type: "table",
         columns: [
@@ -1776,8 +1785,8 @@ function buildAnnualCloseDocParts(
       }
     );
 
-    // 8. Registo de Auditoria do Encerramento (95 + 110 + 310 = 515)
-    if (details.auditTrail.length > 0) {
+    // 8. Registo de Auditoria do Encerramento (apenas na versão Detalhada)
+    if (!isSummary && details.auditTrail.length > 0) {
       sections.push(
         { type: "heading", text: "8. Registo de Auditoria do Encerramento" },
         {
@@ -1882,7 +1891,9 @@ function buildAnnualCloseDocParts(
   });
 
   return {
-    title: `Relatório Detalhado de Fecho Anual — Exercício ${overview.fiscalYear}`,
+    title: isSummary
+      ? `Relatório Resumido de Fecho Anual — Exercício ${overview.fiscalYear}`
+      : `Relatório Detalhado de Fecho Anual — Exercício ${overview.fiscalYear}`,
     subtitle: `Plano Geral de Contabilidade Angolano (Decreto n.º 82/01) · Estado: ${statusPt}`,
     companyName: overview.company.name,
     companyNif: overview.company.nif,
@@ -1895,16 +1906,18 @@ function buildAnnualCloseDocParts(
 
 export function generateAnnualClosePdf(
   overview: AnnualCloseOverview,
-  details?: AnnualCloseReportDetails
+  details?: AnnualCloseReportDetails,
+  variant: "detailed" | "summary" = "detailed"
 ): Buffer {
-  return generatePdfBuffer(buildAnnualCloseDocParts(overview, details));
+  return generatePdfBuffer(buildAnnualCloseDocParts(overview, details, variant));
 }
 
 export function generateAnnualCloseDocx(
   overview: AnnualCloseOverview,
-  details?: AnnualCloseReportDetails
+  details?: AnnualCloseReportDetails,
+  variant: "detailed" | "summary" = "detailed"
 ): Buffer {
-  return generateDocxBuffer(buildAnnualCloseDocParts(overview, details));
+  return generateDocxBuffer(buildAnnualCloseDocParts(overview, details, variant));
 }
 
 export async function generateAnnualCloseExcel(

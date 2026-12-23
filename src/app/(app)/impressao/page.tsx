@@ -50,7 +50,22 @@ interface ActiveDocument {
   docxUrl?: string;
   xlsxUrl?: string;
   csvUrl?: string;
-  optionsMode?: "statement" | "notes" | "full_package" | "ledger" | "journal" | "none";
+  optionsMode?:
+    | "statement"
+    | "notes"
+    | "full_package"
+    | "ledger"
+    | "journal"
+    | "close_variant"
+    | "tb_variant"
+    | "none";
+  metaRef?: {
+    kind: "monthly" | "annual";
+    periodId?: string;
+    periodName?: string;
+    fiscalYear?: number;
+    statusBadge?: string;
+  };
 }
 
 type LeftTab = "processed" | "catalog";
@@ -88,6 +103,7 @@ function PrintCenterInner() {
   const [searchQuery, setSearchQuery] = useState("");
 
   // Opções contextuais do documento seleccionado
+  const [reportVariant, setReportVariant] = useState<"detailed" | "summary">("detailed");
   const [unit, setUnit] = useState<"AOA" | "THOUSANDS">("AOA");
   const [framework, setFramework] = useState<"PGCA" | "PGCA_IFRS">("PGCA");
   const [filterMode, setFilterMode] = useState<"ALL" | "ACTIVE" | "MATERIAL">("ALL");
@@ -298,45 +314,73 @@ function PrintCenterInner() {
   );
 
   const buildMonthlyCloseDoc = useCallback(
-    (periodId: string, periodName: string, badge?: string): ActiveDocument => {
+    (
+      periodId: string,
+      periodName: string,
+      badge?: string,
+      variantOverride?: "detailed" | "summary"
+    ): ActiveDocument => {
+      const variant = variantOverride ?? reportVariant;
+      const isSummary = variant === "summary";
       const base = `/api/close/monthly?companyId=${encodeURIComponent(
         companyId
       )}&periodId=${encodeURIComponent(periodId)}`;
       return {
-        id: `monthly-${periodId}`,
-        title: `Relatório de Fecho Mensal — ${periodName}`,
-        subtitle: "Pacote completo com KPIs, DR, Balanço, DFC, IVA, Folha, Balancete e Assinaturas",
-        badge,
+        id: `monthly-${periodId}-${variant}`,
+        title: `Relatório ${isSummary ? "Resumido" : "Detalhado"} de Fecho Mensal — ${periodName}`,
+        subtitle: isSummary
+          ? "KPIs, Checklist, DR, Balanço, DFC, Situação Fiscal e Assinaturas"
+          : "Pacote completo com KPIs, DR, Balanço, DFC, IVA, Folha, Balancete, Lançamentos e Auditoria",
+        badge: badge ? `${badge} · ${isSummary ? "Resumido" : "Detalhado"}` : isSummary ? "Resumido" : "Detalhado",
         category: "Fechos & Gestão",
-        pdfInlineUrl: `${base}&format=pdf`,
-        pdfDownloadUrl: `${base}&format=pdf&download=1`,
-        docxUrl: `${base}&format=docx`,
+        pdfInlineUrl: `${base}&format=pdf&variant=${variant}`,
+        pdfDownloadUrl: `${base}&format=pdf&variant=${variant}&download=1`,
+        docxUrl: `${base}&format=docx&variant=${variant}`,
         xlsxUrl: `${base}&format=xlsx`,
-        optionsMode: "none",
+        optionsMode: "close_variant",
+        metaRef: {
+          kind: "monthly",
+          periodId,
+          periodName,
+          statusBadge: badge,
+        },
       };
     },
-    [companyId]
+    [companyId, reportVariant]
   );
 
   const buildAnnualCloseDoc = useCallback(
-    (fiscalYear: number, badge?: string): ActiveDocument => {
+    (
+      fiscalYear: number,
+      badge?: string,
+      variantOverride?: "detailed" | "summary"
+    ): ActiveDocument => {
+      const variant = variantOverride ?? reportVariant;
+      const isSummary = variant === "summary";
       const base = `/api/close/annual?companyId=${encodeURIComponent(
         companyId
       )}&fiscalYear=${fiscalYear}`;
       return {
-        id: `annual-${fiscalYear}`,
-        title: `Relatório de Fecho Anual — Exercício ${fiscalYear}`,
-        subtitle: "DR N vs N-1, Balanço, DFC, evolução mensal, apuramento 6/7/87→88 e assinaturas",
-        badge,
+        id: `annual-${fiscalYear}-${variant}`,
+        title: `Relatório ${isSummary ? "Resumido" : "Detalhado"} de Fecho Anual — Exercício ${fiscalYear}`,
+        subtitle: isSummary
+          ? "KPIs, DR N vs N-1, Balanço, DFC, Evolução Mensal, Apuramento Fiscal, Checklist e Assinaturas"
+          : "Dossiê completo com DR N vs N-1, Balanço, DFC, Balancete Anual, Contas Abertas e Auditoria",
+        badge: badge ? `${badge} · ${isSummary ? "Resumido" : "Detalhado"}` : isSummary ? "Resumido" : "Detalhado",
         category: "Fechos & Gestão",
-        pdfInlineUrl: `${base}&format=pdf`,
-        pdfDownloadUrl: `${base}&format=pdf&download=1`,
-        docxUrl: `${base}&format=docx`,
+        pdfInlineUrl: `${base}&format=pdf&variant=${variant}`,
+        pdfDownloadUrl: `${base}&format=pdf&variant=${variant}&download=1`,
+        docxUrl: `${base}&format=docx&variant=${variant}`,
         xlsxUrl: `${base}&format=xlsx`,
-        optionsMode: "none",
+        optionsMode: "close_variant",
+        metaRef: {
+          kind: "annual",
+          fiscalYear,
+          statusBadge: badge,
+        },
       };
     },
-    [companyId]
+    [companyId, reportVariant]
   );
 
   const buildPayrollDoc = useCallback(
@@ -476,7 +520,7 @@ function PrintCenterInner() {
         docxUrl: `${base}&format=docx`,
         xlsxUrl: `${base}&format=xlsx`,
         csvUrl: `${base}&format=csv`,
-        optionsMode: "none",
+        optionsMode: "tb_variant",
       };
     },
     [companyId, selectedPeriodId, selectedPeriod, selectedYear]
@@ -546,10 +590,20 @@ function PrintCenterInner() {
     setActiveDocKey(key);
   }, []);
 
-  // Actualizar URLs se o utilizador mudar unidade, framework, filtro de notas, conta ou diário
+  // Sincronizar filtro de notas ao alternar entre Detalhado e Resumido
+  const handleVariantChange = useCallback((next: "detailed" | "summary") => {
+    setReportVariant(next);
+    setFilterMode(next === "summary" ? "MATERIAL" : "ALL");
+  }, []);
+
+  // Actualizar URLs se o utilizador mudar modo (Detalhado/Resumido), unidade, framework, filtro de notas, conta ou diário
   useEffect(() => {
     if (!activeDoc || !companyId) return;
-    if (activeDoc.optionsMode === "statement" || activeDoc.optionsMode === "notes" || activeDoc.optionsMode === "full_package") {
+    if (
+      activeDoc.optionsMode === "statement" ||
+      activeDoc.optionsMode === "notes" ||
+      activeDoc.optionsMode === "full_package"
+    ) {
       const m = activeDoc.id.match(/^stmt-([a-z_]+)-/);
       if (m) {
         const stmt = m[1] as CatalogStatementId;
@@ -559,6 +613,32 @@ function PrintCenterInner() {
         if (rebuilt.pdfInlineUrl !== activeDoc.pdfInlineUrl) {
           setActiveDoc(rebuilt);
         }
+      }
+    } else if (activeDoc.optionsMode === "close_variant" && activeDoc.metaRef) {
+      const rebuilt =
+        activeDoc.metaRef.kind === "monthly" && activeDoc.metaRef.periodId
+          ? buildMonthlyCloseDoc(
+              activeDoc.metaRef.periodId,
+              activeDoc.metaRef.periodName ?? "Período",
+              activeDoc.metaRef.statusBadge,
+              reportVariant
+            )
+          : activeDoc.metaRef.kind === "annual" && activeDoc.metaRef.fiscalYear
+          ? buildAnnualCloseDoc(
+              activeDoc.metaRef.fiscalYear,
+              activeDoc.metaRef.statusBadge,
+              reportVariant
+            )
+          : null;
+      if (rebuilt && rebuilt.pdfInlineUrl !== activeDoc.pdfInlineUrl) {
+        setActiveDoc(rebuilt);
+      }
+    } else if (activeDoc.optionsMode === "tb_variant") {
+      const targetMode: "analytical" | "razao" =
+        reportVariant === "summary" ? "razao" : "analytical";
+      const rebuilt = buildTrialBalanceDoc(targetMode);
+      if (rebuilt.pdfInlineUrl !== activeDoc.pdfInlineUrl) {
+        setActiveDoc(rebuilt);
       }
     } else if (activeDoc.optionsMode === "ledger") {
       const rebuilt = buildLedgerDoc();
@@ -572,6 +652,7 @@ function PrintCenterInner() {
       }
     }
   }, [
+    reportVariant,
     unit,
     framework,
     filterMode,
@@ -580,6 +661,9 @@ function PrintCenterInner() {
     activeDoc,
     companyId,
     buildStatementDoc,
+    buildMonthlyCloseDoc,
+    buildAnnualCloseDoc,
+    buildTrialBalanceDoc,
     buildLedgerDoc,
     buildJournalDoc,
   ]);
@@ -893,15 +977,21 @@ function PrintCenterInner() {
         items: [
           {
             key: "cat-tb-analytical",
-            label: "Balancete Analítico de Verificação",
+            label: "Balancete Analítico (Detalhado)",
             desc: "Todas as subcontas com abertura, movimento e saldo final",
-            onSelect: () => openDocument(buildTrialBalanceDoc("analytical"), "cat-tb-analytical"),
+            onSelect: () => {
+              setReportVariant("detailed");
+              openDocument(buildTrialBalanceDoc("analytical"), "cat-tb-analytical");
+            },
           },
           {
             key: "cat-tb-razao",
-            label: "Balancete do Razão (2 dígitos)",
+            label: "Balancete do Razão (Resumido · 2 dígitos)",
             desc: "Resumo nas contas principais PGCA",
-            onSelect: () => openDocument(buildTrialBalanceDoc("razao"), "cat-tb-razao"),
+            onSelect: () => {
+              setReportVariant("summary");
+              openDocument(buildTrialBalanceDoc("razao"), "cat-tb-razao");
+            },
           },
           {
             key: "cat-ledger",
@@ -928,7 +1018,9 @@ function PrintCenterInner() {
         items: [
           {
             key: "cat-monthly-close",
-            label: "Relatório de Fecho Mensal",
+            label: `Relatório de Fecho Mensal (${
+              reportVariant === "summary" ? "Resumido" : "Detalhado"
+            })`,
             desc: selectedPeriod
               ? `Período seleccionado: ${selectedPeriod.name}`
               : "Seleccione um período no topo",
@@ -948,7 +1040,9 @@ function PrintCenterInner() {
           },
           {
             key: "cat-annual-close",
-            label: `Relatório de Fecho Anual (${selectedYear})`,
+            label: `Relatório de Fecho Anual (${selectedYear} · ${
+              reportVariant === "summary" ? "Resumido" : "Detalhado"
+            })`,
             desc: "Consolidação anual, evolução mensal e assinaturas",
             onSelect: () =>
               openDocument(buildAnnualCloseDoc(selectedYear), "cat-annual-close"),
@@ -1032,6 +1126,7 @@ function PrintCenterInner() {
     buildWithholdingsDoc,
     buildIndustrialTaxDoc,
     buildFixedAssetsDoc,
+    reportVariant,
   ]);
 
   const filteredProcessed = useMemo(() => {
@@ -1083,10 +1178,10 @@ function PrintCenterInner() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900 flex items-center gap-2">
             <Printer className="h-5 w-5 text-blue-700" />
-            Central de Impressão & Relatórios Processados
+            Relatórios
           </h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            Pré-visualize, imprima e baixe em PDF, Word (editável) ou Excel qualquer relatório actual ou já processado.
+            Visualize e imprima relatórios detalhados ou resumidos — actuais e já processados (PDF, Word editável e Excel).
           </p>
         </div>
         {printData && (
@@ -1210,6 +1305,46 @@ function PrintCenterInner() {
             </div>
           </div>
         </div>
+
+        {/* Seletor global de formato: Detalhado vs Resumido */}
+        <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-slate-600">Nível do relatório:</span>
+            <div
+              className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5"
+              role="group"
+              aria-label="Nível do relatório"
+            >
+              <button
+                type="button"
+                onClick={() => handleVariantChange("detailed")}
+                className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+                  reportVariant === "detailed"
+                    ? "bg-white text-blue-700 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Detalhado
+              </button>
+              <button
+                type="button"
+                onClick={() => handleVariantChange("summary")}
+                className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+                  reportVariant === "summary"
+                    ? "bg-white text-blue-700 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Resumido
+              </button>
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-500">
+            {reportVariant === "detailed"
+              ? "Detalhado: inclui Balancete analítico, relação de lançamentos, auditoria e todas as Notas."
+              : "Resumido: foca KPIs, Demonstrações principais, Fiscalidade, Assinaturas e Notas materiais."}
+          </p>
+        </div>
       </div>
 
       {/* Área principal: Lista à esquerda + Pré-visualização A4 à direita */}
@@ -1289,40 +1424,71 @@ function PrintCenterInner() {
                           <CalendarCheck2 className="h-3.5 w-3.5 text-emerald-600" />
                           Fechos Mensais Processados ({filteredProcessed.monthlyCloses.length})
                         </h2>
-                        {filteredProcessed.monthlyCloses.map((mc) => {
-                          const key = `proc-mc-${mc.periodId}`;
-                          const isActive = activeDocKey === key;
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              onClick={() =>
-                                openDocument(
-                                  buildMonthlyCloseDoc(mc.periodId, mc.periodName, "Fechado"),
-                                  key
-                                )
-                              }
-                              className={`w-full text-left rounded-lg border px-3 py-2.5 transition ${
-                                isActive
-                                  ? "border-blue-600 bg-blue-50/70"
-                                  : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-sm font-semibold text-slate-900">
-                                  {mc.periodName}
-                                </span>
-                                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
-                                  Fechado
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-slate-500 mt-0.5">
-                                {mc.postedEntriesCount} lançamento(s)
-                                {mc.closedAt ? ` · Fechado em ${formatDateAO(mc.closedAt)}` : ""}
-                              </p>
-                            </button>
-                          );
-                        })}
+                        {filteredProcessed.monthlyCloses.map((mc) => (
+                          <div
+                            key={`proc-mc-${mc.periodId}`}
+                            className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-semibold text-slate-900">
+                                {mc.periodName}
+                              </span>
+                              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200">
+                                Fechado
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500">
+                              {mc.postedEntriesCount} lançamento(s)
+                              {mc.closedAt ? ` · Fechado em ${formatDateAO(mc.closedAt)}` : ""}
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReportVariant("detailed");
+                                  openDocument(
+                                    buildMonthlyCloseDoc(
+                                      mc.periodId,
+                                      mc.periodName,
+                                      "Fechado",
+                                      "detailed"
+                                    ),
+                                    `proc-mc-${mc.periodId}-detailed`
+                                  );
+                                }}
+                                className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                                  activeDocKey === `proc-mc-${mc.periodId}-detailed`
+                                    ? "border-blue-600 bg-blue-600 text-white"
+                                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                                }`}
+                              >
+                                Detalhado
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReportVariant("summary");
+                                  openDocument(
+                                    buildMonthlyCloseDoc(
+                                      mc.periodId,
+                                      mc.periodName,
+                                      "Fechado",
+                                      "summary"
+                                    ),
+                                    `proc-mc-${mc.periodId}-summary`
+                                  );
+                                }}
+                                className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                                  activeDocKey === `proc-mc-${mc.periodId}-summary`
+                                    ? "border-blue-600 bg-blue-600 text-white"
+                                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                                }`}
+                              >
+                                Resumido
+                              </button>
+                            </div>
+                          </div>
+                        ))}
                       </section>
                     )}
 
@@ -1360,22 +1526,45 @@ function PrintCenterInner() {
                             <div className="flex flex-wrap gap-1.5">
                               <button
                                 type="button"
-                                onClick={() =>
+                                onClick={() => {
+                                  setReportVariant("detailed");
                                   openDocument(
                                     buildAnnualCloseDoc(
                                       yr.year,
-                                      yr.isYearClosed ? "Ano Fechado" : "Consolidado"
+                                      yr.isYearClosed ? "Ano Fechado" : "Consolidado",
+                                      "detailed"
                                     ),
-                                    `proc-ac-${yr.year}`
-                                  )
-                                }
+                                    `proc-ac-${yr.year}-detailed`
+                                  );
+                                }}
                                 className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
-                                  activeDocKey === `proc-ac-${yr.year}`
+                                  activeDocKey === `proc-ac-${yr.year}-detailed`
                                     ? "border-blue-600 bg-blue-600 text-white"
                                     : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
                                 }`}
                               >
-                                Fecho Anual
+                                Anual Detalhado
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReportVariant("summary");
+                                  openDocument(
+                                    buildAnnualCloseDoc(
+                                      yr.year,
+                                      yr.isYearClosed ? "Ano Fechado" : "Consolidado",
+                                      "summary"
+                                    ),
+                                    `proc-ac-${yr.year}-summary`
+                                  );
+                                }}
+                                className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                                  activeDocKey === `proc-ac-${yr.year}-summary`
+                                    ? "border-blue-600 bg-blue-600 text-white"
+                                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                                }`}
+                              >
+                                Anual Resumido
                               </button>
                               <button
                                 type="button"
@@ -1975,7 +2164,7 @@ export default function ImpressaoPage() {
       fallback={
         <div className="flex items-center justify-center py-20 text-sm text-slate-500 gap-2">
           <Loader2 className="h-4 w-4 animate-spin text-blue-700" />
-          A carregar Central de Impressão...
+          A carregar Relatórios...
         </div>
       }
     >

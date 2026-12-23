@@ -70,7 +70,6 @@ const TOP_NAV = [
   { href: "/reconciliacao", label: "Bancos", Icon: ArrowLeftRight },
   { href: "/fiscalidade", label: "Impostos & Folha", Icon: Landmark },
   { href: "/relatorios", label: "Mapas & SAF-T", Icon: BarChart3 },
-  { href: "/impressao", label: "Impressão", Icon: Printer },
   { href: "/fecho", label: "Fechos", Icon: CalendarCheck2 },
 ];
 
@@ -79,6 +78,12 @@ const MORE_SHORTCUT_GROUPS = [
   {
     title: "Impostos, Mapas & Normas",
     items: [
+      {
+        href: "/impressao",
+        label: "Relatórios",
+        hint: "Ver e imprimir relatórios detalhados ou resumidos (actuais e já processados)",
+        Icon: Printer,
+      },
       {
         href: "/fiscalidade?tab=folha",
         label: "Folha Salarial (IRT + INSS)",
@@ -126,12 +131,6 @@ const MORE_SHORTCUT_GROUPS = [
         label: "Normas Internacionais (IAS/IFRS)",
         hint: "Reconciliação PGCA → IFRS e análise IAS 29",
         Icon: BarChart3,
-      },
-      {
-        href: "/impressao",
-        label: "Central de Impressão & Processados",
-        hint: "Pré-visualizar, imprimir e baixar relatórios actuais e já processados",
-        Icon: Printer,
       },
     ],
   },

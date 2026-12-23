@@ -8,10 +8,20 @@ import {
   processPayrollRunWithDraftEntry,
   recordTaxWithholdingItem,
 } from "@/services/angola-fiscal-engine";
-import { createFiscalYearPeriods } from "@/services/annual-close-service";
+import {
+  createFiscalYearPeriods,
+  generateAnnualCloseDocx,
+  generateAnnualClosePdf,
+  getAnnualCloseDetailedReport,
+} from "@/services/annual-close-service";
 import { createCompany, listAccounts, listJournals, listPeriods } from "@/services/company-service";
 import { saveFinancialStatementNote } from "@/services/financial-statements-service";
 import { createJournalEntry, postJournalEntry } from "@/services/ledger-service";
+import {
+  generateMonthlyCloseDocx,
+  generateMonthlyClosePdf,
+  getMonthlyCloseReportData,
+} from "@/services/monthly-close-report-service";
 import { getPrintCenterData } from "@/services/print-center-service";
 import { registerWorkspaceAndAdmin } from "@/services/workspace-service";
 
@@ -213,5 +223,37 @@ describe("Central de Impressão & Relatórios Processados (getPrintCenterData)",
 
   it("3. Respeita isolamento entre escritórios (workspace)", async () => {
     await expect(getPrintCenterData(db, otherCtx, { companyId })).rejects.toThrow();
+  });
+
+  it("4. Gera versões Detalhada e Resumida válidas em PDF e Word (.docx) para fecho mensal e anual", async () => {
+    const monthly = await getMonthlyCloseReportData(db, adminCtx, {
+      companyId,
+      periodId: closedPeriodId,
+    });
+    const mPdfDetailed = generateMonthlyClosePdf(monthly, "detailed");
+    const mPdfSummary = generateMonthlyClosePdf(monthly, "summary");
+    const mDocxDetailed = generateMonthlyCloseDocx(monthly, "detailed");
+    const mDocxSummary = generateMonthlyCloseDocx(monthly, "summary");
+
+    expect(mPdfDetailed.subarray(0, 8).toString("latin1")).toContain("%PDF-1.4");
+    expect(mPdfSummary.subarray(0, 8).toString("latin1")).toContain("%PDF-1.4");
+    expect(mPdfSummary.length).toBeLessThan(mPdfDetailed.length);
+    expect(mDocxDetailed.subarray(0, 2).toString("latin1")).toBe("PK");
+    expect(mDocxSummary.subarray(0, 2).toString("latin1")).toBe("PK");
+
+    const annual = await getAnnualCloseDetailedReport(db, adminCtx, {
+      companyId,
+      fiscalYear,
+    });
+    const aPdfDetailed = generateAnnualClosePdf(annual.overview, annual.details, "detailed");
+    const aPdfSummary = generateAnnualClosePdf(annual.overview, annual.details, "summary");
+    const aDocxDetailed = generateAnnualCloseDocx(annual.overview, annual.details, "detailed");
+    const aDocxSummary = generateAnnualCloseDocx(annual.overview, annual.details, "summary");
+
+    expect(aPdfDetailed.subarray(0, 8).toString("latin1")).toContain("%PDF-1.4");
+    expect(aPdfSummary.subarray(0, 8).toString("latin1")).toContain("%PDF-1.4");
+    expect(aPdfSummary.length).toBeLessThan(aPdfDetailed.length);
+    expect(aDocxDetailed.subarray(0, 2).toString("latin1")).toBe("PK");
+    expect(aDocxSummary.subarray(0, 2).toString("latin1")).toBe("PK");
   });
 });

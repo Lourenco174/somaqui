@@ -573,7 +573,10 @@ function fmtSignedAmount(minor: number, showZeroDash = false): string {
   return formatKz(minor, { showCurrency: false, signed: true });
 }
 
-function buildMonthlyCloseDocParts(report: MonthlyCloseReportData): {
+function buildMonthlyCloseDocParts(
+  report: MonthlyCloseReportData,
+  variant: "detailed" | "summary" = "detailed"
+): {
   title: string;
   subtitle: string;
   companyName: string;
@@ -583,6 +586,7 @@ function buildMonthlyCloseDocParts(report: MonthlyCloseReportData): {
   orientation: "portrait";
   sections: PdfSection[];
 } {
+  const isSummary = variant === "summary";
   const isClosed = report.period.status === "CLOSED";
   const statusPt = isClosed ? "Período Fechado" : "Período Aberto (Pré-visualização)";
   const sections: PdfSection[] = [];
@@ -850,111 +854,114 @@ function buildMonthlyCloseDocParts(report: MonthlyCloseReportData): {
     });
   }
 
-  // 7. Balancete de Verificação Detalhado (46 + 157 + 78 + 78 + 78 + 78 = 515)
-  const tbRows =
-    report.trialBalance.rows.length > 0
-      ? [
-          ...report.trialBalance.rows.map((r) => [
-            r.code,
-            r.name,
-            fmtAmount(r.periodDebitMinor, true),
-            fmtAmount(r.periodCreditMinor, true),
-            fmtAmount(r.closingDebitMinor, true),
-            fmtAmount(r.closingCreditMinor, true),
-          ]),
-          [
-            { text: "TOTAL", bold: true },
-            { text: "TOTAIS GERAIS (AOA)", bold: true },
-            { text: fmtAmount(report.trialBalance.totals.periodDebitMinor), bold: true },
-            { text: fmtAmount(report.trialBalance.totals.periodCreditMinor), bold: true },
-            { text: fmtAmount(report.trialBalance.totals.closingDebitMinor), bold: true },
-            { text: fmtAmount(report.trialBalance.totals.closingCreditMinor), bold: true },
-          ],
-        ]
-      : [["-", "Sem contas movimentadas até ao fim deste período", "-", "-", "-", "-"]];
+  // 7–9. Secções analíticas (apenas na versão Detalhada)
+  if (!isSummary) {
+    // 7. Balancete de Verificação Detalhado (46 + 157 + 78 + 78 + 78 + 78 = 515)
+    const tbRows =
+      report.trialBalance.rows.length > 0
+        ? [
+            ...report.trialBalance.rows.map((r) => [
+              r.code,
+              r.name,
+              fmtAmount(r.periodDebitMinor, true),
+              fmtAmount(r.periodCreditMinor, true),
+              fmtAmount(r.closingDebitMinor, true),
+              fmtAmount(r.closingCreditMinor, true),
+            ]),
+            [
+              { text: "TOTAL", bold: true },
+              { text: "TOTAIS GERAIS (AOA)", bold: true },
+              { text: fmtAmount(report.trialBalance.totals.periodDebitMinor), bold: true },
+              { text: fmtAmount(report.trialBalance.totals.periodCreditMinor), bold: true },
+              { text: fmtAmount(report.trialBalance.totals.closingDebitMinor), bold: true },
+              { text: fmtAmount(report.trialBalance.totals.closingCreditMinor), bold: true },
+            ],
+          ]
+        : [["-", "Sem contas movimentadas até ao fim deste período", "-", "-", "-", "-"]];
 
-  sections.push(
-    { type: "heading", text: "7. Balancete de Verificação Detalhado (AOA)" },
-    {
-      type: "table",
-      columns: [
-        { header: "Código", width: 46 },
-        { header: "Conta", width: 157 },
-        { header: "Mov. Débito", width: 78, align: "right" },
-        { header: "Mov. Crédito", width: 78, align: "right" },
-        { header: "Saldo Dev.", width: 78, align: "right" },
-        { header: "Saldo Cred.", width: 78, align: "right" },
-      ],
-      rows: tbRows,
-    }
-  );
-
-  // 8. Relação de Lançamentos Publicados no Período (38 + 60 + 42 + 235 + 55 + 85 = 515)
-  const maxEntriesShown = 250;
-  const displayedEntries = report.entries.slice(0, maxEntriesShown);
-  const totalEntriesMinor = report.entries.reduce((s, e) => s + e.totalDebitMinor, 0);
-  const entryRows =
-    displayedEntries.length > 0
-      ? [
-          ...displayedEntries.map((e) => [
-            String(e.entryNumber),
-            formatDateAO(e.entryDate),
-            e.journalCode,
-            e.description,
-            e.status === "REVERSED" ? "Estornado" : "Publicado",
-            fmtAmount(e.totalDebitMinor),
-          ]),
-          [
-            { text: "TOTAL", bold: true },
-            { text: `${report.entries.length} lanç.`, bold: true },
-            { text: "", bold: true },
-            { text: "Soma dos lançamentos publicados no período (AOA)", bold: true },
-            { text: "", bold: true },
-            { text: fmtAmount(totalEntriesMinor), bold: true },
-          ],
-        ]
-      : [["-", "-", "-", "Sem lançamentos publicados neste período", "-", "-"]];
-
-  sections.push(
-    { type: "heading", text: "8. Relação de Lançamentos Publicados no Período" },
-    {
-      type: "table",
-      columns: [
-        { header: "N.º", width: 38, align: "center" },
-        { header: "Data", width: 60, align: "center" },
-        { header: "Diário", width: 42, align: "center" },
-        { header: "Descrição", width: 235 },
-        { header: "Estado", width: 55, align: "center" },
-        { header: "Montante (AOA)", width: 85, align: "right" },
-      ],
-      rows: entryRows,
-    }
-  );
-  if (report.entries.length > maxEntriesShown) {
-    sections.push({
-      type: "paragraph",
-      text: `Nota: listados os primeiros ${maxEntriesShown} de ${report.entries.length} lançamentos publicados no período. Consulte o Livro Diário ou exporte em Excel para a totalidade dos movimentos.`,
-    });
-  }
-
-  // 9. Registo de Auditoria do Fecho (95 + 110 + 310 = 515)
-  if (report.auditTrail.length > 0) {
     sections.push(
-      { type: "heading", text: "9. Registo de Auditoria do Fecho" },
+      { type: "heading", text: "7. Balancete de Verificação Detalhado (AOA)" },
       {
         type: "table",
         columns: [
-          { header: "Data/Hora", width: 95 },
-          { header: "Utilizador", width: 110 },
-          { header: "Registo", width: 310 },
+          { header: "Código", width: 46 },
+          { header: "Conta", width: 157 },
+          { header: "Mov. Débito", width: 78, align: "right" },
+          { header: "Mov. Crédito", width: 78, align: "right" },
+          { header: "Saldo Dev.", width: 78, align: "right" },
+          { header: "Saldo Cred.", width: 78, align: "right" },
         ],
-        rows: report.auditTrail.map((a) => [
-          formatDateTimeAO(a.createdAt),
-          a.actorName,
-          a.summary,
-        ]),
+        rows: tbRows,
       }
     );
+
+    // 8. Relação de Lançamentos Publicados no Período (38 + 60 + 42 + 235 + 55 + 85 = 515)
+    const maxEntriesShown = 250;
+    const displayedEntries = report.entries.slice(0, maxEntriesShown);
+    const totalEntriesMinor = report.entries.reduce((s, e) => s + e.totalDebitMinor, 0);
+    const entryRows =
+      displayedEntries.length > 0
+        ? [
+            ...displayedEntries.map((e) => [
+              String(e.entryNumber),
+              formatDateAO(e.entryDate),
+              e.journalCode,
+              e.description,
+              e.status === "REVERSED" ? "Estornado" : "Publicado",
+              fmtAmount(e.totalDebitMinor),
+            ]),
+            [
+              { text: "TOTAL", bold: true },
+              { text: `${report.entries.length} lanç.`, bold: true },
+              { text: "", bold: true },
+              { text: "Soma dos lançamentos publicados no período (AOA)", bold: true },
+              { text: "", bold: true },
+              { text: fmtAmount(totalEntriesMinor), bold: true },
+            ],
+          ]
+        : [["-", "-", "-", "Sem lançamentos publicados neste período", "-", "-"]];
+
+    sections.push(
+      { type: "heading", text: "8. Relação de Lançamentos Publicados no Período" },
+      {
+        type: "table",
+        columns: [
+          { header: "N.º", width: 38, align: "center" },
+          { header: "Data", width: 60, align: "center" },
+          { header: "Diário", width: 42, align: "center" },
+          { header: "Descrição", width: 235 },
+          { header: "Estado", width: 55, align: "center" },
+          { header: "Montante (AOA)", width: 85, align: "right" },
+        ],
+        rows: entryRows,
+      }
+    );
+    if (report.entries.length > maxEntriesShown) {
+      sections.push({
+        type: "paragraph",
+        text: `Nota: listados os primeiros ${maxEntriesShown} de ${report.entries.length} lançamentos publicados no período. Consulte o Livro Diário ou exporte em Excel para a totalidade dos movimentos.`,
+      });
+    }
+
+    // 9. Registo de Auditoria do Fecho (95 + 110 + 310 = 515)
+    if (report.auditTrail.length > 0) {
+      sections.push(
+        { type: "heading", text: "9. Registo de Auditoria do Fecho" },
+        {
+          type: "table",
+          columns: [
+            { header: "Data/Hora", width: 95 },
+            { header: "Utilizador", width: 110 },
+            { header: "Registo", width: 310 },
+          ],
+          rows: report.auditTrail.map((a) => [
+            formatDateTimeAO(a.createdAt),
+            a.actorName,
+            a.summary,
+          ]),
+        }
+      );
+    }
   }
 
   sections.push({
@@ -977,7 +984,9 @@ function buildMonthlyCloseDocParts(report: MonthlyCloseReportData): {
   });
 
   return {
-    title: `Relatório Detalhado de Fecho Mensal — ${report.period.name}`,
+    title: isSummary
+      ? `Relatório Resumido de Fecho Mensal — ${report.period.name}`
+      : `Relatório Detalhado de Fecho Mensal — ${report.period.name}`,
     subtitle: `Período ${formatDateAO(report.period.startDate)} a ${formatDateAO(report.period.endDate)} · Estado: ${statusPt} · Regime IVA: ${report.company.regimeIva}`,
     companyName: report.company.name,
     companyNif: report.company.nif,
@@ -988,12 +997,18 @@ function buildMonthlyCloseDocParts(report: MonthlyCloseReportData): {
   };
 }
 
-export function generateMonthlyClosePdf(report: MonthlyCloseReportData): Buffer {
-  return generatePdfBuffer(buildMonthlyCloseDocParts(report));
+export function generateMonthlyClosePdf(
+  report: MonthlyCloseReportData,
+  variant: "detailed" | "summary" = "detailed"
+): Buffer {
+  return generatePdfBuffer(buildMonthlyCloseDocParts(report, variant));
 }
 
-export function generateMonthlyCloseDocx(report: MonthlyCloseReportData): Buffer {
-  return generateDocxBuffer(buildMonthlyCloseDocParts(report));
+export function generateMonthlyCloseDocx(
+  report: MonthlyCloseReportData,
+  variant: "detailed" | "summary" = "detailed"
+): Buffer {
+  return generateDocxBuffer(buildMonthlyCloseDocParts(report, variant));
 }
 
 export async function generateMonthlyCloseExcel(report: MonthlyCloseReportData): Promise<Buffer> {
