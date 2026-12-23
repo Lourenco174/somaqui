@@ -3,12 +3,12 @@ import { verifyCsrfOrigin } from "@/lib/csrf";
 import { shouldUseSecureCookies } from "@/lib/env";
 import { SESSION_COOKIE_NAME, verifySignedSessionToken } from "@/lib/session-token";
 
-const LEGACY_VERCEL_HOSTS = new Set(["somaqui.vercel.app"]);
+const REDIRECT_TO_CANONICAL_HOSTS = new Set(["somaqui.vercel.app", "www.somaqui.online"]);
 const CANONICAL_ORIGIN = "https://somaqui.online";
 
 /**
  * Proxy de protecção de rotas, domínio canónico e segurança HTTP (Next.js 16):
- * - Redirecciona permanentemente (308) qualquer pedido no antigo domínio `somaqui.vercel.app` para `https://somaqui.online`.
+ * - Redirecciona permanentemente (308) qualquer pedido em `somaqui.vercel.app` ou `www.somaqui.online` para `https://somaqui.online`.
  * - Em `/api/*`, valida origem CSRF em pedidos mutáveis (`POST`, `PUT`, `PATCH`, `DELETE`).
  * - Raiz `/` é pública (mostra a Landing Page a visitantes sem sessão e o Painel a utilizadores autenticados).
  * - `/admin/login` redirecciona directamente para `/login?next=/admin`.
@@ -17,8 +17,8 @@ export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const host = (request.headers.get("host") ?? "").split(":")[0].toLowerCase();
 
-  // Desactivar uso do domínio antigo da Vercel redireccionando imediatamente para o domínio oficial
-  if (LEGACY_VERCEL_HOSTS.has(host)) {
+  // Garantir domínio canónico oficial https://somaqui.online
+  if (REDIRECT_TO_CANONICAL_HOSTS.has(host)) {
     const target = new URL(`${pathname}${search}`, CANONICAL_ORIGIN);
     return NextResponse.redirect(target, 308);
   }

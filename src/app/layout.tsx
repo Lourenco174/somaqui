@@ -24,9 +24,93 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "SOMAQUI — Contabilidade de Precisão para Escritórios em Angola",
+  metadataBase: new URL("https://somaqui.online"),
+  applicationName: "SOMAQUI",
+  title: {
+    default: "SOMAQUI — Software de Contabilidade em Angola (PGCA, SAF-T AO e AGT)",
+    template: "%s | SOMAQUI",
+  },
   description:
-    "Plataforma contabilística multiempresa para escritórios em Angola. PGCA oficial, documentos, SAF-T (AO), Fiscalidade AO e fecho mensal rápido. Um produto DISRUPTA.",
+    "Plataforma de contabilidade multiempresa para escritórios em Angola. PGCA oficial (Decreto n.º 82/01), Balanço, DR, Fluxo de Caixa, Notas às Contas 1–49, relatórios editáveis em Word/PDF/Excel, SAF-T (AO), IVA Modelo 7, IRT/INSS e Imposto Industrial Modelo 1. Um produto DISRUPTA.",
+  keywords: [
+    "software de contabilidade angola",
+    "contabilidade angola",
+    "PGCA angola",
+    "Decreto 82/01",
+    "SAF-T AO",
+    "SAF-T angola AGT",
+    "notas às contas PGCA",
+    "demonstração de fluxos de caixa angola",
+    "balanço patrimonial angola",
+    "IVA modelo 7 angola",
+    "folha salarial IRT INSS angola",
+    "imposto industrial modelo 1",
+    "escritório de contabilidade luanda",
+    "SOMAQUI",
+    "DISRUPTA",
+  ],
+  authors: [{ name: "DISRUPTA", url: "https://somaqui.online" }],
+  creator: "DISRUPTA",
+  publisher: "DISRUPTA",
+  category: "business",
+  alternates: {
+    canonical: "/",
+    languages: {
+      "pt-AO": "/",
+      pt: "/",
+    },
+  },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "16x16 32x32 48x48", type: "image/x-icon" },
+      { url: "/icon-48.png", sizes: "48x48", type: "image/png" },
+      { url: "/icon-96.png", sizes: "96x96", type: "image/png" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  manifest: "/manifest.webmanifest",
+  openGraph: {
+    type: "website",
+    locale: "pt_AO",
+    url: "https://somaqui.online",
+    siteName: "SOMAQUI",
+    title: "SOMAQUI — Software de Contabilidade em Angola (PGCA, SAF-T AO e AGT)",
+    description:
+      "Contabilidade multiempresa para escritórios em Angola: PGCA oficial, Balanço, DR, Fluxo de Caixa, Notas às Contas 1–49, exportação Word (.docx), PDF e Excel, SAF-T (AO) e Fiscalidade AGT.",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "SOMAQUI — Software de Contabilidade em Angola",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "SOMAQUI — Software de Contabilidade em Angola",
+    description:
+      "PGCA oficial (Dec. 82/01), Fluxo de Caixa, Notas às Contas 1–49, relatórios editáveis em Word/PDF/Excel e SAF-T (AO) validado para a AGT.",
+    images: ["/og-image.png"],
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-video-preview": -1,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
+  ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+    ? { verification: { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION } }
+    : {}),
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",

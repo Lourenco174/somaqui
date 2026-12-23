@@ -2,16 +2,20 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Check } from "lucide-react";
+import { ArrowRight, Check, ChevronDown } from "lucide-react";
+import { SomaquiHomeJsonLd } from "@/components/seo-json-ld";
 import { SomaquiWordmark } from "@/components/somaqui-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
-
-const DISRUPTA_WHATSAPP_NUMBER = "244949776797";
-const DISRUPTA_WHATSAPP_DISPLAY = "+244 949 776 797";
-const DISRUPTA_EMAIL = "geral@disrupta.net";
+import {
+  CONTACT_EMAIL,
+  CONTACT_WHATSAPP_DISPLAY,
+  CONTACT_WHATSAPP_NUMBER,
+  PUBLIC_SEO_PAGES,
+  SOMAQUI_FAQ,
+} from "@/lib/seo-data";
 
 function buildCommercialWhatsAppUrl(message: string): string {
-  return `https://wa.me/${DISRUPTA_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+  return `https://wa.me/${CONTACT_WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
 }
 
 interface PlanItem {
@@ -32,10 +36,10 @@ interface PlanItem {
 const ALL_INCLUDED_FEATURES: string[] = [
   "Utilizadores ilimitados com controlo de permissões",
   "PGCA oficial (Dec. n.º 82/01), lançamentos rápidos e cofre OCR/QR",
-  "DP IVA (Mod. 7), folha salarial (IRT 2026 / INSS) e retenções 6,5%",
-  "Activos Fixos (DP 207/15), Imposto Industrial (Mod. 1) e SAF-T (AO)",
-  "Reconciliação dos 9 bancos AO, fecho mensal/anual e Piloto Automático",
-  "Demonstrações PGCA, Notas automáticas, IAS/IFRS e Portal do Cliente",
+  "Balanço, DR, Fluxo de Caixa (Directo/Indirecto) e Notas PGCA (1–49)",
+  "Relatórios editáveis em Word (.docx), PDF A4 assinável e Excel (.xlsx)",
+  "DP IVA (Mod. 7), folha salarial (IRT/INSS), retenções 6,5% e SAF-T (AO)",
+  "9 bancos AO, fecho mensal/anual, IAS/IFRS e Portal do Cliente",
 ];
 
 const MONTHLY_PLANS: PlanItem[] = [
@@ -133,6 +137,8 @@ export function LandingPage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-white dark:bg-[#05070B] text-[#090D14] dark:text-white">
+      <SomaquiHomeJsonLd />
+
       {/* Cabeçalho estilo Google Workspace Clean */}
       <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#05070B]/95 backdrop-blur-xs border-b border-[#E8EAED] dark:border-[#1B2332]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -142,16 +148,19 @@ export function LandingPage() {
 
           <nav
             aria-label="Navegação da página"
-            className="hidden md:flex items-center gap-8 text-sm text-[#525E70] dark:text-[#94A3B8]"
+            className="hidden md:flex items-center gap-7 text-sm text-[#525E70] dark:text-[#94A3B8]"
           >
             <a href="#funcionalidades" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white transition-colors">
               Funcionalidades
             </a>
-            <a href="#fiscalidade" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white transition-colors">
-              Fiscalidade AO
+            <a href="#demonstracoes" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white transition-colors">
+              PGCA &amp; Relatórios
             </a>
             <a href="#planos" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white transition-colors">
               Planos
+            </a>
+            <a href="#faq" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white transition-colors">
+              FAQ
             </a>
             <a href="#contactos" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white transition-colors">
               Contactos
@@ -179,7 +188,7 @@ export function LandingPage() {
       </header>
 
       <main className="flex-1">
-        {/* Hero limpo estilo Google — sem imagem de software nem elementos artificiais */}
+        {/* Hero limpo estilo Google */}
         <section className="max-w-4xl mx-auto px-4 sm:px-6 pt-16 sm:pt-24 pb-16 sm:pb-20 text-center space-y-6">
           <p className="text-xs font-mono uppercase tracking-[0.18em] text-[#005288] dark:text-[#38BDF8]">
             Software de Contabilidade Multiempresa · Angola
@@ -190,8 +199,9 @@ export function LandingPage() {
           </h1>
 
           <p className="text-base sm:text-lg text-pretty text-[#525E70] dark:text-[#94A3B8] max-w-2xl mx-auto leading-relaxed">
-            PGCA oficial (Decreto n.º 82/01), isolamento total entre empresas-clientes, mapas fiscais
-            AGT, reconciliação bancária e exportação SAF-T (AO) numa única plataforma.
+            PGCA oficial (Decreto n.º 82/01), Fluxo de Caixa Directo e Indirecto, Notas às Contas
+            oficiais (1–49), relatórios editáveis em Word (.docx), PDF e Excel, mapas fiscais AGT e
+            exportação SAF-T (AO) numa única plataforma.
           </p>
 
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
@@ -211,20 +221,20 @@ export function LandingPage() {
 
           <div className="pt-10 border-t border-[#E8EAED] dark:border-[#1B2332] grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
             <div>
-              <p className="text-sm font-semibold text-[#090D14] dark:text-white">PGCA Oficial</p>
-              <p className="text-xs text-[#525E70] dark:text-[#8B95A5] mt-0.5">Decreto n.º 82/01</p>
+              <p className="text-sm font-semibold text-[#090D14] dark:text-white">PGCA 1–49</p>
+              <p className="text-xs text-[#525E70] dark:text-[#8B95A5] mt-0.5">Notas oficiais Dec. 82/01</p>
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-[#090D14] dark:text-white">Word · PDF · Excel</p>
+              <p className="text-xs text-[#525E70] dark:text-[#8B95A5] mt-0.5">Relatórios editáveis</p>
             </div>
             <div>
               <p className="text-sm font-semibold text-[#090D14] dark:text-white">SAF-T (AO)</p>
               <p className="text-xs text-[#525E70] dark:text-[#8B95A5] mt-0.5">Validado v1.01_01</p>
             </div>
             <div>
-              <p className="text-sm font-semibold text-[#090D14] dark:text-white">9 Bancos AO</p>
-              <p className="text-xs text-[#525E70] dark:text-[#8B95A5] mt-0.5">Reconciliação nativa</p>
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-[#090D14] dark:text-white">Multi-tenant</p>
-              <p className="text-xs text-[#525E70] dark:text-[#8B95A5] mt-0.5">Dados 100% isolados</p>
+              <p className="text-sm font-semibold text-[#090D14] dark:text-white">Fluxo de Caixa</p>
+              <p className="text-xs text-[#525E70] dark:text-[#8B95A5] mt-0.5">Directo e Indirecto</p>
             </div>
           </div>
         </section>
@@ -248,12 +258,12 @@ export function LandingPage() {
               <article className="text-left rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] p-6 space-y-3">
                 <p className="text-xs font-mono text-[#005288] dark:text-[#38BDF8]">01</p>
                 <h3 className="text-base font-semibold text-[#090D14] dark:text-white">
-                  PGCA &amp; Lançamentos Rápidos
+                  PGCA, Notas 1–49 &amp; Fluxo de Caixa
                 </h3>
                 <p className="text-sm text-[#525E70] dark:text-[#94A3B8] leading-relaxed">
-                  Plano de contas angolano estruturado por empresa, diários configuráveis, grelha
-                  rápida com partilha de IVA, balancete interactivo, extracto de razão e
-                  demonstrações financeiras prontas a imprimir em A4.
+                  Plano de contas angolano oficial, Balancete Analítico e do Razão, Balanço, DR,
+                  Demonstração de Fluxos de Caixa (Directo e Indirecto) e todas as 49 Notas às
+                  Contas PGCA (incluindo Nota 9 detalhada) com exportação editável em Word (.docx).
                 </p>
               </article>
 
@@ -263,9 +273,9 @@ export function LandingPage() {
                   Fiscalidade AO &amp; SAF-T (AO)
                 </h3>
                 <p className="text-sm text-[#525E70] dark:text-[#94A3B8] leading-relaxed">
-                  Declaração Periódica de IVA, folha salarial com IRT 2026 e INSS (3% e 8%),
-                  retenções na fonte, activos fixos, Imposto Industrial (Modelo 1) e ficheiro XML
-                  SAF-T (AO) em conformidade com a AGT.
+                  Declaração Periódica de IVA (Modelo 7), folha salarial com IRT e INSS (3% e 8%),
+                  retenções na fonte de 6,5%, activos fixos (DP 207/15), Imposto Industrial (Modelo
+                  1) e ficheiro XML SAF-T (AO) validado segundo o esquema oficial da AGT.
                 </p>
               </article>
 
@@ -276,23 +286,46 @@ export function LandingPage() {
                 </h3>
                 <p className="text-sm text-[#525E70] dark:text-[#94A3B8] leading-relaxed">
                   Gira dezenas de empresas-clientes sem qualquer cruzamento de informação. Permissões
-                  por colaborador, reconciliação dos bancos angolanos, fecho mensal controlado e
-                  trilho de auditoria completo.
+                  por colaborador, reconciliação dos 9 bancos angolanos, fecho mensal e anual
+                  controlado e trilho de auditoria completo.
                 </p>
               </article>
             </div>
           </div>
         </section>
 
-        {/* Secção Conformidade Fiscal AO */}
-        <section id="fiscalidade" className="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-20 space-y-10">
+        {/* Secção Demonstrações & Guias Especializados (Links Internos SEO) */}
+        <section id="demonstracoes" className="max-w-6xl mx-auto px-4 sm:px-6 py-16 sm:py-20 space-y-10">
           <div className="max-w-2xl space-y-2">
             <p className="text-xs font-mono uppercase tracking-[0.16em] text-[#005288] dark:text-[#38BDF8]">
               Conformidade Angola
             </p>
             <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-balance text-[#090D14] dark:text-white">
-              Construído para o rigor contabilístico e fiscal angolano
+              Demonstrações financeiras, relatórios editáveis e rigor fiscal
             </h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {PUBLIC_SEO_PAGES.map((page) => (
+              <Link
+                key={page.href}
+                href={page.href}
+                className="group rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] hover:border-[#005288] dark:hover:border-[#1D9BF0] p-6 flex flex-col justify-between gap-4 transition-colors"
+              >
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-mono uppercase tracking-wider text-[#005288] dark:text-[#38BDF8]">
+                    {page.label}
+                  </p>
+                  <h3 className="text-base font-semibold text-[#090D14] dark:text-white leading-snug">
+                    {page.title}
+                  </h3>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#005288] dark:text-[#38BDF8] group-hover:underline">
+                  Explorar módulo
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </Link>
+            ))}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 border-t border-[#E8EAED] dark:border-[#1B2332] pt-8 text-left">
@@ -325,11 +358,11 @@ export function LandingPage() {
             </div>
             <div className="space-y-1.5">
               <h3 className="text-sm font-semibold text-[#090D14] dark:text-white">
-                Segurança &amp; Auditoria
+                Relatórios Editáveis (.docx)
               </h3>
               <p className="text-xs text-[#525E70] dark:text-[#94A3B8] leading-relaxed">
-                Segregação de funções entre técnicos e contabilistas, bloqueio de períodos fechados
-                e histórico de auditoria inalterável por empresa.
+                Exporte Balanço, DR, Fluxo de Caixa, Notas às Contas (1–49) e o Relatório &amp;
+                Contas completo em Word (.docx), PDF A4 e Excel (.xlsx).
               </p>
             </div>
           </div>
@@ -465,17 +498,17 @@ export function LandingPage() {
                       Escolher {plan.name} via WhatsApp
                     </a>
                     <a
-                      href={`mailto:${DISRUPTA_EMAIL}?subject=${encodeURIComponent(`Subscrição SOMAQUI — ${plan.name}`)}`}
+                      href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`Subscrição SOMAQUI — ${plan.name}`)}`}
                       className="block text-center text-xs text-[#525E70] dark:text-[#8B95A5] hover:text-[#005288] dark:hover:text-[#38BDF8] py-1"
                     >
-                      Ou solicitar por e-mail ({DISRUPTA_EMAIL})
+                      Ou solicitar por e-mail ({CONTACT_EMAIL})
                     </a>
                   </div>
                 </div>
               ))}
             </div>
 
-            {/* Extra opcional (apenas empresa adicional — utilizadores e funcionalidades já incluídos) */}
+            {/* Extra opcional */}
             <div className="rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] p-5 sm:p-6">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
@@ -499,10 +532,39 @@ export function LandingPage() {
           </div>
         </section>
 
+        {/* Secção FAQ (indexada pelo Google e espelhada no JSON-LD FAQPage) */}
+        <section id="faq" className="max-w-4xl mx-auto px-4 sm:px-6 py-16 sm:py-20 space-y-8">
+          <div className="text-center space-y-2">
+            <p className="text-xs font-mono uppercase tracking-[0.16em] text-[#005288] dark:text-[#38BDF8]">
+              Perguntas Frequentes
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-balance text-[#090D14] dark:text-white">
+              Dúvidas comuns sobre o SOMAQUI
+            </h2>
+          </div>
+
+          <div className="divide-y divide-[#E8EAED] dark:divide-[#1B2332] rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-white dark:bg-[#0C1018]">
+            {SOMAQUI_FAQ.map((item) => (
+              <details key={item.question} className="group px-5 sm:px-6 py-4">
+                <summary className="flex items-center justify-between gap-4 text-sm sm:text-[15px] font-medium text-[#090D14] dark:text-white cursor-pointer list-none">
+                  <span>{item.question}</span>
+                  <ChevronDown
+                    className="h-4 w-4 text-[#525E70] dark:text-[#8B95A5] shrink-0 transition-transform group-open:rotate-180"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <p className="pt-3 text-sm text-[#525E70] dark:text-[#94A3B8] leading-relaxed">
+                  {item.answer}
+                </p>
+              </details>
+            ))}
+          </div>
+        </section>
+
         {/* Contactos Comerciais DISRUPTA */}
         <section
           id="contactos"
-          className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-16"
+          className="max-w-6xl mx-auto px-4 sm:px-6 pb-16 sm:pb-20"
         >
           <div className="rounded-xl border border-[#E8EAED] dark:border-[#1B2332] bg-[#F8F9FA] dark:bg-[#0C1018] p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="space-y-1.5 max-w-xl">
@@ -525,47 +587,46 @@ export function LandingPage() {
                 rel="noopener noreferrer"
                 className="h-10 inline-flex items-center justify-center rounded-full bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] px-5 text-sm font-medium text-white whitespace-nowrap transition-colors"
               >
-                WhatsApp {DISRUPTA_WHATSAPP_DISPLAY}
+                WhatsApp {CONTACT_WHATSAPP_DISPLAY}
               </a>
               <a
-                href={`mailto:${DISRUPTA_EMAIL}?subject=${encodeURIComponent("Pedido de informações — SOMAQUI")}`}
+                href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Pedido de informações — SOMAQUI")}`}
                 className="h-10 inline-flex items-center justify-center rounded-full border border-[#DADCE0] dark:border-[#1E2738] bg-white dark:bg-[#080B12] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B] px-5 text-sm font-medium text-[#090D14] dark:text-white whitespace-nowrap transition-colors"
               >
-                {DISRUPTA_EMAIL}
+                {CONTACT_EMAIL}
               </a>
             </div>
           </div>
         </section>
       </main>
 
-      {/* Rodapé minimalista Google com assinatura obrigatória da DISRUPTA */}
+      {/* Rodapé minimalista Google com links internos SEO e assinatura DISRUPTA */}
       <footer className="bg-white dark:bg-[#05070B] border-t border-[#E8EAED] dark:border-[#1B2332]">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <SomaquiWordmark variant="color" className="h-5 w-auto" />
-            <div className="flex flex-wrap items-center gap-6 text-xs text-[#525E70] dark:text-[#8B95A5]">
-              <a href="#funcionalidades" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white">
-                Funcionalidades
-              </a>
-              <a href="#fiscalidade" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white">
-                Fiscalidade AO
-              </a>
+            <div className="flex flex-wrap items-center gap-5 text-xs text-[#525E70] dark:text-[#8B95A5]">
+              {PUBLIC_SEO_PAGES.map((p) => (
+                <Link key={p.href} href={p.href} className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white">
+                  {p.label}
+                </Link>
+              ))}
               <a href="#planos" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white">
                 Planos
               </a>
               <a
-                href={`https://wa.me/${DISRUPTA_WHATSAPP_NUMBER}`}
+                href={`https://wa.me/${CONTACT_WHATSAPP_NUMBER}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white"
               >
-                {DISRUPTA_WHATSAPP_DISPLAY}
+                {CONTACT_WHATSAPP_DISPLAY}
               </a>
               <a
-                href={`mailto:${DISRUPTA_EMAIL}`}
+                href={`mailto:${CONTACT_EMAIL}`}
                 className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white"
               >
-                {DISRUPTA_EMAIL}
+                {CONTACT_EMAIL}
               </a>
               <Link href="/login" className="whitespace-nowrap hover:text-[#090D14] dark:hover:text-white">
                 Entrar

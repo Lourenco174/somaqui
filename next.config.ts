@@ -59,6 +59,12 @@ const nextConfig: NextConfig = {
         destination: "https://somaqui.online/:path*",
         permanent: true,
       },
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "www.somaqui.online" }],
+        destination: "https://somaqui.online/:path*",
+        permanent: true,
+      },
     ];
   },
   async headers() {

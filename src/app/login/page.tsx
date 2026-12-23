@@ -1,4 +1,5 @@
 import React from "react";
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { ensureDbReady, getDb, getStorageMode, type StorageMode } from "@/db";
 import { getSessionResolution } from "@/lib/auth";
@@ -6,6 +7,14 @@ import { getAdminResetTokens, isPublicSignupEnabled } from "@/lib/env";
 import { ConfigurationError } from "@/lib/errors";
 import { getProductionSetupStatus } from "@/services/bootstrap-service";
 import { LoginClient } from "./login-client";
+
+export const metadata: Metadata = {
+  title: "Entrar na Conta",
+  robots: {
+    index: false,
+    follow: false,
+  },
+};
 
 export const dynamic = "force-dynamic";
 

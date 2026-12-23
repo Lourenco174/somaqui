@@ -18,7 +18,9 @@
     "db:clean-demo": "tsx scripts/clean-demo-production.ts",
     "db:backup-verify": "tsx scripts/verify-backup-restore.ts",
     "owner:invite": "tsx scripts/create-owner-bootstrap.ts",
-    "pgc:extract": "tsx scripts/extract-pgc-angola.ts"
+    "pgc:extract": "tsx scripts/extract-pgc-angola.ts",
+    "seo:icons": "node scripts/generate-brand-icons.mjs",
+    "seo:indexnow": "node scripts/ping-indexnow.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.3.14",
