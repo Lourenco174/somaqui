@@ -10,6 +10,7 @@ export async function GET(req: NextRequest) {
     const companyId = req.nextUrl.searchParams.get("companyId");
     const periodId = req.nextUrl.searchParams.get("periodId") ?? undefined;
     const rawFmt = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase();
+    const inline = req.nextUrl.searchParams.get("inline") === "1";
     const format: "json" | "pdf" | "docx" =
       rawFmt === "pdf" || rawFmt === "docx" ? rawFmt : "json";
     if (!companyId) throw new ValidationError("Indique companyId.");
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
         status: 200,
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": `attachment; filename="${res.filename}"`,
+          "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${res.filename}"`,
           "Cache-Control": "no-store",
         },
       });

@@ -19,6 +19,7 @@ export async function GET(req: NextRequest) {
     const companyId = req.nextUrl.searchParams.get("companyId");
     const fiscalYear = Number(req.nextUrl.searchParams.get("fiscalYear") ?? new Date().getFullYear());
     const format = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase();
+    const download = req.nextUrl.searchParams.get("download") === "1";
     if (!companyId) throw new ValidationError("Indique companyId.");
     const company = await assertCompanyAccess(db, ctx, companyId);
 
@@ -221,7 +222,7 @@ export async function GET(req: NextRequest) {
         sections,
       });
 
-      return pdfResponse(pdf, `somaqui-imposto-industrial-mod1-${token}-${fiscalYear}.pdf`, true);
+      return pdfResponse(pdf, `somaqui-imposto-industrial-mod1-${token}-${fiscalYear}.pdf`, !download);
     }
 
     return NextResponse.json({

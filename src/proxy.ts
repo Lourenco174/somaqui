@@ -101,6 +101,8 @@ export const config = {
     "/escritorio/:path*",
     "/migracao/:path*",
     "/relatorios/:path*",
+    "/impressao",
+    "/impressao/:path*",
     "/equipa/:path*",
     "/portal/:path*",
     "/api/:path*",

@@ -17,6 +17,7 @@ export async function GET(request: Request) {
     if (!companyId) throw new ValidationError("Selecione uma empresa para consultar o Diário.");
 
     const format = (searchParams.get("format") ?? "json").toLowerCase();
+    const download = searchParams.get("download") === "1";
     const [company, report] = await Promise.all([
       assertCompanyAccess(db, ctx, companyId),
       getJournalReport(db, ctx, {
@@ -149,7 +150,7 @@ export async function GET(request: Request) {
       return new NextResponse(new Uint8Array(pdf), {
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": `inline; filename="somaqui-diario-${company.nif}.pdf"`,
+          "Content-Disposition": `${download ? "attachment" : "inline"}; filename="somaqui-diario-${company.nif}.pdf"`,
         },
       });
     }

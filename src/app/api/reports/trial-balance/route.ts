@@ -19,6 +19,7 @@ export async function GET(request: Request) {
     }
 
     const format = (searchParams.get("format") ?? "json").toLowerCase();
+    const download = searchParams.get("download") === "1";
     const mode = parseTrialBalanceMode(
       searchParams.get("mode") ?? searchParams.get("type") ?? searchParams.get("level")
     );
@@ -296,7 +297,7 @@ export async function GET(request: Request) {
       return new NextResponse(new Uint8Array(pdf), {
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": `inline; filename="${pdfFilename}"`,
+          "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${pdfFilename}"`,
         },
       });
     }

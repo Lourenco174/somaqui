@@ -20,6 +20,7 @@ export async function GET(request: Request) {
     }
 
     const format = (searchParams.get("format") ?? "json").toLowerCase();
+    const download = searchParams.get("download") === "1";
     const [company, report] = await Promise.all([
       assertCompanyAccess(db, ctx, companyId),
       getAccountLedger(db, ctx, {
@@ -174,7 +175,7 @@ export async function GET(request: Request) {
       return new NextResponse(new Uint8Array(pdf), {
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": `inline; filename="somaqui-razao-${safeCode}.pdf"`,
+          "Content-Disposition": `${download ? "attachment" : "inline"}; filename="somaqui-razao-${safeCode}.pdf"`,
         },
       });
     }

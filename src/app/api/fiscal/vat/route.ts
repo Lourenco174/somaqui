@@ -19,6 +19,7 @@ export async function GET(req: NextRequest) {
     const periodId = req.nextUrl.searchParams.get("periodId");
     const proRataPct = req.nextUrl.searchParams.get("proRataPct");
     const format = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase();
+    const download = req.nextUrl.searchParams.get("download") === "1";
     if (!companyId || !periodId) {
       throw new ValidationError("Indique companyId e periodId.");
     }
@@ -118,7 +119,7 @@ export async function GET(req: NextRequest) {
           },
         ],
       });
-      return pdfResponse(pdf, `somaqui-dp-iva-${token}.pdf`, true);
+      return pdfResponse(pdf, `somaqui-dp-iva-${token}.pdf`, !download);
     }
 
     return NextResponse.json(summary);

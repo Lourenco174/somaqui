@@ -37,6 +37,7 @@ export async function GET(req: NextRequest) {
     const filterMode: "ALL" | "ACTIVE" | "MATERIAL" =
       rawFilter === "ACTIVE" || rawFilter === "MATERIAL" ? rawFilter : "ALL";
     const rawFormat = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase();
+    const inline = req.nextUrl.searchParams.get("inline") === "1";
     const format = (
       rawFormat === "pdf" || rawFormat === "xlsx" || rawFormat === "csv" || rawFormat === "docx"
         ? rawFormat
@@ -66,7 +67,7 @@ export async function GET(req: NextRequest) {
         status: 200,
         headers: {
           "Content-Type": file.contentType,
-          "Content-Disposition": `attachment; filename="${file.filename}"`,
+          "Content-Disposition": `${pkgFormat === "pdf" && inline ? "inline" : "attachment"}; filename="${file.filename}"`,
           "Cache-Control": "no-store",
         },
       });
@@ -92,7 +93,7 @@ export async function GET(req: NextRequest) {
           status: 200,
           headers: {
             "Content-Type": file.contentType,
-            "Content-Disposition": `attachment; filename="${file.filename}"`,
+            "Content-Disposition": `${inline && format === "pdf" ? "inline" : "attachment"}; filename="${file.filename}"`,
             "Cache-Control": "no-store",
           },
         });
@@ -113,7 +114,7 @@ export async function GET(req: NextRequest) {
           status: 200,
           headers: {
             "Content-Type": file.contentType,
-            "Content-Disposition": `attachment; filename="${file.filename}"`,
+            "Content-Disposition": `${inline && format === "pdf" ? "inline" : "attachment"}; filename="${file.filename}"`,
             "Cache-Control": "no-store",
           },
         });
@@ -140,7 +141,7 @@ export async function GET(req: NextRequest) {
           status: 200,
           headers: {
             "Content-Type": file.contentType,
-            "Content-Disposition": `attachment; filename="${file.filename}"`,
+            "Content-Disposition": `${inline && format === "pdf" ? "inline" : "attachment"}; filename="${file.filename}"`,
             "Cache-Control": "no-store",
           },
         });
@@ -210,7 +211,7 @@ export async function GET(req: NextRequest) {
         status: 200,
         headers: {
           "Content-Type": file.contentType,
-          "Content-Disposition": `attachment; filename="${file.filename}"`,
+          "Content-Disposition": `${inline && format === "pdf" ? "inline" : "attachment"}; filename="${file.filename}"`,
           "Cache-Control": "no-store",
         },
       });

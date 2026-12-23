@@ -16,6 +16,7 @@ export async function GET(req: NextRequest) {
     const companyId = req.nextUrl.searchParams.get("companyId");
     const periodId = req.nextUrl.searchParams.get("periodId") ?? undefined;
     const format = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase();
+    const inline = req.nextUrl.searchParams.get("inline") === "1";
     if (!companyId) throw new ValidationError("Indique companyId.");
 
     if (format === "pdf") {
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
         status: 200,
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": 'attachment; filename="mapa-retencoes-angola.pdf"',
+          "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="mapa-retencoes-angola.pdf"`,
           "Cache-Control": "no-store",
         },
       });

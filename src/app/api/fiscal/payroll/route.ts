@@ -19,6 +19,7 @@ export async function GET(req: NextRequest) {
     const periodId = req.nextUrl.searchParams.get("periodId") ?? undefined;
     const runId = req.nextUrl.searchParams.get("runId");
     const format = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase();
+    const download = req.nextUrl.searchParams.get("download") === "1";
     const pdfMode = req.nextUrl.searchParams.get("pdfMode") as
       | "MAPA_IRT_INSS"
       | "RECIBOS"
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
         status: 200,
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": `inline; filename="somaqui-folha-${pdfMode.toLowerCase()}.pdf"`,
+          "Content-Disposition": `${download ? "attachment" : "inline"}; filename="somaqui-folha-${pdfMode.toLowerCase()}.pdf"`,
           "Cache-Control": "no-store",
         },
       });

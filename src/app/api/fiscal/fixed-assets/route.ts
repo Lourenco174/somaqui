@@ -19,6 +19,7 @@ export async function GET(req: NextRequest) {
     const companyId = req.nextUrl.searchParams.get("companyId");
     const cae = req.nextUrl.searchParams.get("cae") ?? undefined;
     const format = (req.nextUrl.searchParams.get("format") ?? "json").toLowerCase();
+    const inline = req.nextUrl.searchParams.get("inline") === "1";
 
     if (!companyId) {
       const catalog = await listFixedAssetCategories(db, cae);
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
         status: 200,
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": 'attachment; filename="mapa-amortizacoes-dp207-15.pdf"',
+          "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="mapa-amortizacoes-dp207-15.pdf"`,
           "Cache-Control": "no-store",
         },
       });
