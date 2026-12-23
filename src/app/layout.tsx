@@ -108,9 +108,11 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
-  ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
-    ? { verification: { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION } }
-    : {}),
+  verification: {
+    google:
+      process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION ??
+      "kYN-8W89od0m26aaR_uHRA9NdbxHLzFQik_5smHfFNU",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
