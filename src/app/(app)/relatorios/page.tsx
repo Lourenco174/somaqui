@@ -23,6 +23,7 @@ import {
   formatAuditActionLabel,
   formatAuditEntityLabel,
   sanitizeAuditSummary,
+  sanitizeSaftNoticeForUi,
 } from "@/lib/audit-labels";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
@@ -90,6 +91,7 @@ function RelatoriosInner() {
   );
   const [showAllAccounts, setShowAllAccounts] = useState(false);
   const [expandedRazaoCodes, setExpandedRazaoCodes] = useState<Record<string, boolean>>({});
+  const [expandedAuditIds, setExpandedAuditIds] = useState<Record<string, boolean>>({});
 
   const [companies, setCompanies] = useState<CompanyOpt[]>([]);
   const [periods, setPeriods] = useState<PeriodOpt[]>([]);
@@ -416,7 +418,7 @@ function RelatoriosInner() {
 
     return rows.filter((r) => {
       if (accNeedle) {
-        const hay = `${r.accountCode} ${r.accountName} ${r.lineDescription} ${r.entryNumber}`.toLowerCase();
+        const hay = `${r.accountCode} ${r.accountName} ${r.entryDescription ?? ""} ${r.lineDescription} ${r.entryNumber}`.toLowerCase();
         if (!hay.includes(accNeedle)) return false;
       }
       if (searchDateFrom && r.entryDate < searchDateFrom) return false;
@@ -437,7 +439,7 @@ function RelatoriosInner() {
 
     return rows.filter((m) => {
       if (accNeedle) {
-        const hay = `${m.accountCode ?? ""} ${m.lineDescription} ${m.entryNumber}`.toLowerCase();
+        const hay = `${m.accountCode ?? ""} ${m.entryDescription ?? ""} ${m.lineDescription} ${m.entryNumber}`.toLowerCase();
         if (!hay.includes(accNeedle)) return false;
       }
       if (searchDateFrom && m.entryDate < searchDateFrom) return false;
@@ -912,6 +914,7 @@ function RelatoriosInner() {
         <FinancialStatementsPanel
           companyId={companyId}
           periodId={periodId}
+          fiscalYear={periodId ? undefined : selectedYear}
           initialKind={urlKind}
           hideExportToolbar
           onExportItemsChange={handleFsExportItemsChange}
@@ -1133,7 +1136,16 @@ function RelatoriosInner() {
                                   #{m.entryNumber} ({m.journalCode})
                                 </Link>
                               </td>
-                              <td className="px-3 py-2.5 text-xs">{m.lineDescription}</td>
+                              <td className="px-3 py-2.5 text-xs">
+                                <div className="font-medium text-[#17243A] dark:text-[#F1F5F9]">
+                                  {m.entryDescription || m.lineDescription}
+                                </div>
+                                {m.entryDescription && m.lineDescription && m.lineDescription !== m.entryDescription ? (
+                                  <div className="text-[11px] text-[#5F6368] dark:text-[#94A3B8]">
+                                    {m.lineDescription}
+                                  </div>
+                                ) : null}
+                              </td>
                               <td className="px-3 py-2.5 text-xs" onClick={(e) => e.stopPropagation()}>
                                 {m.sourceDocumentNumber ? (
                                   <Link
@@ -1211,7 +1223,14 @@ function RelatoriosInner() {
                             <span className="font-mono font-semibold">{r.accountCode}</span> — {r.accountName}
                           </td>
                           <td className="px-3 py-2.5 text-xs text-[#4A576B] dark:text-[#CBD5E1]">
-                            {r.lineDescription}
+                            <div className="font-medium text-[#17243A] dark:text-[#F1F5F9]">
+                              {r.entryDescription || r.lineDescription}
+                            </div>
+                            {r.entryDescription && r.lineDescription && r.lineDescription !== r.entryDescription ? (
+                              <div className="text-[11px] text-[#5F6368] dark:text-[#94A3B8]">
+                                {r.lineDescription}
+                              </div>
+                            ) : null}
                           </td>
                           <td className="px-3 py-2.5 text-xs" onClick={(e) => e.stopPropagation()}>
                             {r.sourceDocumentNumber ? (
@@ -1338,7 +1357,7 @@ function RelatoriosInner() {
                   <div className="font-semibold">Erros a corrigir antes de exportar:</div>
                   <ul className="list-disc pl-5">
                     {saftData.errors.map((e: string, i: number) => (
-                      <li key={i}>{e}</li>
+                      <li key={i}>{sanitizeSaftNoticeForUi(e)}</li>
                     ))}
                   </ul>
                 </div>
@@ -1349,7 +1368,7 @@ function RelatoriosInner() {
                   <div className="font-semibold">Avisos antes de submeter no Portal do Contribuinte:</div>
                   <ul className="list-disc pl-5">
                     {saftData.warnings.map((w: string, i: number) => (
-                      <li key={i}>{w}</li>
+                      <li key={i}>{sanitizeSaftNoticeForUi(w)}</li>
                     ))}
                   </ul>
                 </div>
@@ -1361,7 +1380,12 @@ function RelatoriosInner() {
 
       {/* 5. NORMAS IAS/IFRS */}
       {tab === "normas-ifrs" && companyId ? (
-        <IfrsAngolaPanel companyId={companyId} periodId={periodId} hideExportToolbar />
+        <IfrsAngolaPanel
+          companyId={companyId}
+          periodId={periodId}
+          fiscalYear={periodId ? undefined : selectedYear}
+          hideExportToolbar
+        />
       ) : null}
 
       {/* 6. HISTÓRICO DE ALTERAÇÕES */}
@@ -1383,37 +1407,66 @@ function RelatoriosInner() {
                 <thead className="bg-[#FAF8F2] dark:bg-[#0F172A] text-[11px] uppercase text-[#5A6578] dark:text-[#94A3B8] border-b border-[#ECE8DF] dark:border-[#1E293B]">
                   <tr>
                     <th className="px-4 py-3">Acção</th>
-                    <th className="px-4 py-3">Descrição</th>
                     <th className="px-4 py-3">Empresa</th>
                     <th className="px-4 py-3">Utilizador</th>
                     <th className="px-4 py-3 whitespace-nowrap">Data e hora</th>
+                    <th className="px-4 py-3 text-right whitespace-nowrap">Detalhe</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ECE8DF] dark:divide-[#1E293B]">
-                  {auditLogs.map((a) => (
-                    <tr key={a.id} className="hover:bg-[#FAF8F2]/60 dark:hover:bg-[#1E293B]/60">
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span className="inline-flex items-center rounded-full bg-[#F1F5F9] dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] px-2.5 py-0.5 text-[11px] font-medium text-[#17243A] dark:text-[#E2E8F0]">
-                          {formatAuditActionLabel(a.action)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-[#17243A] dark:text-[#F1F5F9]">
-                        <div>{sanitizeAuditSummary(a.summary)}</div>
-                        <div className="text-[11px] text-[#5F6368] dark:text-[#94A3B8]">
-                          Área: {formatAuditEntityLabel(a.entityType)}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-xs text-[#4A576B] dark:text-[#CBD5E1] whitespace-nowrap">
-                        {a.companyId ? companyNameById.get(a.companyId) ?? "Empresa" : "Escritório"}
-                      </td>
-                      <td className="px-4 py-3 text-xs font-medium text-[#17243A] dark:text-[#E2E8F0] whitespace-nowrap">
-                        {a.actorName || "Utilizador"}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-[#5A6578] dark:text-[#94A3B8] whitespace-nowrap tabular-nums">
-                        {formatDateTimeAO(a.createdAt)}
-                      </td>
-                    </tr>
-                  ))}
+                  {auditLogs.map((a) => {
+                    const isOpen = Boolean(expandedAuditIds[a.id]);
+                    return (
+                      <React.Fragment key={a.id}>
+                        <tr className="hover:bg-[#FAF8F2]/60 dark:hover:bg-[#1E293B]/60">
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <span className="font-medium text-[#17243A] dark:text-[#F1F5F9]">
+                              {formatAuditActionLabel(a.action)}
+                            </span>
+                            <span className="ml-2 text-[11px] text-[#5F6368] dark:text-[#94A3B8]">
+                              {formatAuditEntityLabel(a.entityType)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-[#4A576B] dark:text-[#CBD5E1] whitespace-nowrap">
+                            {a.companyId ? companyNameById.get(a.companyId) ?? "Empresa" : "Escritório"}
+                          </td>
+                          <td className="px-4 py-3 text-xs font-medium text-[#17243A] dark:text-[#E2E8F0] whitespace-nowrap">
+                            {a.actorName || "Utilizador"}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-[#5A6578] dark:text-[#94A3B8] whitespace-nowrap tabular-nums">
+                            {formatDateTimeAO(a.createdAt)}
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              aria-expanded={isOpen}
+                              onClick={() =>
+                                setExpandedAuditIds((prev) => ({
+                                  ...prev,
+                                  [a.id]: !prev[a.id],
+                                }))
+                              }
+                              className="inline-flex items-center gap-1 rounded-full border border-[#DCD6C8] dark:border-[#334155] px-2.5 py-1 text-[11px] font-medium text-[#17243A] dark:text-[#E2E8F0] hover:bg-[#FAF8F2] dark:hover:bg-[#1E293B] cursor-pointer"
+                            >
+                              {isOpen ? (
+                                <ChevronDown className="h-3 w-3" aria-hidden="true" />
+                              ) : (
+                                <ChevronRight className="h-3 w-3" aria-hidden="true" />
+                              )}
+                              {isOpen ? "Ocultar" : "Ver detalhe"}
+                            </button>
+                          </td>
+                        </tr>
+                        {isOpen ? (
+                          <tr className="bg-[#FAF8F2]/70 dark:bg-[#0F172A]/70">
+                            <td colSpan={5} className="px-4 py-3 text-xs text-[#4A576B] dark:text-[#CBD5E1]">
+                              {sanitizeAuditSummary(a.summary)}
+                            </td>
+                          </tr>
+                        ) : null}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

@@ -21,12 +21,15 @@ export async function GET(request: Request) {
 
     const format = (searchParams.get("format") ?? "json").toLowerCase();
     const download = searchParams.get("download") === "1";
+    const rawYear = searchParams.get("fiscalYear");
+    const fiscalYear = rawYear ? Number(rawYear) : undefined;
     const [company, report] = await Promise.all([
       assertCompanyAccess(db, ctx, companyId),
       getAccountLedger(db, ctx, {
         companyId,
         accountId,
         periodId: searchParams.get("periodId") ?? undefined,
+        fiscalYear,
         journalId: searchParams.get("journalId") ?? undefined,
       }),
     ]);

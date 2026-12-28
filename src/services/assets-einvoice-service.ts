@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import type { AppDb } from "@/db";
 import {
   accountingPeriods,
@@ -14,7 +14,7 @@ import {
   journals,
 } from "@/db/schema";
 import { assertCompanyAccess, assertRole, type AuthContext } from "@/lib/auth";
-import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { AOA_NUM_FMT, generateExcelBuffer, minorToExcelNumber } from "@/lib/excel-export";
 import { formatDateAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
@@ -24,6 +24,7 @@ import { recordAudit } from "./audit";
 import {
   createAndPostJournalEntry,
   createJournalEntry,
+  postJournalEntry,
   reverseJournalEntry,
 } from "./ledger-service";
 import {
@@ -934,22 +935,85 @@ export async function runMonthlyDepreciationDraft(
   };
 }
 
-export async function disposeFixedAsset(
+const MONTH_NAMES_PT_ASSET = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+];
+
+function formatYearMonthPt(yearMonth: string): string {
+  const [y, m] = yearMonth.split("-").map(Number);
+  const label = m >= 1 && m <= 12 ? MONTH_NAMES_PT_ASSET[m - 1] : yearMonth;
+  return `${label} de ${y}`;
+}
+
+function enumeratePriorYearMonths(startYearMonth: string, endYearMonthExclusive: string): string[] {
+  const result: string[] = [];
+  if (startYearMonth >= endYearMonthExclusive) return result;
+  let [y, m] = startYearMonth.split("-").map(Number);
+  const [endY, endM] = endYearMonthExclusive.split("-").map(Number);
+  let guard = 0;
+  while ((y < endY || (y === endY && m < endM)) && guard < 1200) {
+    result.push(`${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+    guard += 1;
+  }
+  return result;
+}
+
+export interface DisposalMissingMonthItem {
+  yearMonth: string;
+  label: string;
+  periodId: string | null;
+  periodName: string | null;
+  periodStatus: string | null;
+  periodEndDate: string;
+  amountMinor: number;
+  fiscalAllowedMinor: number;
+  excessMinor: number;
+}
+
+export interface DisposalDraftDeprItem {
+  depreciationId: string;
+  periodId: string;
+  periodName: string;
+  periodStatus: string;
+  journalEntryId: string;
+  entryNumber: number;
+  entryStatus: string;
+  amountMinor: number;
+}
+
+export interface FixedAssetDisposalInput {
+  assetId: string;
+  disposalDate: string;
+  reason?: FixedAssetDisposalReason;
+  reasonDetail?: string;
+  disposalProceedsMinor?: number;
+  proceedsAccountKind?: DisposalProceedsAccountKind;
+  proceedsAccountId?: string | null;
+  periodId?: string;
+}
+
+async function computeFixedAssetDisposalPlan(
   db: AppDb,
   ctx: AuthContext,
-  input: {
-    assetId: string;
-    disposalDate: string;
-    reason?: FixedAssetDisposalReason;
-    reasonDetail?: string;
-    disposalProceedsMinor?: number;
-    proceedsAccountKind?: DisposalProceedsAccountKind;
-    proceedsAccountId?: string | null;
-    periodId?: string;
-  }
+  input: FixedAssetDisposalInput,
+  opts: { preview: boolean }
 ) {
-  assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "registar alienação ou abate de activo fixo");
-
   const [asset] = await db
     .select()
     .from(fixedAssets)
@@ -984,24 +1048,51 @@ export async function disposeFixedAsset(
     throw new ValidationError("Motivo de abate inválido.");
   }
   const reasonDetail = (input.reasonDetail ?? "").trim();
-  if (reason === "OTHER" && reasonDetail.length < 3) {
-    throw new ValidationError("Quando o motivo é \"Outro\", indique a descrição do motivo (mínimo 3 caracteres).");
+  if (!opts.preview && reason === "OTHER" && reasonDetail.length < 3) {
+    throw new ValidationError(
+      'Quando o motivo é "Outro", indique a descrição do motivo (mínimo 3 caracteres).'
+    );
   }
 
-  // Resolver período contabilístico que cobre a data do abate
-  let period: typeof accountingPeriods.$inferSelect | undefined;
-  if (input.periodId) {
-    const [p] = await db
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+
+  const [companyPeriods, activeDeprs, coAccounts, config, journal] = await Promise.all([
+    db
       .select()
       .from(accountingPeriods)
       .where(
         and(
-          eq(accountingPeriods.id, input.periodId),
           eq(accountingPeriods.companyId, asset.companyId),
           eq(accountingPeriods.workspaceId, ctx.workspace.id)
         )
       )
-      .limit(1);
+      .orderBy(asc(accountingPeriods.startDate)),
+    db
+      .select()
+      .from(fixedAssetDepreciations)
+      .where(
+        and(
+          eq(fixedAssetDepreciations.workspaceId, ctx.workspace.id),
+          eq(fixedAssetDepreciations.companyId, asset.companyId),
+          eq(fixedAssetDepreciations.assetId, asset.id),
+          eq(fixedAssetDepreciations.isReversed, false)
+        )
+      ),
+    db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, asset.companyId))),
+    loadCompanyAccountConfig(db, ctx.workspace.id, asset.companyId),
+    resolveDefaultJournalForAssets(db, ctx.workspace.id, asset.companyId),
+  ]);
+
+  const periodById = new Map(companyPeriods.map((p) => [p.id, p]));
+
+  // Resolver período contabilístico que cobre a data do abate
+  let period: typeof accountingPeriods.$inferSelect | undefined;
+  if (input.periodId) {
+    const p = periodById.get(input.periodId);
     if (!p) throw new NotFoundError("Período contabilístico não encontrado.");
     if (disposalDate < p.startDate || disposalDate > p.endDate) {
       throw new ValidationError(
@@ -1010,45 +1101,163 @@ export async function disposeFixedAsset(
     }
     period = p;
   } else {
-    const [p] = await db
-      .select()
-      .from(accountingPeriods)
-      .where(
-        and(
-          eq(accountingPeriods.companyId, asset.companyId),
-          eq(accountingPeriods.workspaceId, ctx.workspace.id),
-          lte(accountingPeriods.startDate, disposalDate),
-          gte(accountingPeriods.endDate, disposalDate)
-        )
-      )
-      .limit(1);
-    if (!p) {
-      throw new ValidationError(
-        `Não existe nenhum período contabilístico criado que abranja a data ${formatDateAO(disposalDate)}. Crie o período antes de abater o bem.`
-      );
-    }
-    period = p;
-  }
-
-  if (period.status === "CLOSED") {
-    throw new ConflictError(
-      `O período "${period.name}" está fechado. Não é possível abater activos fixos num período fechado.`
+    period = companyPeriods.find(
+      (p) => p.startDate <= disposalDate && p.endDate >= disposalDate
     );
   }
 
-  // Resolver diário e contas PGCA
-  const journal = await resolveDefaultJournalForAssets(db, ctx.workspace.id, asset.companyId);
-  if (!journal) {
-    throw new ValidationError("Não existe nenhum diário contabilístico activo nesta empresa.");
+  if (!period) {
+    const msg = `Não existe nenhum período contabilístico criado que abranja a data ${formatDateAO(disposalDate)}. Crie o período antes de abater o bem.`;
+    if (!opts.preview) throw new ValidationError(msg);
+    blockers.push(msg);
+  } else if (period.status === "CLOSED") {
+    const msg = `O período "${period.name}" está fechado. Não é possível abater activos fixos num período fechado.`;
+    if (!opts.preview) throw new ConflictError(msg);
+    blockers.push(msg);
   }
 
-  const [coAccounts, config] = await Promise.all([
-    db
-      .select()
-      .from(accounts)
-      .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, asset.companyId))),
-    loadCompanyAccountConfig(db, ctx.workspace.id, asset.companyId),
-  ]);
+  if (!journal) {
+    const msg = "Não existe nenhum diário contabilístico activo nesta empresa.";
+    if (!opts.preview) throw new ValidationError(msg);
+    blockers.push(msg);
+  }
+
+  // Verificar amortizações já registadas em rascunho (DRAFT / SUBMITTED)
+  const deprEntryIds = [
+    ...new Set(
+      activeDeprs.map((d) => d.journalEntryId).filter((id): id is string => Boolean(id))
+    ),
+  ];
+  const deprEntryRows =
+    deprEntryIds.length > 0
+      ? await db
+          .select({
+            id: journalEntries.id,
+            entryNumber: journalEntries.entryNumber,
+            status: journalEntries.status,
+            periodId: journalEntries.periodId,
+          })
+          .from(journalEntries)
+          .where(inArray(journalEntries.id, deprEntryIds))
+      : [];
+  const deprEntryById = new Map(deprEntryRows.map((e) => [e.id, e]));
+
+  const draftDepreciations: DisposalDraftDeprItem[] = [];
+  const coveredYearMonths = new Set<string>();
+
+  for (const d of activeDeprs) {
+    const dp = periodById.get(d.periodId);
+    if (dp) {
+      coveredYearMonths.add(dp.startDate.slice(0, 7));
+    }
+    if (!d.journalEntryId) continue;
+    const entry = deprEntryById.get(d.journalEntryId);
+    if (entry && (entry.status === "DRAFT" || entry.status === "SUBMITTED")) {
+      const pName = dp?.name ?? "período anterior";
+      const pStatus = dp?.status ?? "OPEN";
+      draftDepreciations.push({
+        depreciationId: d.id,
+        periodId: d.periodId,
+        periodName: pName,
+        periodStatus: pStatus,
+        journalEntryId: entry.id,
+        entryNumber: entry.entryNumber,
+        entryStatus: entry.status,
+        amountMinor: d.amountMinor,
+      });
+      if (pStatus === "CLOSED") {
+        const msg = `A amortização de ${pName} (Lançamento #${entry.entryNumber}) está em rascunho num período fechado. Reabra o período e publique-o antes de abater este bem.`;
+        if (!opts.preview) throw new ConflictError(msg);
+        blockers.push(msg);
+      } else {
+        warnings.push(
+          `A amortização de ${pName} (Lançamento #${entry.entryNumber}, ${formatKz(d.amountMinor)}) está em rascunho e será publicada automaticamente ao confirmar o abate.`
+        );
+      }
+    }
+  }
+
+  // Detectar todos os meses anteriores em falta entre startUseDate e o mês anterior ao abate
+  const depreciableBase = Math.max(0, asset.acquisitionCostMinor - asset.residualValueMinor);
+  const startYm = asset.startUseDate.slice(0, 7);
+  const disposalYm = disposalDate.slice(0, 7);
+  const priorYearMonths = enumeratePriorYearMonths(startYm, disposalYm);
+
+  const missingPriorMonths: DisposalMissingMonthItem[] = [];
+  let runningAccum = asset.accumulatedDeprMinor;
+
+  for (const ym of priorYearMonths) {
+    if (coveredYearMonths.has(ym)) continue;
+    const remaining = Math.max(0, depreciableBase - runningAccum);
+    if (remaining <= 0) break;
+
+    const monthlyAccounting = Math.min(
+      remaining,
+      Math.round(applyBps(depreciableBase, asset.accountingRateBps) / 12)
+    );
+    const monthlyFiscal = Math.min(
+      remaining,
+      Math.round(applyBps(depreciableBase, asset.fiscalMaxRateBps) / 12)
+    );
+    if (monthlyAccounting <= 0) continue;
+
+    const monthPeriod = companyPeriods.find((p) => p.startDate.slice(0, 7) === ym) ?? null;
+    const label = formatYearMonthPt(ym);
+
+    if (monthPeriod?.status === "CLOSED") {
+      const msg = `Falta a amortização de ${label} (${formatKz(monthlyAccounting)}), mas esse período está fechado. Reabra o período e execute a amortização antes de abater este bem.`;
+      if (!opts.preview) throw new ConflictError(msg);
+      blockers.push(msg);
+      continue;
+    }
+
+    missingPriorMonths.push({
+      yearMonth: ym,
+      label,
+      periodId: monthPeriod?.id ?? null,
+      periodName: monthPeriod?.name ?? null,
+      periodStatus: monthPeriod?.status ?? null,
+      periodEndDate: monthPeriod?.endDate ?? disposalDate,
+      amountMinor: monthlyAccounting,
+      fiscalAllowedMinor: monthlyFiscal,
+      excessMinor: Math.max(0, monthlyAccounting - monthlyFiscal),
+    });
+    runningAccum += monthlyAccounting;
+    warnings.push(
+      `Falta a amortização de ${label} (${formatKz(monthlyAccounting)}) — será regularizada e publicada automaticamente no abate.`
+    );
+  }
+
+  // Amortização do mês do abate (regra pro-rata temporis mensal)
+  const hasDisposalPeriodDepr = Boolean(
+    period && activeDeprs.some((d) => d.periodId === period.id)
+  );
+  const proRata = hasDisposalPeriodDepr
+    ? {
+        amountMinor: 0,
+        fiscalAllowedMinor: 0,
+        excessMinor: 0,
+        elapsedDays: 0,
+        daysInMonth: 0,
+        fullMonthlyAccountingMinor: 0,
+      }
+    : calculateDisposalProRataDepreciation({
+        acquisitionCostMinor: asset.acquisitionCostMinor,
+        residualValueMinor: asset.residualValueMinor,
+        accumulatedDeprMinor: runningAccum,
+        accountingRateBps: asset.accountingRateBps,
+        fiscalMaxRateBps: asset.fiscalMaxRateBps,
+        startUseDate: asset.startUseDate,
+        disposalDate,
+      });
+
+  const catchUpDepreciationMinor = missingPriorMonths.reduce((s, m) => s + m.amountMinor, 0);
+  const totalNewDepreciationMinor = catchUpDepreciationMinor + proRata.amountMinor;
+  const totalAccumulatedDeprMinor = asset.accumulatedDeprMinor + totalNewDepreciationMinor;
+  const netBookValueMinor = Math.max(0, asset.acquisitionCostMinor - totalAccumulatedDeprMinor);
+  const gainLossMinor = proceedsMinor - netBookValueMinor;
+
+  // Resolver contas PGCA
   const postable = getPostableAccountsSorted(coAccounts);
   const byId = new Map(postable.map((a) => [a.id, a]));
 
@@ -1061,11 +1270,11 @@ export async function disposeFixedAsset(
       accumDeprAccountId: asset.accumDeprAccountId,
       deprExpenseAccountId: asset.deprExpenseAccountId,
     },
-    true
+    !opts.preview
   );
-  const assetAccount = catAccs.assetAccount!;
-  const accumDeprAccount = catAccs.accumDeprAccount!;
-  const deprExpenseAccount = catAccs.deprExpenseAccount!;
+  const assetAccount = catAccs.assetAccount;
+  const accumDeprAccount = catAccs.accumDeprAccount;
+  const deprExpenseAccount = catAccs.deprExpenseAccount;
 
   const proceedsKind: DisposalProceedsAccountKind | null =
     proceedsMinor > 0 ? input.proceedsAccountKind ?? "BANK" : null;
@@ -1074,15 +1283,18 @@ export async function disposeFixedAsset(
     if (input.proceedsAccountId) {
       const explicitAcc = byId.get(input.proceedsAccountId);
       if (!explicitAcc) {
-        throw new ValidationError("A conta de recebimento indicada não existe, está inactiva ou é agregadora.");
+        const msg = "A conta de recebimento indicada não existe, está inactiva ou é agregadora.";
+        if (!opts.preview) throw new ValidationError(msg);
+        blockers.push(msg);
+      } else {
+        proceedsAccount = explicitAcc;
       }
-      proceedsAccount = explicitAcc;
     } else if (proceedsKind === "CASH") {
       proceedsAccount = resolveAccountByCandidates(
         postable,
         [config.cashAccountCode, DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.cashAccountCode, "45.1", "45"],
         "Caixa (recebimento de venda)",
-        true
+        !opts.preview
       );
     } else if (proceedsKind === "CLIENTS") {
       proceedsAccount = resolveAccountByCandidates(
@@ -1094,115 +1306,418 @@ export async function disposeFixedAsset(
           "31.1",
         ],
         "Clientes / Vendas de imobilizado",
-        true
+        !opts.preview
       );
     } else {
       proceedsAccount = resolveAccountByCandidates(
         postable,
         [config.bankAccountCode, DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.bankAccountCode, "43.1", "43"],
         "Bancos / Depósitos à ordem (recebimento de venda)",
-        true
+        !opts.preview
+      );
+    }
+  }
+
+  let resultAccount: CompanyAccountRow | null = null;
+  if (gainLossMinor < 0) {
+    if (reason === "CASUALTY") {
+      resultAccount = resolveAccountByCandidates(
+        postable,
+        [
+          config.disposalLossCasualtyCode,
+          DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalLossCasualtyCode,
+          config.disposalLossWriteOffCode,
+          DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalLossWriteOffCode,
+        ],
+        "Perda resultante de sinistro",
+        !opts.preview
+      );
+    } else if (proceedsMinor > 0 || reason === "SALE") {
+      resultAccount = resolveAccountByCandidates(
+        postable,
+        [
+          catAccs.isIntangible
+            ? config.disposalLossSaleIntangibleCode
+            : config.disposalLossSaleTangibleCode,
+          catAccs.isIntangible
+            ? DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalLossSaleIntangibleCode
+            : DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalLossSaleTangibleCode,
+          "78.3.1",
+          "78.3",
+        ],
+        "Menos-valia / perda na venda de imobilizado",
+        !opts.preview
+      );
+    } else {
+      resultAccount = resolveAccountByCandidates(
+        postable,
+        [
+          config.disposalLossWriteOffCode,
+          DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalLossWriteOffCode,
+          "78.3.1",
+          "78.3",
+        ],
+        "Perda em abate de imobilizado",
+        !opts.preview
+      );
+    }
+  } else if (gainLossMinor > 0) {
+    if (reason === "CASUALTY") {
+      resultAccount = resolveAccountByCandidates(
+        postable,
+        [
+          config.disposalGainCasualtyCode,
+          DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalGainCasualtyCode,
+          config.disposalGainTangibleCode,
+          DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalGainTangibleCode,
+        ],
+        "Ganho resultante de sinistro",
+        !opts.preview
+      );
+    } else {
+      resultAccount = resolveAccountByCandidates(
+        postable,
+        [
+          catAccs.isIntangible
+            ? config.disposalGainIntangibleCode
+            : config.disposalGainTangibleCode,
+          catAccs.isIntangible
+            ? DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalGainIntangibleCode
+            : DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalGainTangibleCode,
+          "68.3.1",
+          "68.3",
+        ],
+        "Mais-valia / ganho em imobilizado",
+        !opts.preview
       );
     }
   }
 
   const reasonLabel = formatDisposalReasonLabel(reason, reasonDetail);
+  const entryDescription = `Abate de ${asset.assetCode} — ${reasonLabel}`;
+  const accountsUsed = {
+    assetAccountCode: assetAccount?.code ?? null,
+    accumDeprAccountCode: accumDeprAccount?.code ?? null,
+    deprExpenseAccountCode: totalNewDepreciationMinor > 0 ? deprExpenseAccount?.code ?? null : null,
+    proceedsAccountCode: proceedsAccount?.code ?? null,
+    resultAccountCode: resultAccount?.code ?? null,
+  };
+
+  const journalLinesPreview: Array<{
+    accountCode: string;
+    accountName: string;
+    description: string;
+    debitMinor: number;
+    creditMinor: number;
+  }> = [];
+  if (totalAccumulatedDeprMinor > 0 && accumDeprAccount) {
+    journalLinesPreview.push({
+      accountCode: accumDeprAccount.code,
+      accountName: accumDeprAccount.name,
+      description: `Anulação amortização acumulada — ${asset.assetCode}`,
+      debitMinor: totalAccumulatedDeprMinor,
+      creditMinor: 0,
+    });
+  }
+  if (proceedsMinor > 0 && proceedsAccount) {
+    journalLinesPreview.push({
+      accountCode: proceedsAccount.code,
+      accountName: proceedsAccount.name,
+      description: `Valor de venda — ${asset.assetCode}`,
+      debitMinor: proceedsMinor,
+      creditMinor: 0,
+    });
+  }
+  if (gainLossMinor < 0 && resultAccount) {
+    journalLinesPreview.push({
+      accountCode: resultAccount.code,
+      accountName: resultAccount.name,
+      description: `Menos-valia / perda no abate (${reasonLabel}) — ${asset.assetCode}`,
+      debitMinor: Math.abs(gainLossMinor),
+      creditMinor: 0,
+    });
+  } else if (gainLossMinor > 0 && resultAccount) {
+    journalLinesPreview.push({
+      accountCode: resultAccount.code,
+      accountName: resultAccount.name,
+      description: `Mais-valia / ganho no abate (${reasonLabel}) — ${asset.assetCode}`,
+      debitMinor: 0,
+      creditMinor: gainLossMinor,
+    });
+  }
+  if (assetAccount) {
+    journalLinesPreview.push({
+      accountCode: assetAccount.code,
+      accountName: assetAccount.name,
+      description: `Baixa pelo custo de aquisição — ${asset.assetCode} (${reasonLabel})`,
+      debitMinor: 0,
+      creditMinor: asset.acquisitionCostMinor,
+    });
+  }
+
+  return {
+    asset,
+    period: period ?? null,
+    journal,
+    disposalDate,
+    reason,
+    reasonDetail,
+    reasonLabel,
+    entryDescription,
+    proceedsMinor,
+    proceedsKind,
+    proceedsAccount,
+    assetAccount,
+    accumDeprAccount,
+    deprExpenseAccount,
+    resultAccount,
+    existingAccumulatedDeprMinor: asset.accumulatedDeprMinor,
+    hasDisposalPeriodDepr,
+    draftDepreciations,
+    missingPriorMonths,
+    proRata,
+    catchUpDepreciationMinor,
+    totalNewDepreciationMinor,
+    totalAccumulatedDeprMinor,
+    netBookValueMinor,
+    gainLossMinor,
+    resultKind: gainLossMinor >= 0 ? ("MAIS_VALIA" as const) : ("MENOS_VALIA" as const),
+    accountsUsed,
+    journalLinesPreview,
+    warnings,
+    blockers,
+    canDispose: blockers.length === 0,
+  };
+}
+
+export async function previewFixedAssetDisposal(
+  db: AppDb,
+  ctx: AuthContext,
+  input: FixedAssetDisposalInput
+) {
+  assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "pré-visualizar abate de activo fixo");
+  const plan = await computeFixedAssetDisposalPlan(db, ctx, input, { preview: true });
+  return {
+    assetId: plan.asset.id,
+    assetCode: plan.asset.assetCode,
+    disposalDate: plan.disposalDate,
+    period: plan.period
+      ? {
+          id: plan.period.id,
+          name: plan.period.name,
+          status: plan.period.status,
+          startDate: plan.period.startDate,
+          endDate: plan.period.endDate,
+        }
+      : null,
+    ruleLabel: "Amortização proporcional aos dias no mês do abate (meses anteriores completos em falta incluídos automaticamente)",
+    existingAccumulatedDeprMinor: plan.existingAccumulatedDeprMinor,
+    draftDepreciations: plan.draftDepreciations,
+    missingPriorMonths: plan.missingPriorMonths,
+    hasDisposalPeriodDepr: plan.hasDisposalPeriodDepr,
+    catchUpDepreciationMinor: plan.catchUpDepreciationMinor,
+    proRataDepreciationMinor: plan.proRata.amountMinor,
+    proRataElapsedDays: plan.proRata.elapsedDays,
+    proRataDaysInMonth: plan.proRata.daysInMonth,
+    totalNewDepreciationMinor: plan.totalNewDepreciationMinor,
+    totalAccumulatedDeprMinor: plan.totalAccumulatedDeprMinor,
+    netBookValueMinor: plan.netBookValueMinor,
+    disposalProceedsMinor: plan.proceedsMinor,
+    gainLossMinor: plan.gainLossMinor,
+    resultKind: plan.resultKind,
+    accountsUsed: plan.accountsUsed,
+    entryDescription: plan.entryDescription,
+    journalLinesPreview: plan.journalLinesPreview,
+    warnings: plan.warnings,
+    blockers: plan.blockers,
+    canDispose: plan.canDispose,
+  };
+}
+
+export async function disposeFixedAsset(
+  db: AppDb,
+  ctx: AuthContext,
+  input: FixedAssetDisposalInput
+) {
+  assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "registar alienação ou abate de activo fixo");
+
+  const plan = await computeFixedAssetDisposalPlan(db, ctx, input, { preview: false });
+  const {
+    asset,
+    period,
+    journal,
+    disposalDate,
+    reason,
+    reasonDetail,
+    reasonLabel,
+    entryDescription,
+    proceedsMinor,
+    proceedsKind,
+    proceedsAccount,
+    assetAccount,
+    accumDeprAccount,
+    deprExpenseAccount,
+    resultAccount,
+    missingPriorMonths,
+    proRata,
+    catchUpDepreciationMinor,
+    totalNewDepreciationMinor,
+    totalAccumulatedDeprMinor,
+    netBookValueMinor,
+    gainLossMinor,
+    accountsUsed,
+    draftDepreciations,
+    warnings,
+  } = plan;
+
+  if (!period || !journal || !assetAccount || !accumDeprAccount || !deprExpenseAccount) {
+    throw new ValidationError("Não foi possível preparar o lançamento contabilístico do abate.");
+  }
+
+  // 0. Publicar automaticamente lançamentos de amortização em rascunho de meses anteriores
+  const postedDraftEntryIds: string[] = [];
+  const postedDraftEntryNumbers: number[] = [];
+  const seenDraftIds = new Set<string>();
+  for (const draft of draftDepreciations) {
+    if (seenDraftIds.has(draft.journalEntryId)) continue;
+    seenDraftIds.add(draft.journalEntryId);
+    try {
+      await postJournalEntry(db, ctx, draft.journalEntryId);
+      postedDraftEntryIds.push(draft.journalEntryId);
+      postedDraftEntryNumbers.push(draft.entryNumber);
+    } catch (err) {
+      if (err instanceof ForbiddenError) {
+        throw new ConflictError(
+          `A amortização de ${draft.periodName} (Lançamento #${draft.entryNumber}) está em rascunho e requer aprovação de outro utilizador antes do abate.`
+        );
+      }
+      throw err;
+    }
+  }
 
   return db.transaction(async (txRaw) => {
     const tx = txRaw as unknown as AppDb;
+    const deprJournalEntries: Array<Awaited<ReturnType<typeof createAndPostJournalEntry>>> = [];
 
-    // 1. Verificar amortização do mês do abate (pro-rata temporis se ainda não existir)
-    const [existingPeriodDepr] = await tx
-      .select()
-      .from(fixedAssetDepreciations)
-      .where(
-        and(
-          eq(fixedAssetDepreciations.workspaceId, ctx.workspace.id),
-          eq(fixedAssetDepreciations.companyId, asset.companyId),
-          eq(fixedAssetDepreciations.assetId, asset.id),
-          eq(fixedAssetDepreciations.periodId, period.id),
-          eq(fixedAssetDepreciations.isReversed, false)
-        )
-      )
-      .limit(1);
-
-    let proRataMinor = 0;
-    let deprJournalEntry: Awaited<ReturnType<typeof createAndPostJournalEntry>> | null = null;
-
-    if (!existingPeriodDepr) {
-      const proRata = calculateDisposalProRataDepreciation({
-        acquisitionCostMinor: asset.acquisitionCostMinor,
-        residualValueMinor: asset.residualValueMinor,
-        accumulatedDeprMinor: asset.accumulatedDeprMinor,
-        accountingRateBps: asset.accountingRateBps,
-        fiscalMaxRateBps: asset.fiscalMaxRateBps,
-        startUseDate: asset.startUseDate,
-        disposalDate,
-      });
-
-      if (proRata.amountMinor > 0) {
-        proRataMinor = proRata.amountMinor;
-        deprJournalEntry = await createAndPostJournalEntry(
-          db,
-          ctx,
-          {
-            companyId: asset.companyId,
-            periodId: period.id,
-            journalId: journal.id,
-            entryDate: disposalDate,
-            description: `[AMORTIZACAO_ABATE] Amortização proporcional (${proRata.elapsedDays}/${proRata.daysInMonth} dias) — ${asset.assetCode}`,
-            lines: [
-              {
-                accountId: deprExpenseAccount.id,
-                description: `Amortização proporcional até abate (${asset.assetCode})`,
-                debitMinor: proRata.amountMinor,
-                creditMinor: 0,
-              },
-              {
-                accountId: accumDeprAccount.id,
-                description: `Amortização acumulada até abate (${asset.assetCode})`,
-                debitMinor: 0,
-                creditMinor: proRata.amountMinor,
-              },
-            ],
-          },
-          { tx }
-        );
-
-        await tx.insert(fixedAssetDepreciations).values({
-          workspaceId: ctx.workspace.id,
-          companyId: asset.companyId,
-          assetId: asset.id,
-          periodId: period.id,
-          amountMinor: proRata.amountMinor,
-          fiscalAllowedMinor: proRata.fiscalAllowedMinor,
-          excessNonDeductibleMinor: proRata.excessMinor,
-          journalEntryId: deprJournalEntry.id,
-          isDisposalProRata: true,
-          isReversed: false,
-        });
+    // 1A. Regularizar cada mês anterior em falta que tenha período contabilístico próprio aberto
+    const unperiodizedMissing: DisposalMissingMonthItem[] = [];
+    for (const m of missingPriorMonths) {
+      if (!m.periodId) {
+        unperiodizedMissing.push(m);
+        continue;
       }
+      const regEntry = await createAndPostJournalEntry(
+        db,
+        ctx,
+        {
+          companyId: asset.companyId,
+          periodId: m.periodId,
+          journalId: journal.id,
+          entryDate: m.periodEndDate,
+          description: `Amortização de regularização (${m.label}) até abate — ${asset.assetCode}`,
+          lines: [
+            {
+              accountId: deprExpenseAccount.id,
+              description: `Amortização ${m.label} (${asset.assetCode})`,
+              debitMinor: m.amountMinor,
+              creditMinor: 0,
+            },
+            {
+              accountId: accumDeprAccount.id,
+              description: `Amortização acumulada ${m.label} (${asset.assetCode})`,
+              debitMinor: 0,
+              creditMinor: m.amountMinor,
+            },
+          ],
+        },
+        { tx }
+      );
+      deprJournalEntries.push(regEntry);
+
+      await tx.insert(fixedAssetDepreciations).values({
+        workspaceId: ctx.workspace.id,
+        companyId: asset.companyId,
+        assetId: asset.id,
+        periodId: m.periodId,
+        amountMinor: m.amountMinor,
+        fiscalAllowedMinor: m.fiscalAllowedMinor,
+        excessNonDeductibleMinor: m.excessMinor,
+        journalEntryId: regEntry.id,
+        isDisposalProRata: true,
+        isReversed: false,
+      });
     }
 
-    // 2. Calcular valores finais do abate
-    const totalAccumDeprMinor = asset.accumulatedDeprMinor + proRataMinor;
-    const netBookValueMinor = Math.max(0, asset.acquisitionCostMinor - totalAccumDeprMinor);
-    const gainLossMinor = proceedsMinor - netBookValueMinor;
+    // 1B. Amortização proporcional do mês do abate (+ eventual regularização sem período próprio)
+    const unperiodizedAmount = unperiodizedMissing.reduce((s, m) => s + m.amountMinor, 0);
+    const unperiodizedFiscal = unperiodizedMissing.reduce((s, m) => s + m.fiscalAllowedMinor, 0);
+    const unperiodizedExcess = unperiodizedMissing.reduce((s, m) => s + m.excessMinor, 0);
+    const disposalMonthDeprAmount = proRata.amountMinor + unperiodizedAmount;
 
-    // 3. Construir lançamento contabilístico equilibrado do abate
+    let deprJournalEntry: Awaited<ReturnType<typeof createAndPostJournalEntry>> | null = null;
+    if (disposalMonthDeprAmount > 0) {
+      const descParts: string[] = [];
+      if (unperiodizedMissing.length > 0) {
+        descParts.push(`regularização ${unperiodizedMissing.map((m) => m.label).join(", ")}`);
+      }
+      if (proRata.amountMinor > 0) {
+        descParts.push(`proporcional ${proRata.elapsedDays}/${proRata.daysInMonth} dias`);
+      }
+      deprJournalEntry = await createAndPostJournalEntry(
+        db,
+        ctx,
+        {
+          companyId: asset.companyId,
+          periodId: period.id,
+          journalId: journal.id,
+          entryDate: disposalDate,
+          description: `Amortização (${descParts.join(" + ")}) até abate — ${asset.assetCode}`,
+          lines: [
+            {
+              accountId: deprExpenseAccount.id,
+              description: `Amortização até abate (${asset.assetCode})`,
+              debitMinor: disposalMonthDeprAmount,
+              creditMinor: 0,
+            },
+            {
+              accountId: accumDeprAccount.id,
+              description: `Amortização acumulada até abate (${asset.assetCode})`,
+              debitMinor: 0,
+              creditMinor: disposalMonthDeprAmount,
+            },
+          ],
+        },
+        { tx }
+      );
+      deprJournalEntries.push(deprJournalEntry);
+
+      await tx.insert(fixedAssetDepreciations).values({
+        workspaceId: ctx.workspace.id,
+        companyId: asset.companyId,
+        assetId: asset.id,
+        periodId: period.id,
+        amountMinor: disposalMonthDeprAmount,
+        fiscalAllowedMinor: proRata.fiscalAllowedMinor + unperiodizedFiscal,
+        excessNonDeductibleMinor: proRata.excessMinor + unperiodizedExcess,
+        journalEntryId: deprJournalEntry.id,
+        isDisposalProRata: true,
+        isReversed: false,
+      });
+    }
+
+    // 2. Construir lançamento contabilístico equilibrado do abate
     const lines: Array<{
       accountId: string;
       description: string;
       debitMinor: number;
       creditMinor: number;
     }> = [];
-    let resultAccount: CompanyAccountRow | null = null;
 
-    if (totalAccumDeprMinor > 0) {
+    if (totalAccumulatedDeprMinor > 0) {
       lines.push({
         accountId: accumDeprAccount.id,
         description: `Anulação amortização acumulada — ${asset.assetCode}`,
-        debitMinor: totalAccumDeprMinor,
+        debitMinor: totalAccumulatedDeprMinor,
         creditMinor: 0,
       });
     }
@@ -1216,89 +1731,16 @@ export async function disposeFixedAsset(
       });
     }
 
-    if (gainLossMinor < 0) {
-      const lossAmount = Math.abs(gainLossMinor);
-      if (reason === "CASUALTY") {
-        resultAccount = resolveAccountByCandidates(
-          postable,
-          [
-            config.disposalLossCasualtyCode,
-            DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalLossCasualtyCode,
-            config.disposalLossWriteOffCode,
-            DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalLossWriteOffCode,
-          ],
-          "Perda resultante de sinistro",
-          true
-        );
-      } else if (proceedsMinor > 0 || reason === "SALE") {
-        resultAccount = resolveAccountByCandidates(
-          postable,
-          [
-            catAccs.isIntangible
-              ? config.disposalLossSaleIntangibleCode
-              : config.disposalLossSaleTangibleCode,
-            catAccs.isIntangible
-              ? DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalLossSaleIntangibleCode
-              : DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalLossSaleTangibleCode,
-            "78.3.1",
-            "78.3",
-          ],
-          "Menos-valia / perda na venda de imobilizado",
-          true
-        );
-      } else {
-        resultAccount = resolveAccountByCandidates(
-          postable,
-          [
-            config.disposalLossWriteOffCode,
-            DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalLossWriteOffCode,
-            "78.3.1",
-            "78.3",
-          ],
-          "Perda em abate de imobilizado",
-          true
-        );
-      }
-
+    if (gainLossMinor < 0 && resultAccount) {
       lines.push({
-        accountId: resultAccount!.id,
+        accountId: resultAccount.id,
         description: `Menos-valia / perda no abate (${reasonLabel}) — ${asset.assetCode}`,
-        debitMinor: lossAmount,
+        debitMinor: Math.abs(gainLossMinor),
         creditMinor: 0,
       });
-    } else if (gainLossMinor > 0) {
-      if (reason === "CASUALTY") {
-        resultAccount = resolveAccountByCandidates(
-          postable,
-          [
-            config.disposalGainCasualtyCode,
-            DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalGainCasualtyCode,
-            config.disposalGainTangibleCode,
-            DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalGainTangibleCode,
-          ],
-          "Ganho resultante de sinistro",
-          true
-        );
-      } else {
-        resultAccount = resolveAccountByCandidates(
-          postable,
-          [
-            catAccs.isIntangible
-              ? config.disposalGainIntangibleCode
-              : config.disposalGainTangibleCode,
-            catAccs.isIntangible
-              ? DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalGainIntangibleCode
-              : DEFAULT_FIXED_ASSET_ACCOUNT_CONFIG.disposalGainTangibleCode,
-            "68.3.1",
-            "68.3",
-          ],
-          "Mais-valia / ganho em imobilizado",
-          true
-        );
-      }
-
+    } else if (gainLossMinor > 0 && resultAccount) {
       lines.push({
-        accountId: resultAccount!.id,
+        accountId: resultAccount.id,
         description: `Mais-valia / ganho no abate (${reasonLabel}) — ${asset.assetCode}`,
         debitMinor: 0,
         creditMinor: gainLossMinor,
@@ -1320,18 +1762,20 @@ export async function disposeFixedAsset(
         periodId: period.id,
         journalId: journal.id,
         entryDate: disposalDate,
-        description: `[ABATE_ACTIVO] Abate de ${asset.assetCode} — ${asset.description} (${reasonLabel})`,
+        description: entryDescription,
         lines,
       },
       { tx }
     );
 
+    const primaryDeprEntryId =
+      deprJournalEntry?.id ?? deprJournalEntries[deprJournalEntries.length - 1]?.id ?? null;
     const now = new Date();
     const [updated] = await tx
       .update(fixedAssets)
       .set({
         status: "DISPOSED",
-        accumulatedDeprMinor: totalAccumDeprMinor,
+        accumulatedDeprMinor: totalAccumulatedDeprMinor,
         disposalDate,
         disposalProceedsMinor: proceedsMinor,
         gainLossMinor,
@@ -1341,7 +1785,7 @@ export async function disposeFixedAsset(
         disposalProceedsAccountKind: proceedsKind,
         disposalProceedsAccountId: proceedsAccount?.id ?? null,
         disposalJournalEntryId: journalEntry.id,
-        disposalDeprEntryId: deprJournalEntry?.id ?? null,
+        disposalDeprEntryId: primaryDeprEntryId,
         disposalPeriodId: period.id,
         disposedBy: ctx.user.id,
         disposedAt: now,
@@ -1362,25 +1806,17 @@ export async function disposeFixedAsset(
         reason,
         reasonDetail,
         acquisitionCostMinor: asset.acquisitionCostMinor,
-        accumulatedDeprMinor: totalAccumDeprMinor,
-        proRataDeprMinor: proRataMinor,
+        accumulatedDeprMinor: totalAccumulatedDeprMinor,
+        proRataDeprMinor: totalNewDepreciationMinor,
         netBookValueMinor,
         proceedsMinor,
         gainLossMinor,
         journalEntryId: journalEntry.id,
-        deprJournalEntryId: deprJournalEntry?.id ?? null,
+        deprJournalEntryId: primaryDeprEntryId,
         actorUserId: ctx.user.id,
         actorName: ctx.user.name,
       })
       .returning();
-
-    const accountsUsed = {
-      assetAccountCode: assetAccount.code,
-      accumDeprAccountCode: accumDeprAccount.code,
-      deprExpenseAccountCode: deprJournalEntry ? deprExpenseAccount.code : null,
-      proceedsAccountCode: proceedsAccount?.code ?? null,
-      resultAccountCode: resultAccount?.code ?? null,
-    };
 
     await recordAudit(tx, {
       workspaceId: ctx.workspace.id,
@@ -1390,7 +1826,7 @@ export async function disposeFixedAsset(
       action: "FIXED_ASSET_DISPOSED",
       entityType: "fixed_asset",
       entityId: asset.id,
-      summary: `Activo ${asset.assetCode} abatido em ${formatDateAO(disposalDate)} (${reasonLabel}). Venda: ${formatKz(proceedsMinor)} · VNC: ${formatKz(netBookValueMinor)} · ${gainLossMinor >= 0 ? "Mais-valia" : "Menos-valia"}: ${formatKz(Math.abs(gainLossMinor))}. Lançamento #${journalEntry.entryNumber}.`,
+      summary: `Activo ${asset.assetCode} abatido em ${formatDateAO(disposalDate)} (${reasonLabel}). Venda: ${formatKz(proceedsMinor)} · VNC: ${formatKz(netBookValueMinor)} · ${gainLossMinor >= 0 ? "Mais-valia" : "Menos-valia"}: ${formatKz(Math.abs(gainLossMinor))}. Lançamento #${journalEntry.entryNumber}.${missingPriorMonths.length > 0 ? ` Regularizados ${missingPriorMonths.length} mês(es) em falta.` : ""}${postedDraftEntryNumbers.length > 0 ? ` Rascunhos publicados: ${postedDraftEntryNumbers.map((n) => `#${n}`).join(", ")}.` : ""}`,
       before: {
         status: asset.status,
         accumulatedDeprMinor: asset.accumulatedDeprMinor,
@@ -1400,14 +1836,18 @@ export async function disposeFixedAsset(
         disposalDate,
         reason,
         reasonDetail,
-        proRataDepreciationMinor: proRataMinor,
-        totalAccumulatedDeprMinor: totalAccumDeprMinor,
+        catchUpDepreciationMinor,
+        proRataDepreciationMinor: proRata.amountMinor,
+        totalNewDepreciationMinor,
+        totalAccumulatedDeprMinor,
         netBookValueMinor,
         disposalProceedsMinor: proceedsMinor,
         gainLossMinor,
+        missingMonthsCovered: missingPriorMonths.map((m) => m.yearMonth),
+        postedDraftEntryNumbers,
         journalEntryId: journalEntry.id,
         journalEntryNumber: journalEntry.entryNumber,
-        deprJournalEntryId: deprJournalEntry?.id ?? null,
+        deprJournalEntryId: primaryDeprEntryId,
         accountsUsed,
       },
     });
@@ -1415,15 +1855,21 @@ export async function disposeFixedAsset(
     return {
       asset: updated,
       period,
-      proRataDepreciationMinor: proRataMinor,
-      totalAccumulatedDeprMinor: totalAccumDeprMinor,
+      catchUpDepreciationMinor,
+      proRataDepreciationMinor: proRata.amountMinor,
+      totalNewDepreciationMinor,
+      totalAccumulatedDeprMinor,
       netBookValueMinor,
       gainLossMinor,
       resultKind: gainLossMinor >= 0 ? "MAIS_VALIA" : "MENOS_VALIA",
+      postedDraftEntryIds,
+      missingMonthsCovered: missingPriorMonths.map((m) => m.yearMonth),
       journalEntry,
       deprJournalEntry,
+      deprJournalEntries,
       event,
       accountsUsed,
+      warnings,
     };
   });
 }
@@ -1452,15 +1898,32 @@ export async function reverseFixedAssetDisposal(
     throw new ConflictError(`O activo ${asset.assetCode} não está abatido.`);
   }
 
-  if (asset.disposalPeriodId) {
-    const [period] = await db
+  // Encontrar todas as amortizações geradas no abate (mês do abate + regularizações anteriores)
+  const disposalDeprRows = await db
+    .select()
+    .from(fixedAssetDepreciations)
+    .where(
+      and(
+        eq(fixedAssetDepreciations.assetId, asset.id),
+        eq(fixedAssetDepreciations.isDisposalProRata, true),
+        eq(fixedAssetDepreciations.isReversed, false)
+      )
+    );
+
+  // Verificar que todos os períodos envolvidos estão abertos antes de iniciar estornos
+  const periodIdsToCheck = new Set<string>();
+  if (asset.disposalPeriodId) periodIdsToCheck.add(asset.disposalPeriodId);
+  for (const dr of disposalDeprRows) periodIdsToCheck.add(dr.periodId);
+
+  if (periodIdsToCheck.size > 0) {
+    const periods = await db
       .select()
       .from(accountingPeriods)
-      .where(eq(accountingPeriods.id, asset.disposalPeriodId))
-      .limit(1);
-    if (period?.status === "CLOSED") {
+      .where(inArray(accountingPeriods.id, [...periodIdsToCheck]));
+    const closedPeriod = periods.find((p) => p.status === "CLOSED");
+    if (closedPeriod) {
       throw new ConflictError(
-        `O período do abate ("${period.name}") está fechado. Reabra o período antes de reverter o abate.`
+        `O período "${closedPeriod.name}" está fechado. Reabra o período antes de reverter o abate.`
       );
     }
   }
@@ -1481,43 +1944,44 @@ export async function reverseFixedAssetDisposal(
     }
   }
 
+  // Estornar todos os lançamentos distintos de amortização criados pelo abate
+  const deprEntryIds = new Set<string>();
+  if (asset.disposalDeprEntryId) deprEntryIds.add(asset.disposalDeprEntryId);
+  for (const dr of disposalDeprRows) {
+    if (dr.journalEntryId) deprEntryIds.add(dr.journalEntryId);
+  }
+
+  const reversedEntryMap = new Map<string, string>();
   let deprReversalEntryId: string | null = null;
-  let restoredAccumDeprMinor = asset.accumulatedDeprMinor;
-  if (asset.disposalDeprEntryId) {
+  for (const entryId of deprEntryIds) {
     const [deprOrig] = await db
       .select({ status: journalEntries.status })
       .from(journalEntries)
-      .where(eq(journalEntries.id, asset.disposalDeprEntryId))
+      .where(eq(journalEntries.id, entryId))
       .limit(1);
     if (deprOrig?.status === "POSTED") {
-      const revDepr = await reverseJournalEntry(db, ctx, asset.disposalDeprEntryId, {
-        reason: `Reversão de amortização proporcional do abate ${asset.assetCode}: ${cleanReason}`,
+      const revDepr = await reverseJournalEntry(db, ctx, entryId, {
+        reason: `Reversão de amortização do abate ${asset.assetCode}: ${cleanReason}`,
         reversalDate: input.reversalDate,
       });
-      deprReversalEntryId = revDepr.reversalEntry.id;
-
-      const [deprRow] = await db
-        .select()
-        .from(fixedAssetDepreciations)
-        .where(
-          and(
-            eq(fixedAssetDepreciations.assetId, asset.id),
-            eq(fixedAssetDepreciations.journalEntryId, asset.disposalDeprEntryId),
-            eq(fixedAssetDepreciations.isReversed, false)
-          )
-        )
-        .limit(1);
-
-      if (deprRow) {
-        await db
-          .update(fixedAssetDepreciations)
-          .set({ isReversed: true, reversedByEntryId: deprReversalEntryId })
-          .where(eq(fixedAssetDepreciations.id, deprRow.id));
-        restoredAccumDeprMinor = Math.max(0, asset.accumulatedDeprMinor - deprRow.amountMinor);
-      }
+      reversedEntryMap.set(entryId, revDepr.reversalEntry.id);
+      if (!deprReversalEntryId) deprReversalEntryId = revDepr.reversalEntry.id;
     }
   }
 
+  let totalDeprReversedMinor = 0;
+  for (const dr of disposalDeprRows) {
+    const revId = dr.journalEntryId ? reversedEntryMap.get(dr.journalEntryId) : undefined;
+    if (revId) {
+      await db
+        .update(fixedAssetDepreciations)
+        .set({ isReversed: true, reversedByEntryId: revId })
+        .where(eq(fixedAssetDepreciations.id, dr.id));
+      totalDeprReversedMinor += dr.amountMinor;
+    }
+  }
+
+  const restoredAccumDeprMinor = Math.max(0, asset.accumulatedDeprMinor - totalDeprReversedMinor);
   const depreciableBase = Math.max(0, asset.acquisitionCostMinor - asset.residualValueMinor);
   const restoredStatus = restoredAccumDeprMinor >= depreciableBase ? "FULLY_DEPRECIATED" : "ACTIVE";
   const eventDate = input.reversalDate ?? asset.disposalDate ?? new Date().toISOString().slice(0, 10);
@@ -1558,7 +2022,7 @@ export async function reverseFixedAssetDisposal(
       reasonDetail: cleanReason,
       acquisitionCostMinor: asset.acquisitionCostMinor,
       accumulatedDeprMinor: restoredAccumDeprMinor,
-      proRataDeprMinor: Math.max(0, asset.accumulatedDeprMinor - restoredAccumDeprMinor),
+      proRataDeprMinor: totalDeprReversedMinor,
       netBookValueMinor: Math.max(0, asset.acquisitionCostMinor - restoredAccumDeprMinor),
       proceedsMinor: asset.disposalProceedsMinor ?? 0,
       gainLossMinor: asset.gainLossMinor ?? 0,
@@ -1587,6 +2051,7 @@ export async function reverseFixedAssetDisposal(
     after: {
       status: restoredStatus,
       accumulatedDeprMinor: restoredAccumDeprMinor,
+      reversedDeprMinor: totalDeprReversedMinor,
       reversalJournalEntryId,
       deprReversalEntryId,
       reason: cleanReason,
@@ -1597,6 +2062,7 @@ export async function reverseFixedAssetDisposal(
     asset: updated,
     reversalJournalEntryId,
     deprReversalEntryId,
+    reversedDeprMinor: totalDeprReversedMinor,
     event,
   };
 }

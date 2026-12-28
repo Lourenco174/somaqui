@@ -16,6 +16,7 @@ import {
   generateFixedAssetsMapPdf,
   listFixedAssetCategories,
   listFixedAssets,
+  previewFixedAssetDisposal,
   reverseFixedAssetDisposal,
   runMonthlyDepreciationDraft,
   updateFixedAsset,
@@ -130,6 +131,20 @@ export async function POST(req: NextRequest) {
         periodId: String(body.periodId),
       });
       return NextResponse.json(res, { status: 201 });
+    }
+
+    if (body.action === "preview_disposal") {
+      const res = await previewFixedAssetDisposal(db, ctx, {
+        assetId: String(body.assetId ?? ""),
+        disposalDate: String(body.disposalDate ?? ""),
+        reason: body.reason,
+        reasonDetail: body.reasonDetail,
+        disposalProceedsMinor: Number(body.disposalProceedsMinor ?? 0),
+        proceedsAccountKind: body.proceedsAccountKind,
+        proceedsAccountId: body.proceedsAccountId ?? null,
+        periodId: body.periodId,
+      });
+      return NextResponse.json(res);
     }
 
     if (body.action === "dispose") {

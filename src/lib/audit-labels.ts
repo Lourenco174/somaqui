@@ -47,7 +47,7 @@ const ACTION_LABELS: Record<string, string> = {
   FIXED_ASSET_ACCOUNT_CONFIG_UPDATED: "Contas de activos fixos configuradas",
   FIXED_ASSET_CREATED: "Activo fixo registado",
   FIXED_ASSET_DISPOSAL_REVERSED: "Abate de activo revertido",
-  FIXED_ASSET_DISPOSED: "Activo fixo abatido",
+  FIXED_ASSET_DISPOSED: "Abate de activo fixo",
   FIXED_ASSET_UPDATED: "Activo fixo actualizado",
   JOURNAL_CREATED: "Diário criado",
   OCR_AUTO_ENTRY_CREATED: "Lançamento automático criado a partir de documento",
@@ -146,6 +146,27 @@ export function sanitizeAuditSummary(summary: string | null | undefined): string
   let out = (summary ?? "").trim();
   if (!out) return "Alteração registada no sistema.";
   for (const [pattern, replacement] of TECHNICAL_SUMMARY_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
+const SAFT_UI_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/<AddressDetail>|AddressDetail/gi, "endereço fiscal"],
+  [/<CompanyID>|CompanyID/gi, "identificador da empresa"],
+  [/<SoftwareValidationNumber>|SoftwareValidationNumber/gi, "Número de validação AGT"],
+  [/<ProductCompanyTaxID>|ProductCompanyTaxID/gi, "NIF do produtor do software"],
+  [/SOMAQUI_PRODUCER_NIF/g, "definições do escritório"],
+  [/urn:OECD:StandardAuditFile-Tax:AO_[0-9_]+/gi, "SAF-T (AO)"],
+  [/XSD\s+SAFTAO[0-9._]+\.xsd/gi, "norma oficial da AGT"],
+  [/SAFTAO[0-9._]+\.xsd/gi, "norma oficial da AGT"],
+  [/\(POSTED\)/gi, "(publicados)"],
+  [/\bPOSTED\b/g, "publicado"],
+];
+
+export function sanitizeSaftNoticeForUi(message: string | null | undefined): string {
+  let out = sanitizeAuditSummary(message);
+  for (const [pattern, replacement] of SAFT_UI_REPLACEMENTS) {
     out = out.replace(pattern, replacement);
   }
   return out;

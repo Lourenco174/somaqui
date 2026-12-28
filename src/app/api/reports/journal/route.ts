@@ -18,18 +18,27 @@ export async function GET(request: Request) {
 
     const format = (searchParams.get("format") ?? "json").toLowerCase();
     const download = searchParams.get("download") === "1";
+    const rawYear = searchParams.get("fiscalYear");
+    const fiscalYear = rawYear ? Number(rawYear) : undefined;
+    const periodId = searchParams.get("periodId") ?? undefined;
     const [company, report] = await Promise.all([
       assertCompanyAccess(db, ctx, companyId),
       getJournalReport(db, ctx, {
         companyId,
-        periodId: searchParams.get("periodId") ?? undefined,
+        periodId,
+        fiscalYear,
         journalId: searchParams.get("journalId") ?? undefined,
         accountId: searchParams.get("accountId") ?? undefined,
       }),
     ]);
 
     const uniquePeriods = [...new Set(report.rows.map((r) => r.periodName))];
-    const periodLabel = uniquePeriods.length === 1 ? uniquePeriods[0] : "Vários períodos";
+    const periodLabel =
+      uniquePeriods.length === 1
+        ? uniquePeriods[0]
+        : !periodId && fiscalYear
+        ? `Exercício ${fiscalYear}`
+        : "Vários períodos";
 
     if (format === "xlsx") {
       const xlsx = await generateExcelBuffer({

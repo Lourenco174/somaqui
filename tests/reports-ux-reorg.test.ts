@@ -8,6 +8,7 @@ import {
   formatAuditActionLabel,
   formatAuditEntityLabel,
   sanitizeAuditSummary,
+  sanitizeSaftNoticeForUi,
 } from "@/lib/audit-labels";
 import { generateDocxBuffer } from "@/lib/docx-generator";
 import { AOA_NUM_FMT, generateExcelBuffer, minorToExcelNumber } from "@/lib/excel-export";
@@ -400,5 +401,43 @@ describe("Reorganização de Relatórios (/relatorios) — Critérios de Aceita�
     });
     expect(bs.summary.isBalanced).toBe(true);
     expect(bs.summary.totalActivoMinor).toBe(bs.summary.totalCpPassivoMinor);
+
+    // Diário e Razão: filtro "Todo o ano" (fiscalYear) vs mês específico (periodId)
+    const journalAll2026 = await getJournalReport(db, adminCtx, {
+      companyId,
+      fiscalYear: 2026,
+    });
+    const journalDec2026 = await getJournalReport(db, adminCtx, {
+      companyId,
+      periodId: dec2026Id,
+    });
+    const journalAll2027 = await getJournalReport(db, adminCtx, {
+      companyId,
+      fiscalYear: 2027,
+    });
+    expect(journalAll2026.rows.length).toBeGreaterThan(journalDec2026.rows.length);
+    expect(journalAll2027.rows.length).toBe(0);
+
+    // Sanitizador de avisos SAF-T remove termos técnicos / ingleses
+    const saftClean = sanitizeSaftNoticeForUi(
+      'Endereço não preenchido (AddressDetail). <CompanyID> usa NIF. SoftwareValidationNumber="0". <ProductCompanyTaxID> em SOMAQUI_PRODUCER_NIF. XSD SAFTAO1.01_01.xsd (POSTED) ENTRY_CREATED'
+    );
+    expect(saftClean).not.toContain("AddressDetail");
+    expect(saftClean).not.toContain("CompanyID");
+    expect(saftClean).not.toContain("SoftwareValidationNumber");
+    expect(saftClean).not.toContain("ProductCompanyTaxID");
+    expect(saftClean).not.toContain("SOMAQUI_PRODUCER_NIF");
+    expect(saftClean).not.toContain("SAFTAO1.01_01.xsd");
+    expect(saftClean).not.toContain("POSTED");
+    expect(saftClean).not.toContain("ENTRY_CREATED");
+
+    // Painel IAS/IFRS sem abreviações nem códigos internos
+    const ifrsPanelSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/ifrs-angola-panel.tsx"),
+      "utf-8"
+    );
+    expect(ifrsPanelSrc).toContain("Normas internacionais (IAS/IFRS)");
+    expect(ifrsPanelSrc).toContain("Acção necessária");
+    expect(ifrsPanelSrc).not.toContain("Acção req.");
   });
 });

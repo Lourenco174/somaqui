@@ -37,7 +37,7 @@ const STATUS_META: Record<
     cls: "bg-amber-50 text-amber-800 border border-amber-200",
   },
   ACTION_REQUIRED: {
-    label: "Acção req.",
+    label: "Acção necessária",
     cls: "bg-rose-50 text-rose-800 border border-rose-200",
   },
   NOT_APPLICABLE: {
@@ -205,7 +205,7 @@ export function IfrsAngolaPanel({
             {data.summary.readinessScore}%
           </div>
           <div className="text-[11px] text-[#5F6368] mt-1">
-            {data.summary.compliantCount} conforme(s) · {data.summary.actionRequiredCount} acção req.
+            {data.summary.compliantCount} conforme(s) · {data.summary.actionRequiredCount} acção necessária
           </div>
         </div>
         <div className="rounded-2xl border border-[#E0E3EB] bg-white p-4">

@@ -40,6 +40,7 @@ type NoteCategoryFilter =
 interface Props {
   companyId: string;
   periodId: string;
+  fiscalYear?: number;
   initialKind?: StatementKind;
   lockedCashFlowView?: boolean;
   hideExportToolbar?: boolean;
@@ -72,6 +73,7 @@ const NOTE_CATEGORY_CHIPS: Array<[NoteCategoryFilter, string]> = [
 export function FinancialStatementsPanel({
   companyId,
   periodId,
+  fiscalYear,
   initialKind = "balance_sheet",
   lockedCashFlowView = false,
   hideExportToolbar = false,
@@ -116,6 +118,7 @@ export function FinancialStatementsPanel({
         stage: tbStage,
       });
       if (periodId) qs.set("periodId", periodId);
+      else if (fiscalYear) qs.set("fiscalYear", String(fiscalYear));
       if (kind === "notes") qs.set("framework", notesFramework);
       const res = await fetch(`/api/reports/financial-statements?${qs.toString()}`, { cache: "no-store" });
       const json = await res.json();
@@ -138,7 +141,7 @@ export function FinancialStatementsPanel({
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId, periodId, kind, unit, tbStage, notesFramework]);
+  }, [companyId, periodId, fiscalYear, kind, unit, tbStage, notesFramework]);
 
   useEffect(() => {
     if (kind === "notes" && pendingNoteScroll !== null && !loading) {
@@ -243,6 +246,7 @@ export function FinancialStatementsPanel({
   const exportUrl = (format: "pdf" | "xlsx" | "csv" | "docx") => {
     const qs = new URLSearchParams({ companyId, statement: kind, unit, format });
     if (periodId) qs.set("periodId", periodId);
+    else if (fiscalYear) qs.set("fiscalYear", String(fiscalYear));
     if (kind === "notes") {
       qs.set("framework", notesFramework);
       qs.set("filterMode", notesFilterMode);
@@ -261,6 +265,7 @@ export function FinancialStatementsPanel({
       filterMode: notesFilterMode,
     });
     if (periodId) qs.set("periodId", periodId);
+    else if (fiscalYear) qs.set("fiscalYear", String(fiscalYear));
     return `/api/reports/financial-statements?${qs.toString()}`;
   };
 
@@ -292,7 +297,7 @@ export function FinancialStatementsPanel({
     });
     onExportItemsChange(items);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId, periodId, kind, unit, notesFramework, notesFilterMode, tbStage, lockedCashFlowView, onExportItemsChange]);
+  }, [companyId, periodId, fiscalYear, kind, unit, notesFramework, notesFilterMode, tbStage, lockedCashFlowView, onExportItemsChange]);
 
   function jumpToNoteRef(noteRef: string) {
     const m = noteRef.match(/(\d+)/);

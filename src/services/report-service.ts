@@ -104,6 +104,7 @@ export async function getJournalReport(
   params: {
     companyId: string;
     periodId?: string;
+    fiscalYear?: number;
     journalId?: string;
     accountId?: string;
   }
@@ -117,7 +118,17 @@ export async function getJournalReport(
     eq(journalEntryLines.companyId, params.companyId),
     inArray(journalEntries.status, [...LEDGER_EFFECTIVE_STATUSES]),
   ];
-  if (params.periodId) conditions.push(eq(journalEntries.periodId, params.periodId));
+  if (params.periodId) {
+    conditions.push(eq(journalEntries.periodId, params.periodId));
+  } else if (
+    params.fiscalYear &&
+    Number.isInteger(params.fiscalYear) &&
+    params.fiscalYear >= 2000 &&
+    params.fiscalYear <= 2100
+  ) {
+    conditions.push(gte(journalEntries.entryDate, `${params.fiscalYear}-01-01`));
+    conditions.push(lte(journalEntries.entryDate, `${params.fiscalYear}-12-31`));
+  }
   if (params.journalId) conditions.push(eq(journalEntries.journalId, params.journalId));
   if (params.accountId) conditions.push(eq(journalEntryLines.accountId, params.accountId));
 
@@ -188,6 +199,7 @@ export async function getAccountLedger(
     companyId: string;
     accountId: string;
     periodId?: string;
+    fiscalYear?: number;
     journalId?: string;
   }
 ) {
@@ -246,6 +258,15 @@ export async function getAccountLedger(
     startDate = period.startDate;
     endDate = period.endDate;
     periodName = period.name;
+  } else if (
+    params.fiscalYear &&
+    Number.isInteger(params.fiscalYear) &&
+    params.fiscalYear >= 2000 &&
+    params.fiscalYear <= 2100
+  ) {
+    startDate = `${params.fiscalYear}-01-01`;
+    endDate = `${params.fiscalYear}-12-31`;
+    periodName = `Exercício ${params.fiscalYear}`;
   }
 
   // Saldo de abertura: todos os movimentos publicados anteriores à data de início do período

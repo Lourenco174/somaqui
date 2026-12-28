@@ -179,6 +179,8 @@ function FiscalidadeInner() {
   });
   const [reverseTarget, setReverseTarget] = useState<any>(null);
   const [reverseReason, setReverseReason] = useState("");
+  const [disposePreview, setDisposePreview] = useState<any>(null);
+  const [disposePreviewLoading, setDisposePreviewLoading] = useState(false);
   const [showAssetConfig, setShowAssetConfig] = useState(false);
   const [assetConfigDraft, setAssetConfigDraft] = useState<Record<string, string>>({});
 
@@ -675,9 +677,50 @@ function FiscalidadeInner() {
     }
   }
 
+  useEffect(() => {
+    if (!disposeTarget || !/^\d{4}-\d{2}-\d{2}$/.test(disposeForm.disposalDate)) {
+      setDisposePreview(null);
+      return;
+    }
+    let cancelled = false;
+    setDisposePreviewLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const proceedsMinor = Math.max(0, toMinor(disposeForm.proceedsKz));
+        const res = await fetch("/api/fiscal/fixed-assets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "preview_disposal",
+            assetId: disposeTarget.id,
+            disposalDate: disposeForm.disposalDate,
+            reason: disposeForm.reason,
+            reasonDetail: disposeForm.reasonDetail,
+            disposalProceedsMinor: proceedsMinor,
+            proceedsAccountKind: proceedsMinor > 0 ? disposeForm.proceedsAccountKind : undefined,
+          }),
+        });
+        const data = await res.json();
+        if (!cancelled) {
+          setDisposePreview(res.ok ? data : { canDispose: false, blockers: [data.error || "Não foi possível calcular a pré-visualização."], warnings: [] });
+        }
+      } catch {
+        if (!cancelled) setDisposePreview(null);
+      } finally {
+        if (!cancelled) setDisposePreviewLoading(false);
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [disposeTarget, disposeForm.disposalDate, disposeForm.reason, disposeForm.reasonDetail, disposeForm.proceedsKz, disposeForm.proceedsAccountKind]);
+
   function openDisposeModal(asset: any) {
     setError(null);
     setMessage(null);
+    setDisposePreview(null);
     const activePeriod = periods.find((p) => p.id === periodId);
     const defaultDate =
       activePeriod && activePeriod.status === "OPEN"
@@ -2269,13 +2312,28 @@ function FiscalidadeInner() {
                   )
               );
               const proRata = previewDisposalProRata(disposeTarget, disposeForm.disposalDate, hasExistingDepr);
-              const projectedAccum = Number(disposeTarget.accumulatedDeprMinor ?? 0) + proRata.proRataMinor;
-              const projectedNbv = Math.max(0, Number(disposeTarget.acquisitionCostMinor) - projectedAccum);
               const proceedsMinor = Math.max(0, toMinor(disposeForm.proceedsKz));
-              const projectedGainLoss = proceedsMinor - projectedNbv;
+              const serverPreview = disposePreview && !disposePreview.error ? disposePreview : null;
+              const projectedCatchUp = serverPreview ? Number(serverPreview.catchUpDepreciationMinor ?? 0) : 0;
+              const projectedProRata = serverPreview ? Number(serverPreview.proRataDepreciationMinor ?? 0) : proRata.proRataMinor;
+              const projectedAccum = serverPreview
+                ? Number(serverPreview.totalAccumulatedDeprMinor ?? Number(disposeTarget.accumulatedDeprMinor ?? 0) + projectedCatchUp + projectedProRata)
+                : Number(disposeTarget.accumulatedDeprMinor ?? 0) + proRata.proRataMinor;
+              const projectedNbv = serverPreview
+                ? Number(serverPreview.netBookValueMinor ?? Math.max(0, Number(disposeTarget.acquisitionCostMinor) - projectedAccum))
+                : Math.max(0, Number(disposeTarget.acquisitionCostMinor) - projectedAccum);
+              const projectedGainLoss = serverPreview
+                ? Number(serverPreview.gainLossMinor ?? proceedsMinor - projectedNbv)
+                : proceedsMinor - projectedNbv;
+              const previewWarnings: string[] = Array.isArray(serverPreview?.warnings) ? serverPreview.warnings : [];
+              const previewBlockers: string[] = Array.isArray(serverPreview?.blockers) ? serverPreview.blockers : [];
+              const canSubmitDispose = serverPreview
+                ? Boolean(serverPreview.canDispose) && previewBlockers.length === 0
+                : !isPeriodClosed && Boolean(targetPeriod);
               const effCfg = assetsData?.effectiveAccountConfig ?? {};
               const resultAccountCode =
-                projectedGainLoss > 0
+                serverPreview?.accountsUsed?.resultAccountCode ??
+                (projectedGainLoss > 0
                   ? disposeForm.reason === "CASUALTY"
                     ? effCfg.disposalGainCasualtyCode?.code ?? "69.4"
                     : effCfg.disposalGainTangibleCode?.code ?? "68.3.1"
@@ -2283,13 +2341,14 @@ function FiscalidadeInner() {
                   ? effCfg.disposalLossCasualtyCode?.code ?? "79.4"
                   : proceedsMinor > 0 || disposeForm.reason === "SALE"
                   ? effCfg.disposalLossSaleTangibleCode?.code ?? "78.3.1"
-                  : effCfg.disposalLossWriteOffCode?.code ?? "78.3.3";
+                  : effCfg.disposalLossWriteOffCode?.code ?? "78.3.3");
               const proceedsAccountCode =
-                disposeForm.proceedsAccountKind === "CASH"
+                serverPreview?.accountsUsed?.proceedsAccountCode ??
+                (disposeForm.proceedsAccountKind === "CASH"
                   ? effCfg.cashAccountCode?.code ?? "45.1.1"
                   : disposeForm.proceedsAccountKind === "CLIENTS"
                   ? effCfg.clientsAccountCode?.code ?? "37.2.1"
-                  : effCfg.bankAccountCode?.code ?? "43.1.1";
+                  : effCfg.bankAccountCode?.code ?? "43.1.1");
 
               return (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
@@ -2420,15 +2479,54 @@ function FiscalidadeInner() {
                       ) : null}
                     </div>
 
+                    {previewBlockers.length > 0 ? (
+                      <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-1">
+                        <div className="font-semibold">Abate bloqueado:</div>
+                        <ul className="list-disc pl-4 space-y-0.5">
+                          {previewBlockers.map((b, i) => (
+                            <li key={i}>{b}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+
+                    {previewWarnings.length > 0 ? (
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
+                        <div className="font-semibold">Atenção — regularizações automáticas incluídas no abate:</div>
+                        <ul className="list-disc pl-4 space-y-0.5">
+                          {previewWarnings.map((w, i) => (
+                            <li key={i}>{w}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+
                     <div className="rounded-xl border border-[#E5E1D7] bg-[#FAF8F2] p-3.5 text-xs space-y-1.5">
-                      <div className="font-semibold text-[#17243A]">
-                        Pré-visualização do lançamento automático
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-[#17243A]">
+                          Pré-visualização do lançamento automático
+                        </span>
+                        {disposePreviewLoading ? (
+                          <span className="text-[11px] text-[#5A6578]">A calcular…</span>
+                        ) : null}
                       </div>
                       <div className="flex justify-between">
+                        <span className="text-[#5A6578]">Amort. acumulada registada anteriormente</span>
+                        <span className="font-mono tabular-nums">{formatKz(Number(disposeTarget.accumulatedDeprMinor ?? 0))}</span>
+                      </div>
+                      {projectedCatchUp > 0 ? (
+                        <div className="flex justify-between text-amber-900 font-medium">
+                          <span>
+                            Regularização de meses anteriores em falta ({serverPreview?.missingPriorMonths?.length ?? 0})
+                          </span>
+                          <span className="font-mono tabular-nums">{formatKz(projectedCatchUp)}</span>
+                        </div>
+                      ) : null}
+                      <div className="flex justify-between">
                         <span className="text-[#5A6578]">
-                          Amort. proporcional no mês ({hasExistingDepr ? "já amortizado" : `${proRata.elapsedDays}/${proRata.daysInMonth} dias`})
+                          Amort. proporcional no mês ({hasExistingDepr ? "já registada" : `${serverPreview?.proRataElapsedDays ?? proRata.elapsedDays}/${serverPreview?.proRataDaysInMonth ?? proRata.daysInMonth} dias`})
                         </span>
-                        <span className="font-mono tabular-nums">{formatKz(proRata.proRataMinor)}</span>
+                        <span className="font-mono tabular-nums">{formatKz(projectedProRata)}</span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-[#5A6578]">Amort. acumulada total no abate</span>
@@ -2446,7 +2544,7 @@ function FiscalidadeInner() {
                         </span>
                       </div>
                       <div className="flex justify-between border-t border-[#E5E1D7] pt-1.5 font-semibold">
-                        <span>{projectedGainLoss >= 0 ? "Mais-valia estimada" : "Menos-valia / perda estimada"}</span>
+                        <span>{projectedGainLoss >= 0 ? "Mais-valia" : "Menos-valia / perda"}</span>
                         <span className={`font-mono tabular-nums ${projectedGainLoss >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
                           {formatKz(projectedGainLoss)} ({projectedGainLoss >= 0 ? "C" : "D"} {resultAccountCode})
                         </span>
@@ -2476,7 +2574,7 @@ function FiscalidadeInner() {
                       </button>
                       <button
                         type="submit"
-                        disabled={busy || !disposeForm.confirmed || isPeriodClosed || !targetPeriod}
+                        disabled={busy || disposePreviewLoading || !disposeForm.confirmed || !canSubmitDispose}
                         className="rounded-lg bg-rose-700 hover:bg-rose-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white px-4 py-2 text-xs font-semibold cursor-pointer transition-colors"
                       >
                         Confirmar abate e lançar
