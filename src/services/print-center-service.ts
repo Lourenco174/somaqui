@@ -106,6 +106,7 @@ export interface PrintCenterData {
     fixedAssets: {
       count: number;
       activeCount: number;
+      disposedCount: number;
       totalCostMinor: number;
       totalNetBookValueMinor: number;
     };
@@ -426,9 +427,14 @@ export async function getPrintCenterData(
     .sort((a, b) => b.fiscalYear - a.fiscalYear || b.periodName.localeCompare(a.periodName));
 
   let activeAssetsCount = 0;
+  let disposedAssetsCount = 0;
   let totalCostMinor = 0;
   let totalNetBookValueMinor = 0;
   for (const a of assetRows) {
+    if (a.status === "DISPOSED") {
+      disposedAssetsCount += 1;
+      continue;
+    }
     if (a.status === "ACTIVE") activeAssetsCount += 1;
     totalCostMinor += a.acquisitionCostMinor;
     totalNetBookValueMinor += Math.max(0, a.acquisitionCostMinor - a.accumulatedDeprMinor);
@@ -454,6 +460,7 @@ export async function getPrintCenterData(
       fixedAssets: {
         count: assetRows.length,
         activeCount: activeAssetsCount,
+        disposedCount: disposedAssetsCount,
         totalCostMinor,
         totalNetBookValueMinor,
       },

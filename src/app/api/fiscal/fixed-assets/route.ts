@@ -5,12 +5,21 @@ import { AOA_NUM_FMT, generateExcelBuffer, minorToExcelNumber } from "@/lib/exce
 import { safeFileToken, xlsxResponse } from "@/lib/export-response";
 import { formatDateAO } from "@/lib/format";
 import {
+  disposeFixedAssetSchema,
+  fixedAssetAccountConfigSchema,
+  reverseFixedAssetDisposalSchema,
+  updateFixedAssetSchema,
+} from "@/lib/validation";
+import {
   createFixedAsset,
   disposeFixedAsset,
   generateFixedAssetsMapPdf,
   listFixedAssetCategories,
   listFixedAssets,
+  reverseFixedAssetDisposal,
   runMonthlyDepreciationDraft,
+  updateFixedAsset,
+  updateFixedAssetAccountConfig,
 } from "@/services/assets-einvoice-service";
 
 export async function GET(req: NextRequest) {
@@ -43,27 +52,29 @@ export async function GET(req: NextRequest) {
         assertCompanyAccess(db, ctx, companyId),
         listFixedAssets(db, ctx, companyId),
       ]);
-      const totalCost = data.assets.reduce((s, a) => s + a.acquisitionCostMinor, 0);
-      const totalAccum = data.assets.reduce((s, a) => s + a.accumulatedDeprMinor, 0);
-      const totalNbv = data.assets.reduce((s, a) => s + a.netBookValueMinor, 0);
+      const activeCount = data.summary.activeCount + data.summary.fullyDepreciatedCount;
       const xlsx = await generateExcelBuffer({
         sheetName: "Mapa Amortizações",
         title: "Mapa de Activos Fixos e Amortizações (DP 207/15)",
-        subtitle: `${data.assets.length} bem(ns) · Valores em Kwanzas (AOA)`,
+        subtitle: `${activeCount} bem(ns) em exploração · ${data.summary.disposedCount} abatido(s) · Totais do activo excluem bens abatidos · Valores em Kwanzas (AOA)`,
         companyName: company.name,
         companyNif: company.nif,
         columns: [
-          { header: "Código", key: "code", width: 12 },
-          { header: "Descrição", key: "desc", width: 34 },
-          { header: "Categoria", key: "cat", width: 11, align: "center" },
+          { header: "Código", key: "code", width: 14 },
+          { header: "Descrição", key: "desc", width: 32 },
+          { header: "Categoria", key: "cat", width: 10, align: "center" },
           { header: "Aquisição", key: "acq", width: 13, align: "center" },
           { header: "Custo (AOA)", key: "cost", width: 18, align: "right", numFmt: AOA_NUM_FMT },
-          { header: "Taxa Contab. (%)", key: "rate", width: 15, align: "right", numFmt: "0.00" },
-          { header: "Taxa Fiscal Máx. (%)", key: "maxRate", width: 18, align: "right", numFmt: "0.00" },
-          { header: "Amort. Acumulada (AOA)", key: "accum", width: 22, align: "right", numFmt: AOA_NUM_FMT },
-          { header: "Valor Líquido (AOA)", key: "nbv", width: 20, align: "right", numFmt: AOA_NUM_FMT },
-          { header: "Estado", key: "status", width: 13, align: "center" },
-          { header: "Excede limite fiscal", key: "exceeds", width: 18, align: "center" },
+          { header: "Taxa Contab. (%)", key: "rate", width: 14, align: "right", numFmt: "0.00" },
+          { header: "Taxa Fiscal Máx. (%)", key: "maxRate", width: 17, align: "right", numFmt: "0.00" },
+          { header: "Amort. Acumulada (AOA)", key: "accum", width: 21, align: "right", numFmt: AOA_NUM_FMT },
+          { header: "Valor Líquido (AOA)", key: "nbv", width: 19, align: "right", numFmt: AOA_NUM_FMT },
+          { header: "Estado", key: "status", width: 14, align: "center" },
+          { header: "Data Abate", key: "disposalDate", width: 13, align: "center" },
+          { header: "Motivo Abate", key: "disposalReason", width: 22 },
+          { header: "Valor Venda (AOA)", key: "proceeds", width: 18, align: "right", numFmt: AOA_NUM_FMT },
+          { header: "Mais/Menos-Valia (AOA)", key: "gainLoss", width: 20, align: "right", numFmt: AOA_NUM_FMT },
+          { header: "Excede limite fiscal", key: "exceeds", width: 17, align: "center" },
         ],
         rows: data.assets.map((a) => ({
           code: a.assetCode,
@@ -74,21 +85,25 @@ export async function GET(req: NextRequest) {
           rate: a.accountingRateBps / 100,
           maxRate: a.fiscalMaxRateBps / 100,
           accum: minorToExcelNumber(a.accumulatedDeprMinor),
-          nbv: minorToExcelNumber(a.netBookValueMinor),
+          nbv: minorToExcelNumber(a.status === "DISPOSED" ? 0 : a.netBookValueMinor),
           status:
             a.status === "ACTIVE"
               ? "Activo"
               : a.status === "DISPOSED"
-              ? "Alienação/Abate"
+              ? "Abatido"
               : "Totalm. Amort.",
+          disposalDate: a.disposalDate ? formatDateAO(a.disposalDate) : "",
+          disposalReason: a.status === "DISPOSED" ? a.disposalReasonLabel : "",
+          proceeds: a.status === "DISPOSED" ? minorToExcelNumber(a.disposalProceedsMinor ?? 0) : "",
+          gainLoss: a.status === "DISPOSED" ? minorToExcelNumber(a.gainLossMinor ?? 0) : "",
           exceeds: a.exceedsFiscalLimit ? "Sim" : "Não",
         })),
         totalsRow: {
-          code: "TOTAL",
-          desc: `${data.assets.length} bem(ns)`,
-          cost: minorToExcelNumber(totalCost),
-          accum: minorToExcelNumber(totalAccum),
-          nbv: minorToExcelNumber(totalNbv),
+          code: "TOTAL ACT.",
+          desc: `${activeCount} activos · ${data.summary.disposedCount} abatidos`,
+          cost: minorToExcelNumber(data.summary.activeCostMinor),
+          accum: minorToExcelNumber(data.summary.activeAccumDeprMinor),
+          nbv: minorToExcelNumber(data.summary.activeNetBookValueMinor),
         },
       });
       return xlsxResponse(xlsx, `somaqui-activos-fixos-${safeFileToken(company.nif)}.xlsx`);
@@ -118,11 +133,29 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === "dispose") {
+      const parsed = disposeFixedAssetSchema.parse(body);
       const res = await disposeFixedAsset(db, ctx, {
-        assetId: String(body.assetId),
-        disposalDate: String(body.disposalDate),
-        disposalProceedsMinor: Number(body.disposalProceedsMinor ?? 0),
+        assetId: parsed.assetId,
+        disposalDate: parsed.disposalDate,
+        reason: parsed.reason,
+        reasonDetail: parsed.reasonDetail,
+        disposalProceedsMinor: parsed.disposalProceedsMinor,
+        proceedsAccountKind: parsed.proceedsAccountKind,
+        proceedsAccountId: parsed.proceedsAccountId,
+        periodId: parsed.periodId,
       });
+      return NextResponse.json(res);
+    }
+
+    if (body.action === "reverse_disposal") {
+      const parsed = reverseFixedAssetDisposalSchema.parse(body);
+      const res = await reverseFixedAssetDisposal(db, ctx, parsed);
+      return NextResponse.json(res);
+    }
+
+    if (body.action === "update_account_config") {
+      const parsed = fixedAssetAccountConfigSchema.parse(body);
+      const res = await updateFixedAssetAccountConfig(db, ctx, parsed.companyId, parsed.config);
       return NextResponse.json(res);
     }
 
@@ -136,13 +169,29 @@ export async function POST(req: NextRequest) {
       description: String(body.description),
       caeCode: body.caeCode,
       categoryCode: String(body.categoryCode ?? "G-08"),
+      assetAccountId: body.assetAccountId ?? null,
+      accumDeprAccountId: body.accumDeprAccountId ?? null,
+      deprExpenseAccountId: body.deprExpenseAccountId ?? null,
       acquisitionDate: String(body.acquisitionDate),
       startUseDate: String(body.startUseDate ?? body.acquisitionDate),
       acquisitionCostMinor: Number(body.acquisitionCostMinor),
       residualValueMinor: Number(body.residualValueMinor ?? 0),
-      accountingRateBps: body.accountingRateBps !== undefined ? Number(body.accountingRateBps) : undefined,
+      accountingRateBps:
+        body.accountingRateBps !== undefined ? Number(body.accountingRateBps) : undefined,
     });
     return NextResponse.json(res, { status: 201 });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const { db, ctx } = await requireSession();
+    const parsed = updateFixedAssetSchema.parse(await req.json());
+    const { assetId, ...patch } = parsed;
+    const res = await updateFixedAsset(db, ctx, assetId, patch);
+    return NextResponse.json(res);
   } catch (err) {
     return handleApiError(err);
   }

@@ -144,6 +144,18 @@ const MAP: Record<string, BadgeConfig> = {
       "border-slate-300 bg-slate-100 text-slate-700 dark:border-[#2A3447] dark:bg-[#141B29] dark:text-[#94A3B8]",
     Icon: RotateCcw,
   },
+  DISPOSED: {
+    label: "Abatido",
+    className:
+      "border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300",
+    Icon: Archive,
+  },
+  FULLY_DEPRECIATED: {
+    label: "Totalm. Amort.",
+    className:
+      "border-slate-300 bg-slate-100 text-slate-700 dark:border-[#2A3447] dark:bg-[#141B29] dark:text-[#94A3B8]",
+    Icon: CheckCircle2,
+  },
 };
 
 export function StatusBadge({

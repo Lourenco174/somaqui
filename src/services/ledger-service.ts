@@ -463,6 +463,97 @@ export async function createJournalEntry(
   });
 }
 
+export async function createAndPostJournalEntry(
+  db: AppDb,
+  ctx: AuthContext,
+  input: {
+    companyId: string;
+    periodId: string;
+    journalId: string;
+    entryDate: string;
+    description: string;
+    sourceDocumentId?: string | null;
+    counterpartyId?: string | null;
+    lines: EntryLineInput[];
+  },
+  opts?: { tx?: AppDb }
+) {
+  assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "aprovar e publicar lançamentos contabilísticos");
+  const runner = opts?.tx ?? db;
+  const { balance } = await validateEntryCore(runner, ctx, input);
+
+  const persist = async (tx: AppDb) => {
+    const entryNumber = await getNextEntryNumber(tx, input.companyId);
+    const now = new Date();
+
+    const [entry] = await tx
+      .insert(journalEntries)
+      .values({
+        workspaceId: ctx.workspace.id,
+        companyId: input.companyId,
+        periodId: input.periodId,
+        journalId: input.journalId,
+        entryNumber,
+        entryDate: input.entryDate,
+        description: input.description.trim(),
+        sourceDocumentId: input.sourceDocumentId ?? null,
+        counterpartyId: input.counterpartyId ?? null,
+        status: "POSTED",
+        totalDebitMinor: balance.totalDebitMinor,
+        totalCreditMinor: balance.totalCreditMinor,
+        createdBy: ctx.user.id,
+        postedBy: ctx.user.id,
+        postedAt: now,
+      })
+      .returning();
+
+    const insertedLines = await tx
+      .insert(journalEntryLines)
+      .values(
+        input.lines.map((line, idx) => ({
+          workspaceId: ctx.workspace.id,
+          companyId: input.companyId,
+          entryId: entry.id,
+          lineNumber: idx + 1,
+          accountId: line.accountId,
+          description: line.description.trim(),
+          sourceDocumentId: line.sourceDocumentId ?? input.sourceDocumentId ?? null,
+          lineDate: line.lineDate ?? input.entryDate,
+          debitMinor: line.debitMinor,
+          creditMinor: line.creditMinor,
+        }))
+      )
+      .returning();
+
+    await recordAudit(tx, {
+      workspaceId: ctx.workspace.id,
+      companyId: input.companyId,
+      actorUserId: ctx.user.id,
+      actorName: ctx.user.name,
+      action: "ENTRY_POSTED",
+      entityType: "journal_entry",
+      entityId: entry.id,
+      summary: `Lançamento #${entry.entryNumber} criado e publicado automaticamente (${formatKz(entry.totalDebitMinor)}): ${entry.description}`,
+      after: {
+        entryNumber: entry.entryNumber,
+        status: entry.status,
+        entryDate: entry.entryDate,
+        totalDebitMinor: entry.totalDebitMinor,
+        totalCreditMinor: entry.totalCreditMinor,
+        lineCount: insertedLines.length,
+        postedAt: now,
+      },
+    });
+
+    return { ...entry, lines: insertedLines };
+  };
+
+  if (opts?.tx) {
+    return persist(opts.tx);
+  }
+  return db.transaction(async (tx) => persist(tx as unknown as AppDb));
+}
+
 export async function updateJournalEntry(
   db: AppDb,
   ctx: AuthContext,

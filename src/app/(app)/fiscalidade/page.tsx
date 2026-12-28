@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
+  Archive,
   Building,
   Calculator,
   Download,
+  ExternalLink,
   FileCheck2,
   FileSpreadsheet,
   Landmark,
@@ -16,11 +18,62 @@ import {
   Printer,
   Receipt,
   RefreshCw,
+  RotateCcw,
+  Settings2,
   Users,
+  X,
 } from "lucide-react";
+import { StatusBadge } from "@/components/status-badge";
 import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
+import { formatDateAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
 import { pickDefaultPeriod } from "@/lib/periods";
+
+const DISPOSAL_REASON_OPTIONS = [
+  { value: "SALE", label: "Venda" },
+  { value: "CASUALTY", label: "Sinistro" },
+  { value: "OBSOLESCENCE", label: "Obsolescência" },
+  { value: "DONATION", label: "Doação" },
+  { value: "OTHER", label: "Outro" },
+] as const;
+
+const ASSET_CONFIG_FIELDS: Array<{ key: string; label: string; help: string }> = [
+  { key: "tangibleAssetCode", label: "Activo corpóreo (fallback)", help: "Ex.: 11.5 (Equip. administrativo)" },
+  { key: "tangibleAccumDeprCode", label: "Amort. acum. corpóreo (fallback)", help: "Ex.: 18.1.5" },
+  { key: "tangibleDeprExpenseCode", label: "Gasto amort. corpóreo (fallback)", help: "Ex.: 73.1.5" },
+  { key: "intangibleAssetCode", label: "Activo incorpóreo (fallback)", help: "Ex.: 12.3" },
+  { key: "intangibleAccumDeprCode", label: "Amort. acum. incorpóreo (fallback)", help: "Ex.: 18.2.3" },
+  { key: "intangibleDeprExpenseCode", label: "Gasto amort. incorpóreo (fallback)", help: "Ex.: 73.2.3" },
+  { key: "bankAccountCode", label: "Bancos (recebimento venda)", help: "Ex.: 43.1.1" },
+  { key: "cashAccountCode", label: "Caixa (recebimento venda)", help: "Ex.: 45.1.1" },
+  { key: "clientsAccountCode", label: "Clientes / Vendas imobilizado", help: "Ex.: 37.2.1 ou 31.1.2.1" },
+  { key: "disposalGainTangibleCode", label: "Mais-valia venda corpóreo", help: "Ex.: 68.3.1" },
+  { key: "disposalGainIntangibleCode", label: "Mais-valia venda incorpóreo", help: "Ex.: 68.3.2" },
+  { key: "disposalLossSaleTangibleCode", label: "Menos-valia venda corpóreo", help: "Ex.: 78.3.1" },
+  { key: "disposalLossSaleIntangibleCode", label: "Menos-valia venda incorpóreo", help: "Ex.: 78.3.2" },
+  { key: "disposalLossWriteOffCode", label: "Perdas em abates (sem venda)", help: "Ex.: 78.3.3" },
+  { key: "disposalLossCasualtyCode", label: "Perdas por sinistros", help: "Ex.: 79.4" },
+  { key: "disposalGainCasualtyCode", label: "Ganhos por sinistros", help: "Ex.: 69.4" },
+];
+
+function previewDisposalProRata(asset: any, disposalDate: string, hasExistingPeriodDepr: boolean) {
+  if (!asset || !/^\d{4}-\d{2}-\d{2}$/.test(disposalDate) || hasExistingPeriodDepr) {
+    return { proRataMinor: 0, elapsedDays: 0, daysInMonth: 0 };
+  }
+  const depreciableBase = Math.max(0, Number(asset.acquisitionCostMinor) - Number(asset.residualValueMinor ?? 0));
+  const remaining = Math.max(0, depreciableBase - Number(asset.accumulatedDeprMinor ?? 0));
+  if (remaining <= 0 || String(asset.startUseDate) > disposalDate) {
+    return { proRataMinor: 0, elapsedDays: 0, daysInMonth: 0 };
+  }
+  const [y, m, disposalDay] = disposalDate.split("-").map(Number);
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const sameMonth = String(asset.startUseDate).slice(0, 7) === disposalDate.slice(0, 7);
+  const startDay = sameMonth ? Number(String(asset.startUseDate).slice(8, 10)) : 1;
+  const elapsedDays = Math.max(1, Math.min(daysInMonth, disposalDay - startDay + 1));
+  const fullMonthly = Math.round(Math.round((depreciableBase * Number(asset.accountingRateBps)) / 10_000) / 12);
+  const proRataMinor = Math.min(remaining, Math.round((fullMonthly * elapsedDays) / daysInMonth));
+  return { proRataMinor, elapsedDays, daysInMonth };
+}
 
 type TabId = "iva" | "retencoes" | "folha" | "industrial" | "activos" | "efatura" | "tabelas";
 
@@ -115,6 +168,19 @@ function FiscalidadeInner() {
     costKz: "",
     accountingRatePct: "",
   });
+  const [disposeTarget, setDisposeTarget] = useState<any>(null);
+  const [disposeForm, setDisposeForm] = useState({
+    disposalDate: new Date().toISOString().slice(0, 10),
+    reason: "OBSOLESCENCE" as "SALE" | "CASUALTY" | "OBSOLESCENCE" | "DONATION" | "OTHER",
+    reasonDetail: "",
+    proceedsKz: "0",
+    proceedsAccountKind: "BANK" as "BANK" | "CASH" | "CLIENTS",
+    confirmed: false,
+  });
+  const [reverseTarget, setReverseTarget] = useState<any>(null);
+  const [reverseReason, setReverseReason] = useState("");
+  const [showAssetConfig, setShowAssetConfig] = useState(false);
+  const [assetConfigDraft, setAssetConfigDraft] = useState<Record<string, string>>({});
 
   const [efaturaData, setEfaturaData] = useState<any>(null);
   const [seriesForm, setSeriesForm] = useState({ seriesCode: "FT2026", docType: "FT", agtSeriesRef: "" });
@@ -257,7 +323,10 @@ function FiscalidadeInner() {
       } else if (tab === "activos") {
         const r = await fetch(`/api/fiscal/fixed-assets?companyId=${companyId}`, { cache: "no-store" });
         const d = await r.json();
-        if (r.ok) setAssetsData(d);
+        if (r.ok) {
+          setAssetsData(d);
+          setAssetConfigDraft({ ...(d.accountConfig ?? {}) });
+        }
       } else if (tab === "efatura") {
         const r = await fetch(`/api/fiscal/einvoice-inventory?companyId=${companyId}&fiscalYear=${fiscalYear}`, { cache: "no-store" });
         const d = await r.json();
@@ -598,6 +667,124 @@ function FiscalidadeInner() {
       setMessage(
         `Amortização mensal executada (${data.processedAssets} bens, total ${formatKz(data.totalDepreciationMinor)}, excesso não dedutível ${formatKz(data.totalExcessNonDeductibleMinor)}).`
       );
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openDisposeModal(asset: any) {
+    setError(null);
+    setMessage(null);
+    const activePeriod = periods.find((p) => p.id === periodId);
+    const defaultDate =
+      activePeriod && activePeriod.status === "OPEN"
+        ? activePeriod.endDate
+        : new Date().toISOString().slice(0, 10);
+    setDisposeTarget(asset);
+    setDisposeForm({
+      disposalDate: defaultDate >= asset.startUseDate ? defaultDate : asset.startUseDate,
+      reason: "OBSOLESCENCE",
+      reasonDetail: "",
+      proceedsKz: "0",
+      proceedsAccountKind: "BANK",
+      confirmed: false,
+    });
+  }
+
+  async function handleConfirmDispose(e: React.FormEvent) {
+    e.preventDefault();
+    if (!disposeTarget) return;
+    if (!disposeForm.confirmed) {
+      setError("Marque a confirmação explícita antes de abater o bem.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const proceedsMinor = Math.max(0, toMinor(disposeForm.proceedsKz));
+      const res = await fetch("/api/fiscal/fixed-assets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "dispose",
+          assetId: disposeTarget.id,
+          disposalDate: disposeForm.disposalDate,
+          reason: disposeForm.reason,
+          reasonDetail: disposeForm.reasonDetail,
+          disposalProceedsMinor: proceedsMinor,
+          proceedsAccountKind: proceedsMinor > 0 ? disposeForm.proceedsAccountKind : undefined,
+          confirm: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao abater activo fixo.");
+      const kindLabel = data.gainLossMinor >= 0 ? "mais-valia" : "menos-valia";
+      setMessage(
+        `Activo ${data.asset.assetCode} abatido com sucesso. Lançamento #${data.journalEntry?.entryNumber ?? "—"} publicado (VNC ${formatKz(data.netBookValueMinor)}, ${kindLabel} ${formatKz(Math.abs(data.gainLossMinor))}${data.proRataDepreciationMinor > 0 ? `, amort. proporcional ${formatKz(data.proRataDepreciationMinor)}` : ""}).`
+      );
+      setDisposeTarget(null);
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmReverseDisposal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reverseTarget) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/fiscal/fixed-assets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reverse_disposal",
+          assetId: reverseTarget.id,
+          reason: reverseReason,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao reverter abate.");
+      setMessage(
+        `Abate do activo ${data.asset.assetCode} revertido com lançamento de estorno. O histórico foi preservado.`
+      );
+      setReverseTarget(null);
+      setReverseReason("");
+      await loadCurrentTab();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveAssetAccountConfig(e: React.FormEvent) {
+    e.preventDefault();
+    if (!companyId) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/fiscal/fixed-assets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_account_config",
+          companyId,
+          config: assetConfigDraft,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao guardar configuração de contas PGCA.");
+      setMessage("Configuração de contas PGCA para activos fixos e abates guardada com sucesso.");
       await loadCurrentTab();
     } catch (e: any) {
       setError(e.message);
@@ -1678,10 +1865,39 @@ function FiscalidadeInner() {
       {/* TAB 5: ACTIVOS FIXOS */}
       {tab === "activos" ? (
         <div className="space-y-4">
+          {assetsData?.summary ? (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="rounded-xl border border-[#E5E1D7] bg-white p-3.5">
+                <div className="text-[#5A6578]">Bens em Exploração</div>
+                <div className="text-lg font-semibold text-[#17243A] mt-0.5 tabular-nums">
+                  {assetsData.summary.activeCount + assetsData.summary.fullyDepreciatedCount}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[#E5E1D7] bg-white p-3.5">
+                <div className="text-[#5A6578]">Custo Activo</div>
+                <div className="text-lg font-semibold text-[#17243A] mt-0.5 font-mono tabular-nums">
+                  {formatKz(assetsData.summary.activeCostMinor)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[#E5E1D7] bg-white p-3.5">
+                <div className="text-[#5A6578]">Valor Líquido Activo</div>
+                <div className="text-lg font-semibold text-[#0F967D] mt-0.5 font-mono tabular-nums">
+                  {formatKz(assetsData.summary.activeNetBookValueMinor)}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[#E5E1D7] bg-white p-3.5">
+                <div className="text-[#5A6578]">Bens Abatidos</div>
+                <div className="text-lg font-semibold text-rose-700 mt-0.5 tabular-nums">
+                  {assetsData.summary.disposedCount}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
           <form onSubmit={handleAddAsset} className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Activos Fixos / Imobilizado (Decreto Presidencial n.º 207/15)</h2>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={busy || !periodId}
@@ -1689,6 +1905,14 @@ function FiscalidadeInner() {
                   className="rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-600 disabled:border disabled:border-slate-300 disabled:hover:bg-slate-200 disabled:opacity-100 disabled:cursor-not-allowed text-white px-3 py-1.5 text-xs font-medium cursor-pointer whitespace-nowrap transition-colors"
                 >
                   Amortizar Mês + Rascunho 73/18
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowAssetConfig((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#DADCE0] bg-white px-3 py-1.5 text-xs font-medium text-[#202124] hover:bg-[#F8F9FA] whitespace-nowrap cursor-pointer"
+                >
+                  <Settings2 className="h-3.5 w-3.5 text-[#5A6578]" aria-hidden="true" />
+                  Contas PGCA
                 </button>
                 {companyId ? (
                   <>
@@ -1799,6 +2023,82 @@ function FiscalidadeInner() {
             </button>
           </form>
 
+          {showAssetConfig && assetsData?.effectiveAccountConfig ? (
+            <form
+              onSubmit={handleSaveAssetAccountConfig}
+              className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#17243A]">
+                    Configuração de Contas PGCA (Activos Fixos e Abates)
+                  </h3>
+                  <p className="text-[11px] text-[#5A6578]">
+                    Contas do plano desta empresa usadas nos lançamentos automáticos de amortização e abate. Deixe em branco para usar o padrão PGCA (Decreto n.º 82/01).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAssetConfig(false)}
+                  className="rounded-lg p-1 text-[#5A6578] hover:bg-[#FAF8F2] cursor-pointer"
+                  aria-label="Fechar configuração"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                {ASSET_CONFIG_FIELDS.map((field) => {
+                  const eff = assetsData.effectiveAccountConfig?.[field.key];
+                  return (
+                    <div key={field.key} className="space-y-1">
+                      <label htmlFor={`cfg-${field.key}`} className="block font-medium text-slate-700">
+                        {field.label}
+                      </label>
+                      <select
+                        id={`cfg-${field.key}`}
+                        value={assetConfigDraft[field.key] ?? ""}
+                        onChange={(e) =>
+                          setAssetConfigDraft((prev) => ({
+                            ...prev,
+                            [field.key]: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-lg border border-[#DCD6C8] bg-white px-2 py-1.5"
+                      >
+                        <option value="">
+                          Padrão ({eff?.code ?? "—"}
+                          {eff?.name ? ` — ${eff.name}` : ""})
+                        </option>
+                        {(assetsData.postableAccounts ?? []).map((acc: any) => (
+                          <option key={acc.id} value={acc.code}>
+                            {acc.code} — {acc.name}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="text-[10px] text-[#5A6578]">{field.help}</div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAssetConfigDraft({})}
+                  className="rounded-lg border border-[#DCD6C8] px-3 py-1.5 text-xs font-medium text-[#4A576B] hover:bg-[#FAF8F2] cursor-pointer"
+                >
+                  Repor padrões PGCA
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-lg bg-[#17243A] text-white px-4 py-1.5 text-xs font-medium cursor-pointer disabled:opacity-60"
+                >
+                  Guardar configuração PGCA
+                </button>
+              </div>
+            </form>
+          ) : null}
+
           {assetsData?.assets?.length > 0 ? (
             <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-x-auto">
               <table className="w-full text-xs">
@@ -1810,13 +2110,20 @@ function FiscalidadeInner() {
                     <th className="px-3 py-2 text-right whitespace-nowrap">Taxa / Limite</th>
                     <th className="px-3 py-2 text-right whitespace-nowrap">Amort. Acumulada</th>
                     <th className="px-3 py-2 text-right whitespace-nowrap">Valor Líquido</th>
+                    <th className="px-3 py-2 text-center whitespace-nowrap">Estado</th>
+                    <th className="px-3 py-2 text-right whitespace-nowrap">Acções</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ECE8DF]">
                   {assetsData.assets.map((a: any) => (
-                    <tr key={a.id}>
+                    <tr key={a.id} className={a.status === "DISPOSED" ? "bg-rose-50/30" : ""}>
                       <td className="px-3 py-2 font-mono whitespace-nowrap">{a.assetCode}</td>
-                      <td className="px-3 py-2">{a.description}</td>
+                      <td className="px-3 py-2">
+                        <div className="font-medium text-[#17243A]">{a.description}</div>
+                        <div className="text-[11px] text-[#5A6578]">
+                          {a.categoryCode} · Aquisição {formatDateAO(a.acquisitionDate)}
+                        </div>
+                      </td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{formatKz(a.acquisitionCostMinor)}</td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
                         {(a.accountingRateBps / 100).toFixed(2)}% / {(a.fiscalMaxRateBps / 100).toFixed(2)}%
@@ -1825,11 +2132,421 @@ function FiscalidadeInner() {
                         ) : null}
                       </td>
                       <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">{formatKz(a.accumulatedDeprMinor)}</td>
-                      <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap font-semibold">{formatKz(a.netBookValueMinor)}</td>
+                      <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
+                        {formatKz(a.status === "DISPOSED" ? 0 : a.netBookValueMinor)}
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <div className="flex flex-col items-center gap-1">
+                          <StatusBadge
+                            status={a.status}
+                            overrideLabel={a.status === "ACTIVE" ? "Activo" : undefined}
+                          />
+                          {a.status === "DISPOSED" ? (
+                            <div className="text-[10px] text-[#5A6578] leading-tight text-center max-w-[160px]">
+                              <div>{a.disposalDate ? formatDateAO(a.disposalDate) : ""}</div>
+                              <div>{a.disposalReasonLabel}</div>
+                            </div>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td className="px-3 py-2 text-right whitespace-nowrap">
+                        {a.status !== "DISPOSED" ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => openDisposeModal(a)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-medium text-rose-800 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
+                          >
+                            <Archive className="h-3 w-3" aria-hidden="true" />
+                            Abater
+                          </button>
+                        ) : (
+                          <div className="inline-flex items-center gap-1.5">
+                            {a.disposalJournalEntryId ? (
+                              <Link
+                                href={`/lancamentos/${a.disposalJournalEntryId}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#DCD6C8] bg-white px-2 py-1 text-[11px] font-medium text-[#17243A] hover:bg-[#FAF8F2]"
+                                title="Ver lançamento contabilístico do abate"
+                              >
+                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                Lanç.
+                              </Link>
+                            ) : null}
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => {
+                                setReverseTarget(a);
+                                setReverseReason("");
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-50 cursor-pointer disabled:opacity-50"
+                            >
+                              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                              Reverter abate
+                            </button>
+                          </div>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+            </div>
+          ) : null}
+
+          {assetsData?.disposalEvents?.length > 0 ? (
+            <div className="rounded-xl border border-[#E5E1D7] bg-white p-4 space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#5A6578]">
+                Histórico de Abates e Estornos (Auditoria)
+              </h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-[#FAF8F2] border-b border-[#E5E1D7] text-[#5A6578]">
+                    <tr>
+                      <th className="px-2.5 py-1.5 text-left">Tipo</th>
+                      <th className="px-2.5 py-1.5 text-left">Data</th>
+                      <th className="px-2.5 py-1.5 text-left">Bem</th>
+                      <th className="px-2.5 py-1.5 text-left">Motivo</th>
+                      <th className="px-2.5 py-1.5 text-right">VNC</th>
+                      <th className="px-2.5 py-1.5 text-right">Venda</th>
+                      <th className="px-2.5 py-1.5 text-right">Mais/Menos-Valia</th>
+                      <th className="px-2.5 py-1.5 text-left">Utilizador</th>
+                      <th className="px-2.5 py-1.5 text-right">Lançamento</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ECE8DF]">
+                    {assetsData.disposalEvents.map((ev: any) => (
+                      <tr key={ev.id}>
+                        <td className="px-2.5 py-1.5">
+                          <StatusBadge
+                            status={ev.eventType === "DISPOSED" ? "DISPOSED" : "REVERSED"}
+                            overrideLabel={ev.eventType === "DISPOSED" ? "Abate" : "Estorno"}
+                          />
+                        </td>
+                        <td className="px-2.5 py-1.5 font-mono whitespace-nowrap">{formatDateAO(ev.eventDate)}</td>
+                        <td className="px-2.5 py-1.5 whitespace-nowrap">
+                          <span className="font-mono font-medium">{ev.assetCode}</span>
+                        </td>
+                        <td className="px-2.5 py-1.5">{ev.reasonLabel}</td>
+                        <td className="px-2.5 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">{formatKz(ev.netBookValueMinor)}</td>
+                        <td className="px-2.5 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">{formatKz(ev.proceedsMinor)}</td>
+                        <td className="px-2.5 py-1.5 text-right font-mono tabular-nums whitespace-nowrap">{formatKz(ev.gainLossMinor)}</td>
+                        <td className="px-2.5 py-1.5 whitespace-nowrap">{ev.actorName || "—"}</td>
+                        <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
+                          {ev.journalEntryId ? (
+                            <Link
+                              href={`/lancamentos/${ev.journalEntryId}`}
+                              className="text-[#0F967D] hover:underline font-medium"
+                            >
+                              Abrir
+                            </Link>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
+
+          {/* MODAL: ABATE DE ACTIVO FIXO */}
+          {disposeTarget ? (
+            (() => {
+              const targetPeriod = periods.find(
+                (p) => disposeForm.disposalDate >= p.startDate && disposeForm.disposalDate <= p.endDate
+              );
+              const isPeriodClosed = targetPeriod?.status === "CLOSED";
+              const hasExistingDepr = Boolean(
+                targetPeriod &&
+                  (assetsData?.depreciations ?? []).some(
+                    (d: any) =>
+                      d.assetId === disposeTarget.id &&
+                      d.periodId === targetPeriod.id &&
+                      !d.isReversed
+                  )
+              );
+              const proRata = previewDisposalProRata(disposeTarget, disposeForm.disposalDate, hasExistingDepr);
+              const projectedAccum = Number(disposeTarget.accumulatedDeprMinor ?? 0) + proRata.proRataMinor;
+              const projectedNbv = Math.max(0, Number(disposeTarget.acquisitionCostMinor) - projectedAccum);
+              const proceedsMinor = Math.max(0, toMinor(disposeForm.proceedsKz));
+              const projectedGainLoss = proceedsMinor - projectedNbv;
+              const effCfg = assetsData?.effectiveAccountConfig ?? {};
+              const resultAccountCode =
+                projectedGainLoss > 0
+                  ? disposeForm.reason === "CASUALTY"
+                    ? effCfg.disposalGainCasualtyCode?.code ?? "69.4"
+                    : effCfg.disposalGainTangibleCode?.code ?? "68.3.1"
+                  : disposeForm.reason === "CASUALTY"
+                  ? effCfg.disposalLossCasualtyCode?.code ?? "79.4"
+                  : proceedsMinor > 0 || disposeForm.reason === "SALE"
+                  ? effCfg.disposalLossSaleTangibleCode?.code ?? "78.3.1"
+                  : effCfg.disposalLossWriteOffCode?.code ?? "78.3.3";
+              const proceedsAccountCode =
+                disposeForm.proceedsAccountKind === "CASH"
+                  ? effCfg.cashAccountCode?.code ?? "45.1.1"
+                  : disposeForm.proceedsAccountKind === "CLIENTS"
+                  ? effCfg.clientsAccountCode?.code ?? "37.2.1"
+                  : effCfg.bankAccountCode?.code ?? "43.1.1";
+
+              return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+                  <form
+                    onSubmit={handleConfirmDispose}
+                    className="w-full max-w-lg rounded-2xl border border-[#E5E1D7] bg-white p-5 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-base font-semibold text-[#17243A]">
+                          Abater activo fixo — {disposeTarget.assetCode}
+                        </h3>
+                        <p className="text-xs text-[#5A6578] mt-0.5">
+                          {disposeTarget.description} · Custo {formatKz(disposeTarget.acquisitionCostMinor)} · Amort. acum. actual {formatKz(disposeTarget.accumulatedDeprMinor)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDisposeTarget(null)}
+                        className="rounded-lg p-1 text-[#5A6578] hover:bg-[#FAF8F2] cursor-pointer"
+                        aria-label="Fechar modal"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="space-y-1">
+                        <label htmlFor="dispose-date" className="block font-medium text-slate-700">
+                          Data do abate *
+                        </label>
+                        <input
+                          id="dispose-date"
+                          type="date"
+                          required
+                          value={disposeForm.disposalDate}
+                          onChange={(e) => setDisposeForm({ ...disposeForm, disposalDate: e.target.value })}
+                          className="w-full rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-2"
+                        />
+                        {targetPeriod ? (
+                          <div className={`text-[11px] ${isPeriodClosed ? "text-rose-700 font-semibold" : "text-emerald-700"}`}>
+                            Período: {targetPeriod.name} ({isPeriodClosed ? "FECHADO — abate bloqueado" : "Aberto"})
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-rose-700">
+                            Sem período contabilístico criado para esta data.
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="dispose-reason" className="block font-medium text-slate-700">
+                          Motivo *
+                        </label>
+                        <select
+                          id="dispose-reason"
+                          value={disposeForm.reason}
+                          onChange={(e) =>
+                            setDisposeForm({
+                              ...disposeForm,
+                              reason: e.target.value as any,
+                            })
+                          }
+                          className="w-full rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-2"
+                        >
+                          {DISPOSAL_REASON_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1 sm:col-span-2">
+                        <label htmlFor="dispose-detail" className="block font-medium text-slate-700">
+                          {disposeForm.reason === "OTHER"
+                            ? "Descrição do motivo *"
+                            : "Observações / detalhe (opcional)"}
+                        </label>
+                        <input
+                          id="dispose-detail"
+                          required={disposeForm.reason === "OTHER"}
+                          placeholder={
+                            disposeForm.reason === "OTHER"
+                              ? "Descreva obrigatoriamente o motivo do abate..."
+                              : "Ex.: guia de entrega, n.º do auto de sinistro, comprador..."
+                          }
+                          value={disposeForm.reasonDetail}
+                          onChange={(e) => setDisposeForm({ ...disposeForm, reasonDetail: e.target.value })}
+                          className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label htmlFor="dispose-proceeds" className="block font-medium text-slate-700">
+                          Valor de venda (Kz)
+                        </label>
+                        <input
+                          id="dispose-proceeds"
+                          placeholder="0.00"
+                          value={disposeForm.proceedsKz}
+                          onChange={(e) => setDisposeForm({ ...disposeForm, proceedsKz: e.target.value })}
+                          className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2 font-mono"
+                        />
+                      </div>
+
+                      {proceedsMinor > 0 ? (
+                        <div className="space-y-1">
+                          <label htmlFor="dispose-acc-kind" className="block font-medium text-slate-700">
+                            Conta de recebimento
+                          </label>
+                          <select
+                            id="dispose-acc-kind"
+                            value={disposeForm.proceedsAccountKind}
+                            onChange={(e) =>
+                              setDisposeForm({
+                                ...disposeForm,
+                                proceedsAccountKind: e.target.value as any,
+                              })
+                            }
+                            className="w-full rounded-lg border border-[#DCD6C8] bg-white px-2.5 py-2"
+                          >
+                            <option value="BANK">Bancos ({effCfg.bankAccountCode?.code ?? "43.1.1"})</option>
+                            <option value="CASH">Caixa ({effCfg.cashAccountCode?.code ?? "45.1.1"})</option>
+                            <option value="CLIENTS">Clientes / Vendas Imob. ({effCfg.clientsAccountCode?.code ?? "37.2.1"})</option>
+                          </select>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div className="rounded-xl border border-[#E5E1D7] bg-[#FAF8F2] p-3.5 text-xs space-y-1.5">
+                      <div className="font-semibold text-[#17243A]">
+                        Pré-visualização do lançamento automático
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#5A6578]">
+                          Amort. proporcional no mês ({hasExistingDepr ? "já amortizado" : `${proRata.elapsedDays}/${proRata.daysInMonth} dias`})
+                        </span>
+                        <span className="font-mono tabular-nums">{formatKz(proRata.proRataMinor)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#5A6578]">Amort. acumulada total no abate</span>
+                        <span className="font-mono tabular-nums">{formatKz(projectedAccum)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#5A6578]">Valor líquido contabilístico (VNC)</span>
+                        <span className="font-mono tabular-nums">{formatKz(projectedNbv)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#5A6578]">Valor de venda</span>
+                        <span className="font-mono tabular-nums">
+                          {formatKz(proceedsMinor)}
+                          {proceedsMinor > 0 ? ` (D ${proceedsAccountCode})` : ""}
+                        </span>
+                      </div>
+                      <div className="flex justify-between border-t border-[#E5E1D7] pt-1.5 font-semibold">
+                        <span>{projectedGainLoss >= 0 ? "Mais-valia estimada" : "Menos-valia / perda estimada"}</span>
+                        <span className={`font-mono tabular-nums ${projectedGainLoss >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
+                          {formatKz(projectedGainLoss)} ({projectedGainLoss >= 0 ? "C" : "D"} {resultAccountCode})
+                        </span>
+                      </div>
+                    </div>
+
+                    <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={disposeForm.confirmed}
+                        onChange={(e) => setDisposeForm({ ...disposeForm, confirmed: e.target.checked })}
+                        className="mt-0.5"
+                      />
+                      <span>
+                        Confirmo o abate definitivo de <strong>{disposeTarget.assetCode}</strong> em{" "}
+                        <strong>{formatDateAO(disposeForm.disposalDate)}</strong> e a publicação imediata dos lançamentos contabilísticos correspondentes no PGCA.
+                      </span>
+                    </label>
+
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDisposeTarget(null)}
+                        className="rounded-lg border border-[#DCD6C8] px-3.5 py-2 text-xs font-medium text-[#4A576B] hover:bg-[#FAF8F2] cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={busy || !disposeForm.confirmed || isPeriodClosed || !targetPeriod}
+                        className="rounded-lg bg-rose-700 hover:bg-rose-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white px-4 py-2 text-xs font-semibold cursor-pointer transition-colors"
+                      >
+                        Confirmar abate e lançar
+                      </button>
+                    </div>
+                  </form>
+                </div>
+              );
+            })()
+          ) : null}
+
+          {/* MODAL: REVERTER ABATE */}
+          {reverseTarget ? (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+              <form
+                onSubmit={handleConfirmReverseDisposal}
+                className="w-full max-w-md rounded-2xl border border-[#E5E1D7] bg-white p-5 shadow-xl space-y-4"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-semibold text-[#17243A]">
+                      Reverter abate — {reverseTarget.assetCode}
+                    </h3>
+                    <p className="text-xs text-[#5A6578] mt-0.5">
+                      O histórico original permanece intacto e será criado um novo lançamento de estorno publicado.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReverseTarget(null)}
+                    className="rounded-lg p-1 text-[#5A6578] hover:bg-[#FAF8F2] cursor-pointer"
+                    aria-label="Fechar modal"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="space-y-1 text-xs">
+                  <label htmlFor="reverse-reason" className="block font-medium text-slate-700">
+                    Motivo da reversão (obrigatório, mín. 5 caracteres) *
+                  </label>
+                  <textarea
+                    id="reverse-reason"
+                    required
+                    minLength={5}
+                    rows={3}
+                    placeholder="Ex.: bem abatido por engano administrativo, rectificação confirmada pela direcção."
+                    value={reverseReason}
+                    onChange={(e) => setReverseReason(e.target.value)}
+                    className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-2"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReverseTarget(null)}
+                    className="rounded-lg border border-[#DCD6C8] px-3.5 py-2 text-xs font-medium text-[#4A576B] hover:bg-[#FAF8F2] cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busy || reverseReason.trim().length < 5}
+                    className="rounded-lg bg-amber-700 hover:bg-amber-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white px-4 py-2 text-xs font-semibold cursor-pointer transition-colors"
+                  >
+                    Confirmar reversão e estornar
+                  </button>
+                </div>
+              </form>
             </div>
           ) : null}
         </div>

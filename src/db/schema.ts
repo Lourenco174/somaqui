@@ -10,6 +10,7 @@ import {
   uniqueIndex,
   index,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export const workspaces = pgTable("workspaces", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -174,6 +175,7 @@ export const companies = pgTable(
       onDelete: "set null",
     }),
     closeDeadlineDay: integer("close_deadline_day").notNull().default(10),
+    fixedAssetAccountConfig: jsonb("fixed_asset_account_config").notNull().default({}),
     notes: text("notes").notNull().default(""),
     isDemo: boolean("is_demo").notNull().default(false),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
@@ -1285,8 +1287,27 @@ export const fixedAssets = pgTable(
     disposalDate: text("disposal_date"),
     disposalProceedsMinor: bigint("disposal_proceeds_minor", { mode: "number" }),
     gainLossMinor: bigint("gain_loss_minor", { mode: "number" }),
+    disposalReason: text("disposal_reason"),
+    disposalReasonDetail: text("disposal_reason_detail"),
+    disposalNetBookValueMinor: bigint("disposal_net_book_value_minor", { mode: "number" }),
+    disposalProceedsAccountKind: text("disposal_proceeds_account_kind"),
+    disposalProceedsAccountId: uuid("disposal_proceeds_account_id").references(() => accounts.id, {
+      onDelete: "set null",
+    }),
+    disposalJournalEntryId: uuid("disposal_journal_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
+    disposalDeprEntryId: uuid("disposal_depr_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
+    disposalPeriodId: uuid("disposal_period_id").references(() => accountingPeriods.id, {
+      onDelete: "set null",
+    }),
+    disposedBy: uuid("disposed_by").references(() => users.id, { onDelete: "set null" }),
+    disposedAt: timestamp("disposed_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex("fixed_assets_co_code_uidx").on(t.companyId, t.assetCode)]
 );
@@ -1315,9 +1336,60 @@ export const fixedAssetDepreciations = pgTable(
     journalEntryId: uuid("journal_entry_id").references(() => journalEntries.id, {
       onDelete: "set null",
     }),
+    isDisposalProRata: boolean("is_disposal_pro_rata").notNull().default(false),
+    isReversed: boolean("is_reversed").notNull().default(false),
+    reversedByEntryId: uuid("reversed_by_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [uniqueIndex("fixed_asset_depr_asset_period_uidx").on(t.assetId, t.periodId)]
+  (t) => [
+    uniqueIndex("fixed_asset_depr_asset_period_active_uidx")
+      .on(t.assetId, t.periodId)
+      .where(sql`${t.isReversed} = false`),
+  ]
+);
+
+export const fixedAssetDisposalEvents = pgTable(
+  "fixed_asset_disposal_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    assetId: uuid("asset_id")
+      .notNull()
+      .references(() => fixedAssets.id, { onDelete: "cascade" }),
+    eventType: text("event_type").notNull(), // DISPOSED | REVERSED
+    eventDate: text("event_date").notNull(),
+    periodId: uuid("period_id").references(() => accountingPeriods.id, {
+      onDelete: "set null",
+    }),
+    reason: text("reason").notNull(),
+    reasonDetail: text("reason_detail").notNull().default(""),
+    acquisitionCostMinor: bigint("acquisition_cost_minor", { mode: "number" }).notNull(),
+    accumulatedDeprMinor: bigint("accumulated_depr_minor", { mode: "number" }).notNull(),
+    proRataDeprMinor: bigint("pro_rata_depr_minor", { mode: "number" }).notNull().default(0),
+    netBookValueMinor: bigint("net_book_value_minor", { mode: "number" }).notNull(),
+    proceedsMinor: bigint("proceeds_minor", { mode: "number" }).notNull().default(0),
+    gainLossMinor: bigint("gain_loss_minor", { mode: "number" }).notNull().default(0),
+    journalEntryId: uuid("journal_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
+    deprJournalEntryId: uuid("depr_journal_entry_id").references(() => journalEntries.id, {
+      onDelete: "set null",
+    }),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorName: text("actor_name").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("fixed_asset_disposal_events_ws_co_idx").on(t.workspaceId, t.companyId, t.createdAt),
+    index("fixed_asset_disposal_events_asset_idx").on(t.assetId, t.createdAt),
+  ]
 );
 
 export const einvoiceSeries = pgTable(

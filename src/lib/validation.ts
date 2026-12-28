@@ -624,3 +624,92 @@ export const entryTemplateSchema = z.object({
     )
     .min(2, "Um modelo deve ter pelo menos 2 linhas (débito e crédito)."),
 });
+
+export const FIXED_ASSET_DISPOSAL_REASON_VALUES = [
+  "SALE",
+  "CASUALTY",
+  "OBSOLESCENCE",
+  "DONATION",
+  "OTHER",
+] as const;
+
+export const DISPOSAL_PROCEEDS_ACCOUNT_KIND_VALUES = [
+  "BANK",
+  "CASH",
+  "CLIENTS",
+] as const;
+
+export const disposeFixedAssetSchema = z
+  .object({
+    assetId: z.string().uuid("Identificador do activo inválido."),
+    disposalDate: z.string().regex(isoDateRegex, "Data do abate inválida (use AAAA-MM-DD)."),
+    reason: z.enum(FIXED_ASSET_DISPOSAL_REASON_VALUES, {
+      errorMap: () => ({ message: "Selecione um motivo válido para o abate." }),
+    }),
+    reasonDetail: z.string().trim().max(400).optional().default(""),
+    disposalProceedsMinor: z
+      .number()
+      .int("O valor de venda deve ser um número inteiro em cêntimos.")
+      .min(0, "O valor de venda não pode ser negativo.")
+      .optional()
+      .default(0),
+    proceedsAccountKind: z.enum(DISPOSAL_PROCEEDS_ACCOUNT_KIND_VALUES).optional(),
+    proceedsAccountId: z.string().uuid().optional().nullable(),
+    periodId: z.string().uuid().optional(),
+    confirm: z.literal(true, {
+      errorMap: () => ({ message: "Confirme explicitamente o abate antes de gravar." }),
+    }),
+  })
+  .superRefine((data, ctx) => {
+    if (data.reason === "OTHER" && data.reasonDetail.trim().length < 3) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["reasonDetail"],
+        message: "Quando o motivo é \"Outro\", indique a descrição do motivo (mínimo 3 caracteres).",
+      });
+    }
+  });
+
+export const reverseFixedAssetDisposalSchema = z.object({
+  assetId: z.string().uuid("Identificador do activo inválido."),
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Indique o motivo da reversão do abate (mínimo 5 caracteres).")
+    .max(500),
+  reversalDate: z.string().regex(isoDateRegex, "Data do estorno inválida.").optional(),
+});
+
+export const updateFixedAssetSchema = z.object({
+  assetId: z.string().uuid("Identificador do activo inválido."),
+  description: z.string().trim().min(2).max(200).optional(),
+  caeCode: z.string().trim().max(20).optional(),
+  categoryCode: z.string().trim().min(2).max(20).optional(),
+  residualValueMinor: z.number().int().min(0).optional(),
+  accountingRateBps: z.number().int().min(1).max(10000).optional(),
+  assetAccountId: z.string().uuid().optional().nullable(),
+  accumDeprAccountId: z.string().uuid().optional().nullable(),
+  deprExpenseAccountId: z.string().uuid().optional().nullable(),
+});
+
+export const fixedAssetAccountConfigSchema = z.object({
+  companyId: z.string().uuid("Empresa inválida."),
+  config: z.object({
+    tangibleAssetCode: z.string().trim().max(30).optional(),
+    intangibleAssetCode: z.string().trim().max(30).optional(),
+    tangibleAccumDeprCode: z.string().trim().max(30).optional(),
+    intangibleAccumDeprCode: z.string().trim().max(30).optional(),
+    tangibleDeprExpenseCode: z.string().trim().max(30).optional(),
+    intangibleDeprExpenseCode: z.string().trim().max(30).optional(),
+    cashAccountCode: z.string().trim().max(30).optional(),
+    bankAccountCode: z.string().trim().max(30).optional(),
+    clientsAccountCode: z.string().trim().max(30).optional(),
+    disposalGainTangibleCode: z.string().trim().max(30).optional(),
+    disposalGainIntangibleCode: z.string().trim().max(30).optional(),
+    disposalLossSaleTangibleCode: z.string().trim().max(30).optional(),
+    disposalLossSaleIntangibleCode: z.string().trim().max(30).optional(),
+    disposalLossWriteOffCode: z.string().trim().max(30).optional(),
+    disposalLossCasualtyCode: z.string().trim().max(30).optional(),
+    disposalGainCasualtyCode: z.string().trim().max(30).optional(),
+  }),
+});
