@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Building2, Copy, KeyRound, Mail, Plus, Shield, ShieldCheck, Users } from "lucide-react";
+import { Building2, Copy, Gauge, KeyRound, Mail, Plus, Shield, ShieldCheck, Users } from "lucide-react";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { PasswordInput } from "@/components/password-input";
 import { apiFetchJson } from "@/lib/client-api";
@@ -76,6 +76,9 @@ export default function EquipaPage() {
   const [producerNif, setProducerNif] = useState("");
   const [enforceSod, setEnforceSod] = useState(false);
 
+  // Métricas internas de produtividade (apenas administração do escritório)
+  const [telemetry, setTelemetry] = useState<any>(null);
+
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -95,6 +98,11 @@ export default function EquipaPage() {
       setInvitations(iJson.invitations ?? []);
       setCompanies(cJson.companies ?? []);
       if (meJson.role) setMyRole(meJson.role);
+      if (meJson.role === "ADMIN") {
+        apiFetchJson("/api/telemetry?days=30")
+          .then((t) => setTelemetry(t))
+          .catch(() => {});
+      }
       if (sJson.settings) {
         setProducerNif(sJson.settings.producerNif ?? "");
         setEnforceSod(Boolean(sJson.settings.enforceSegregationOfDuties));
@@ -667,6 +675,57 @@ export default function EquipaPage() {
           </tbody>
         </table>
       </div>
+
+      {/* Métricas internas de produtividade (apenas Administração do escritório) */}
+      {myRole === "ADMIN" ? (
+        <section
+          id="metricas"
+          className="rounded-xl border border-[#E5E1D7] dark:border-[#2A3447] bg-white dark:bg-[#111827] p-5 space-y-4"
+        >
+          <div className="flex items-center gap-2 text-base font-semibold text-[#17243A] dark:text-[#F1F5F9]">
+            <Gauge className="h-5 w-5 text-[#16B89A]" aria-hidden="true" />
+            Métricas de utilização do escritório (últimos 30 dias)
+          </div>
+          {!telemetry ? (
+            <p className="text-xs text-[#5A6578] dark:text-[#94A3B8]">A carregar…</p>
+          ) : (
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="rounded-lg bg-[#FAF8F2] dark:bg-[#0F172A] p-3">
+                  <div className="text-[#5A6578] dark:text-[#94A3B8]">Eventos / Empresas</div>
+                  <div className="text-lg font-bold text-[#17243A] dark:text-[#F1F5F9] tabular-nums">
+                    {telemetry.sample.totalEvents} / {telemetry.sample.companiesObserved}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] dark:bg-[#0F172A] p-3">
+                  <div className="text-[#5A6578] dark:text-[#94A3B8]">Docs em lote (média ms)</div>
+                  <div className="text-lg font-bold text-[#17243A] dark:text-[#F1F5F9] tabular-nums">
+                    {telemetry.metrics.batchDocumentsProcessed} (
+                    {telemetry.metrics.batchImportAvgMs ?? "—"} ms)
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] dark:bg-[#0F172A] p-3">
+                  <div className="text-[#5A6578] dark:text-[#94A3B8]">Aceitação de sugestões</div>
+                  <div className="text-lg font-bold text-[#17243A] dark:text-[#F1F5F9] tabular-nums">
+                    {telemetry.metrics.suggestionAcceptanceRatePct !== null
+                      ? `${telemetry.metrics.suggestionAcceptanceRatePct}%`
+                      : "Sem amostra"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-[#FAF8F2] dark:bg-[#0F172A] p-3">
+                  <div className="text-[#5A6578] dark:text-[#94A3B8]">Duplicados / SAF-T</div>
+                  <div className="text-lg font-bold text-[#17243A] dark:text-[#F1F5F9] tabular-nums">
+                    {telemetry.metrics.duplicatesCaught} / {telemetry.metrics.saftExportsCount}
+                  </div>
+                </div>
+              </div>
+              <p className="text-[11px] text-[#5A6578] dark:text-[#94A3B8]">
+                {telemetry.methodologyNote}
+              </p>
+            </div>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }

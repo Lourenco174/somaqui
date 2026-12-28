@@ -565,6 +565,48 @@ function FechoMultiempresaInner() {
                         {item.period.status === "OPEN" ? (
                           <button
                             type="button"
+                            onClick={async () => {
+                              if (
+                                !window.confirm(
+                                  `Gerar rascunho de Apuramento de Resultados (6/7 → 88) para "${item.period.name}" (${item.companyName})?`
+                                )
+                              ) {
+                                return;
+                              }
+                              setMsg(null);
+                              const res = await fetch("/api/reports/financial-statements", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  action: "generate_result_closing",
+                                  companyId: item.companyId,
+                                  periodId: item.period.id,
+                                  transferToRetainedEarnings81: false,
+                                }),
+                              });
+                              const j = await res.json().catch(() => ({}));
+                              if (!res.ok) {
+                                setMsg({
+                                  type: "err",
+                                  text: j.error ?? "Erro ao gerar apuramento de resultados.",
+                                });
+                                return;
+                              }
+                              setMsg({
+                                type: "ok",
+                                text: `Rascunho de apuramento #${j.entry?.entryNumber ?? "—"} criado (${j.closedAccountsCount} conta(s) encerrada(s) para ${j.targetAccountCode}). Resultado líquido: ${formatKz(j.netProfitMinor)}.`,
+                              });
+                              await loadMonthly();
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#C2E7FF] bg-[#E8F0FE] hover:bg-[#D2E3FC] px-3 py-1.5 font-medium text-[#001D35] cursor-pointer whitespace-nowrap transition-colors"
+                          >
+                            <Lock className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
+                            Apurar Resultados (6/7 → 88)
+                          </button>
+                        ) : null}
+                        {item.period.status === "OPEN" ? (
+                          <button
+                            type="button"
                             disabled={!item.canClose || busyId === item.period.id}
                             onClick={() =>
                               handleCloseGuarded(

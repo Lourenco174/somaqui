@@ -69,7 +69,7 @@ const TOP_NAV = [
   { href: "/lancamentos", label: "Lançamentos", Icon: BookOpen },
   { href: "/reconciliacao", label: "Bancos", Icon: ArrowLeftRight },
   { href: "/fiscalidade", label: "Impostos & Folha", Icon: Landmark },
-  { href: "/relatorios", label: "Mapas & SAF-T", Icon: BarChart3 },
+  { href: "/relatorios", label: "Relatórios", Icon: BarChart3 },
   { href: "/fecho", label: "Fechos", Icon: CalendarCheck2 },
 ];
 
@@ -80,7 +80,7 @@ const MORE_SHORTCUT_GROUPS = [
     items: [
       {
         href: "/impressao",
-        label: "Relatórios",
+        label: "Central de Impressão",
         hint: "Ver e imprimir relatórios detalhados ou resumidos (actuais e já processados)",
         Icon: Printer,
       },
@@ -109,27 +109,27 @@ const MORE_SHORTCUT_GROUPS = [
         Icon: BarChart3,
       },
       {
-        href: "/relatorios?tab=financial-statements",
-        label: "Balanço & Demonstrações PGCA",
-        hint: "Balanço, DR, Fluxos de Caixa e DMCP",
+        href: "/relatorios?tab=demonstracoes",
+        label: "Demonstrações financeiras",
+        hint: "Balanço, DR, Fluxo de Caixa, Capital Próprio e Notas",
         Icon: BarChart3,
       },
       {
-        href: "/relatorios?tab=cash-flow",
-        label: "Fluxo de Caixa (Directo / Indirecto)",
-        hint: "DFC reconciliada (42–48) em PDF, Word e Excel",
+        href: "/relatorios?tab=demonstracoes&kind=cash_flow_direct",
+        label: "Fluxo de Caixa",
+        hint: "Método directo e indirecto em PDF, Word e Excel",
         Icon: BarChart3,
       },
       {
-        href: "/relatorios?tab=financial-statements&kind=notes",
-        label: "Notas às Contas Oficiais (PGCA 1–49)",
-        hint: "PGCA Oficial (1–49) + IAS/IFRS em PDF, Word e Excel",
+        href: "/relatorios?tab=demonstracoes&kind=notes",
+        label: "Notas às Contas",
+        hint: "PGCA (1–49) e IAS/IFRS em PDF, Word e Excel",
         Icon: FileText,
       },
       {
-        href: "/relatorios?tab=ifrs",
-        label: "Normas Internacionais (IAS/IFRS)",
-        hint: "Reconciliação PGCA → IFRS e análise IAS 29",
+        href: "/relatorios?tab=normas-ifrs",
+        label: "Normas internacionais (IAS/IFRS)",
+        hint: "Lista de conformidade internacional",
         Icon: BarChart3,
       },
     ],
@@ -144,9 +144,9 @@ const MORE_SHORTCUT_GROUPS = [
         Icon: Sparkles,
       },
       {
-        href: "/relatorios?tab=saft",
-        label: "Exportar SAF-T (AO) XML",
-        hint: "Validar XSD e descarregar ficheiro AGT",
+        href: "/relatorios?tab=entregas-agt",
+        label: "Entregas à AGT (SAF-T)",
+        hint: "Validar e exportar ficheiro oficial",
         Icon: FileText,
       },
       {

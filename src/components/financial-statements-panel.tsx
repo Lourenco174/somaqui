@@ -7,14 +7,13 @@ import {
   FileCode2,
   FileSpreadsheet,
   FileText,
-  Lock,
   Printer,
   RefreshCw,
   RotateCcw,
   Save,
   Search,
 } from "lucide-react";
-import { IfrsAngolaPanel } from "@/components/ifrs-angola-panel";
+import type { ExportMenuItem } from "@/components/export-menu-button";
 import { SomaquiWordmark } from "@/components/somaqui-logo";
 import { formatKz } from "@/lib/money";
 
@@ -43,19 +42,21 @@ interface Props {
   periodId: string;
   initialKind?: StatementKind;
   lockedCashFlowView?: boolean;
+  hideExportToolbar?: boolean;
+  onExportItemsChange?: (items: ExportMenuItem[]) => void;
   onDrillDownAccount: (accountId: string) => void;
 }
 
 const STATEMENT_LABELS: Record<StatementKind, string> = {
-  balance_sheet: "Balanço Patrimonial",
+  balance_sheet: "Balanço",
   income_nature: "Demonstração de Resultados por Natureza",
   income_function: "Demonstração de Resultados por Funções",
-  cash_flow_indirect: "Demonstração de Fluxos de Caixa (Método Indirecto)",
-  cash_flow_direct: "Demonstração de Fluxos de Caixa (Método Directo)",
-  equity_changes: "Demonstração de Alterações no Capital Próprio (DMCP)",
-  notes: "Notas às Contas Oficiais — PGCA (Decreto n.º 82/01)",
-  ifrs_compliance: "Normas Internacionais (IAS/IFRS) na Contabilidade Angolana",
-  comparative_tb: "Balancete Comparativo (N vs N-1)",
+  cash_flow_indirect: "Fluxo de Caixa (Método Indirecto)",
+  cash_flow_direct: "Fluxo de Caixa (Método Directo)",
+  equity_changes: "Alterações no Capital Próprio",
+  notes: "Notas às Contas",
+  ifrs_compliance: "Normas internacionais (IAS/IFRS)",
+  comparative_tb: "Balancete Comparativo",
 };
 
 const NOTE_CATEGORY_CHIPS: Array<[NoteCategoryFilter, string]> = [
@@ -73,9 +74,15 @@ export function FinancialStatementsPanel({
   periodId,
   initialKind = "balance_sheet",
   lockedCashFlowView = false,
+  hideExportToolbar = false,
+  onExportItemsChange,
   onDrillDownAccount,
 }: Props) {
-  const [kind, setKind] = useState<StatementKind>(initialKind);
+  const safeInitial: StatementKind =
+    initialKind === "ifrs_compliance" || initialKind === "comparative_tb"
+      ? "balance_sheet"
+      : initialKind;
+  const [kind, setKind] = useState<StatementKind>(safeInitial);
   const [unit, setUnit] = useState<"AOA" | "THOUSANDS">("AOA");
   const [notesFramework, setNotesFramework] = useState<"PGCA" | "PGCA_IFRS">("PGCA");
   const [noteCategory, setNoteCategory] = useState<NoteCategoryFilter>("ALL");
@@ -92,7 +99,7 @@ export function FinancialStatementsPanel({
   const [pendingNoteScroll, setPendingNoteScroll] = useState<number | null>(null);
 
   useEffect(() => {
-    if (initialKind) {
+    if (initialKind && initialKind !== "ifrs_compliance" && initialKind !== "comparative_tb") {
       setKind(initialKind);
     }
   }, [initialKind]);
@@ -227,35 +234,6 @@ export function FinancialStatementsPanel({
     }
   }
 
-  async function handleGenerateResultClosing(to81: boolean) {
-    if (!periodId) return;
-    setBusy(true);
-    setMsg(null);
-    setErr(null);
-    try {
-      const res = await fetch("/api/reports/financial-statements", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "generate_result_closing",
-          companyId,
-          periodId,
-          transferToRetainedEarnings81: to81,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Erro ao gerar apuramento de resultados.");
-      setMsg(
-        `Rascunho de apuramento criado (${json.entry.entryNumber}): ${json.closedAccountsCount} conta(s) encerrada(s) para ${json.targetAccountCode}. Resultado líquido: ${formatKz(json.netProfitMinor)}.`
-      );
-      await load();
-    } catch (e: any) {
-      setErr(e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const notesFilterMode: "ALL" | "ACTIVE" | "MATERIAL" = onlyMaterialNotes
     ? "MATERIAL"
     : onlyActiveNotes
@@ -286,6 +264,36 @@ export function FinancialStatementsPanel({
     return `/api/reports/financial-statements?${qs.toString()}`;
   };
 
+  useEffect(() => {
+    if (!onExportItemsChange) return;
+    if (!companyId) {
+      onExportItemsChange([]);
+      return;
+    }
+    const items: ExportMenuItem[] = [
+      { label: "Word (.docx)", href: exportUrl("docx"), format: "docx" },
+      { label: "PDF", href: exportUrl("pdf"), format: "pdf", newTab: true },
+      { label: "Excel (.xlsx)", href: exportUrl("xlsx"), format: "xlsx" },
+      { label: "CSV", href: exportUrl("csv"), format: "csv" },
+    ];
+    if (!lockedCashFlowView) {
+      items.push({
+        label: "Relatório e Contas (.docx)",
+        href: fullPackageUrl("docx"),
+        format: "docx",
+        separatorBefore: true,
+      });
+    }
+    items.push({
+      label: "Imprimir página",
+      onClick: () => window.print(),
+      format: "print",
+      separatorBefore: true,
+    });
+    onExportItemsChange(items);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyId, periodId, kind, unit, notesFramework, notesFilterMode, tbStage, lockedCashFlowView, onExportItemsChange]);
+
   function jumpToNoteRef(noteRef: string) {
     const m = noteRef.match(/(\d+)/);
     if (!m) return;
@@ -299,7 +307,8 @@ export function FinancialStatementsPanel({
   }
 
   const isCashFlowKind = kind === "cash_flow_direct" || kind === "cash_flow_indirect";
-  const canExportStatement = kind !== "ifrs_compliance";
+  const isIncomeKind = kind === "income_nature" || kind === "income_function";
+  const canExportStatement = true;
   const docTitle = data?.title || STATEMENT_LABELS[kind];
   const companyName = data?.company?.name ?? "";
   const companyNif = data?.company?.nif ?? "";
@@ -329,21 +338,23 @@ export function FinancialStatementsPanel({
         ["cash_flow_indirect", "Fluxo de Caixa (Indirecto)"],
       ]
     : [
-        ["balance_sheet", "Balanço Patrimonial"],
-        ["income_nature", "DR Natureza"],
-        ["income_function", "DR Funções"],
-        ["cash_flow_direct", "Fluxo de Caixa (Directo)"],
-        ["cash_flow_indirect", "Fluxo de Caixa (Indirecto)"],
-        ["equity_changes", "Alterações Cap. Próprio"],
-        ["notes", "Notas PGCA (1–49)"],
-        ["ifrs_compliance", "Normas IAS/IFRS"],
-        ["comparative_tb", "Balancete Comparativo"],
+        ["balance_sheet", "Balanço"],
+        ["income_nature", "Demonstração de Resultados"],
+        ["cash_flow_direct", "Fluxo de Caixa"],
+        ["equity_changes", "Alterações no Capital Próprio"],
+        ["notes", "Notas às Contas"],
       ];
+
+  const isTabActive = (tabId: StatementKind) => {
+    if (tabId === "income_nature") return isIncomeKind;
+    if (tabId === "cash_flow_direct") return isCashFlowKind;
+    return kind === tabId;
+  };
 
   return (
     <div className="space-y-4">
-      {/* Barra de ferramentas estilo Google Docs Material 3 */}
-      <div className="no-print rounded-3xl border border-[#E0E3EB] bg-[#F8FAFD] p-3.5 sm:p-4 space-y-3">
+      {/* Seletor principal das demonstrações financeiras */}
+      <div className="no-print rounded-2xl border border-[#E0E3EB] dark:border-[#2A3447] bg-[#F8FAFD] dark:bg-[#111827] p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {statementTabs.map(([id, label]) => (
             <button
@@ -351,9 +362,9 @@ export function FinancialStatementsPanel({
               type="button"
               onClick={() => setKind(id)}
               className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                kind === id
-                  ? "bg-[#C2E7FF] text-[#001D35]"
-                  : "bg-white border border-[#E0E3EB] text-[#444746] hover:bg-[#EDF2FA]"
+                isTabActive(id)
+                  ? "bg-[#C2E7FF] text-[#001D35] dark:bg-[#1D4ED8]/30 dark:text-[#BFDBFE]"
+                  : "bg-white dark:bg-[#141B29] border border-[#E0E3EB] dark:border-[#2A3447] text-[#444746] dark:text-[#CBD5E1] hover:bg-[#EDF2FA] dark:hover:bg-[#1E293B]"
               }`}
             >
               {label}
@@ -361,17 +372,41 @@ export function FinancialStatementsPanel({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E0E3EB] text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E0E3EB] dark:border-[#2A3447] text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Unidade monetária"
               value={unit}
               onChange={(e) => setUnit(e.target.value as "AOA" | "THOUSANDS")}
-              className="rounded-full border border-[#C4C7C5] bg-white px-3.5 py-1.5 text-xs text-[#1F1F1F]"
+              className="rounded-full border border-[#C4C7C5] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3.5 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E2E8F0]"
             >
-              <option value="AOA">Unidade: Kz (AOA)</option>
+              <option value="AOA">Unidade: Kwanzas (Kz)</option>
               <option value="THOUSANDS">Unidade: Milhares de Kz</option>
             </select>
+
+            {isIncomeKind ? (
+              <select
+                aria-label="Apresentação da Demonstração de Resultados"
+                value={kind}
+                onChange={(e) => setKind(e.target.value as StatementKind)}
+                className="rounded-full border border-[#C4C7C5] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3.5 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E2E8F0]"
+              >
+                <option value="income_nature">Apresentação: Por Natureza</option>
+                <option value="income_function">Apresentação: Por Funções</option>
+              </select>
+            ) : null}
+
+            {isCashFlowKind ? (
+              <select
+                aria-label="Método do Fluxo de Caixa"
+                value={kind}
+                onChange={(e) => setKind(e.target.value as StatementKind)}
+                className="rounded-full border border-[#C4C7C5] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3.5 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E2E8F0]"
+              >
+                <option value="cash_flow_direct">Método: Directo</option>
+                <option value="cash_flow_indirect">Método: Indirecto</option>
+              </select>
+            ) : null}
 
             {kind === "notes" ? (
               <select
@@ -384,105 +419,77 @@ export function FinancialStatementsPanel({
                     setNoteCategory("ALL");
                   }
                 }}
-                className="rounded-full border border-[#C4C7C5] bg-white px-3.5 py-1.5 text-xs text-[#1F1F1F]"
+                className="rounded-full border border-[#C4C7C5] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3.5 py-1.5 text-xs text-[#1F1F1F] dark:text-[#E2E8F0]"
               >
-                <option value="PGCA">PGCA Oficial — Decreto n.º 82/01 (49 Notas)</option>
-                <option value="PGCA_IFRS">PGCA Oficial + IAS/IFRS (52 Notas)</option>
-              </select>
-            ) : null}
-
-            {kind === "comparative_tb" ? (
-              <select
-                aria-label="Fase do balancete"
-                value={tbStage}
-                onChange={(e) => setTbStage(e.target.value as "BEFORE_CLOSING" | "AFTER_CLOSING")}
-                className="rounded-full border border-[#C4C7C5] bg-white px-3.5 py-1.5 text-xs text-[#1F1F1F]"
-              >
-                <option value="AFTER_CLOSING">Depois do Apuramento</option>
-                <option value="BEFORE_CLOSING">Antes do Apuramento</option>
+                <option value="PGCA">Modelo: PGCA (49 notas)</option>
+                <option value="PGCA_IFRS">Modelo: PGCA + IAS/IFRS (52 notas)</option>
               </select>
             ) : null}
           </div>
 
-          {kind !== "ifrs_compliance" ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {kind === "notes" ? (
-                <button
-                  type="button"
-                  disabled={busy || !(periodId || data?.periodId)}
-                  onClick={() => handleResetNotes()}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium cursor-pointer disabled:opacity-50"
-                >
-                  <RotateCcw className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
-                  Regenerar Automáticas
-                </button>
-              ) : null}
-
-              {canExportStatement ? (
-                <>
-                  <a
-                    href={exportUrl("docx")}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#185ABC] hover:bg-[#174EA6] text-white px-4 py-1.5 font-medium shadow-xs transition-colors"
-                  >
-                    <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    Word (.docx)
-                  </a>
-                  <a
-                    href={exportUrl("pdf")}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] text-white px-4 py-1.5 font-medium shadow-xs transition-colors"
-                  >
-                    <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                    PDF Assinável
-                  </a>
-                  <a
-                    href={exportUrl("xlsx")}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors"
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5 text-[#0F967D]" aria-hidden="true" />
-                    Excel
-                  </a>
-                  <a
-                    href={exportUrl("csv")}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors"
-                  >
-                    <Download className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
-                    CSV
-                  </a>
-                </>
-              ) : null}
-
-              {!lockedCashFlowView ? (
-                <a
-                  href={fullPackageUrl("docx")}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F0FE] hover:bg-[#D2E3FC] text-[#001D35] border border-[#C2E7FF] px-3.5 py-1.5 font-medium transition-colors"
-                >
-                  <FileText className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
-                  Relatório &amp; Contas (.docx)
-                </a>
-              ) : null}
-
+          <div className="flex flex-wrap items-center gap-2">
+            {kind === "notes" ? (
               <button
                 type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors cursor-pointer"
+                disabled={busy || !(periodId || data?.periodId)}
+                onClick={() => handleResetNotes()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] dark:border-[#334155] bg-white dark:bg-[#0F172A] hover:bg-[#EDF2FA] dark:hover:bg-[#1E293B] text-[#1F1F1F] dark:text-[#E2E8F0] px-3.5 py-1.5 font-medium cursor-pointer disabled:opacity-50"
               >
-                <Printer className="h-3.5 w-3.5 text-[#444746]" aria-hidden="true" />
-                Imprimir
+                <RotateCcw className="h-3.5 w-3.5 text-[#0B57D0] dark:text-[#7DD3FC]" aria-hidden="true" />
+                Regenerar automáticas
               </button>
+            ) : null}
 
-              {!lockedCashFlowView && kind !== "notes" ? (
+            {!hideExportToolbar && canExportStatement ? (
+              <>
+                <a
+                  href={exportUrl("docx")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#185ABC] hover:bg-[#174EA6] text-white px-4 py-1.5 font-medium shadow-xs transition-colors"
+                >
+                  <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Word (.docx)
+                </a>
+                <a
+                  href={exportUrl("pdf")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] text-white px-4 py-1.5 font-medium shadow-xs transition-colors"
+                >
+                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  PDF
+                </a>
+                <a
+                  href={exportUrl("xlsx")}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-[#0F967D]" aria-hidden="true" />
+                  Excel
+                </a>
+                <a
+                  href={exportUrl("csv")}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
+                  CSV
+                </a>
+                {!lockedCashFlowView ? (
+                  <a
+                    href={fullPackageUrl("docx")}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F0FE] hover:bg-[#D2E3FC] text-[#001D35] border border-[#C2E7FF] px-3.5 py-1.5 font-medium transition-colors"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
+                    Relatório e Contas (.docx)
+                  </a>
+                ) : null}
                 <button
                   type="button"
-                  disabled={busy || !periodId}
-                  onClick={() => handleGenerateResultClosing(false)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F0FE] hover:bg-[#D2E3FC] text-[#001D35] border border-[#C2E7FF] px-3.5 py-1.5 font-medium cursor-pointer disabled:opacity-50 transition-colors"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors cursor-pointer"
                 >
-                  <Lock className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
-                  Apurar Resultados (6/7 → 88)
+                  <Printer className="h-3.5 w-3.5 text-[#444746]" aria-hidden="true" />
+                  Imprimir
                 </button>
-              ) : null}
-            </div>
-          ) : null}
+              </>
+            ) : null}
+          </div>
         </div>
 
         {/* Filtros dedicados das Notas às Contas PGCA (1–49 / 1–52) */}
@@ -556,17 +563,14 @@ export function FinancialStatementsPanel({
         </div>
       ) : null}
 
-      {/* Painel dedicado de Normas Internacionais IAS/IFRS */}
-      {kind === "ifrs_compliance" ? (
-        <IfrsAngolaPanel companyId={companyId} periodId={periodId} unit={unit} />
-      ) : (
-        <div className="rounded-3xl border border-[#E0E3EB] bg-[#F9FBFD] p-3 sm:p-8">
-          {loading ? (
-            <div className="google-docs-sheet max-w-[900px] mx-auto rounded-sm p-12 text-center text-sm text-[#444746] flex items-center justify-center gap-2">
-              <RefreshCw className="h-4 w-4 animate-spin text-[#0B57D0]" aria-hidden="true" />
-              A preparar folha oficial PGCA / IAS-IFRS...
-            </div>
-          ) : (
+      {/* Folha de demonstração financeira */}
+      <div className="rounded-2xl border border-[#E0E3EB] dark:border-[#2A3447] bg-[#F9FBFD] dark:bg-[#0F172A] p-3 sm:p-8">
+        {loading ? (
+          <div className="google-docs-sheet max-w-[900px] mx-auto rounded-sm p-12 text-center text-sm text-[#444746] flex items-center justify-center gap-2">
+            <RefreshCw className="h-4 w-4 animate-spin text-[#0B57D0]" aria-hidden="true" />
+            A carregar…
+          </div>
+        ) : (
             <article className="google-docs-sheet max-w-[900px] mx-auto rounded-sm px-5 sm:px-11 py-7 sm:py-10 space-y-6">
               {/* Cabeçalho da folha A4 estilo Google Docs */}
               <header className="space-y-3">
@@ -916,9 +920,10 @@ export function FinancialStatementsPanel({
                         ))}
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E0E3EB] bg-[#F8FAFD] px-4 py-2.5 text-xs">
-                        <span className="text-[#444746]">
-                          Caixa e Equivalentes (PGCA 42, 43, 44, 45 e 48 — Nota 47)
-                        </span>
+                        <div>
+                          <span className="font-medium text-[#1F1F1F]">Caixa e equivalentes de caixa</span>
+                          <span className="ml-2 text-[11px] text-[#5F6368]">Contas 42, 43, 44, 45 e 48</span>
+                        </div>
                         <span
                           className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 font-medium ${
                             data.summary.isReconciled || data.summary.reconciliationDiffMinor === 0
@@ -929,7 +934,7 @@ export function FinancialStatementsPanel({
                           {data.summary.isReconciled || data.summary.reconciliationDiffMinor === 0 ? (
                             <>
                               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              DFC Reconciliada (diff. 0,00 Kz)
+                              Reconciliado com o saldo de caixa
                             </>
                           ) : (
                             `Diferença: ${fmtVal(data.summary.reconciliationDiffMinor)}`
@@ -943,12 +948,12 @@ export function FinancialStatementsPanel({
                     <table className="w-full text-xs sm:text-[13px]">
                       <thead>
                         <tr className="bg-[#E8F0FE] text-[#001D35] border-b border-[#C2E7FF]">
-                          <th className="px-3 py-2.5 text-left font-semibold">Rubrica PGCA</th>
-                          <th className="px-3 py-2.5 text-center font-semibold">Nota</th>
+                          <th className="px-3 py-2.5 text-left font-semibold">Descrição</th>
+                          <th className="px-3 py-2.5 text-center font-semibold">Ref.</th>
                           <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Período N</th>
                           <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Período N-1</th>
                           <th className="px-3 py-2.5 text-right font-semibold whitespace-nowrap">Var. %</th>
-                          <th className="no-print px-3 py-2.5 text-left font-semibold">Drill-down</th>
+                          <th className="no-print px-3 py-2.5 text-left font-semibold">Movimentos</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#EDF0F5]">
@@ -993,10 +998,9 @@ export function FinancialStatementsPanel({
                                 <button
                                   type="button"
                                   onClick={() => onDrillDownAccount(l.accountIds[0])}
-                                  className="text-[#0B57D0] hover:underline font-mono text-[11px] cursor-pointer"
+                                  className="text-[#0B57D0] hover:underline text-[11px] font-medium cursor-pointer whitespace-nowrap"
                                 >
-                                  Razão ({l.accountCodes.slice(0, 3).join(", ")}
-                                  {l.accountCodes.length > 3 ? "…" : ""})
+                                  Ver movimentos
                                 </button>
                               ) : null}
                             </td>
@@ -1069,8 +1073,7 @@ export function FinancialStatementsPanel({
               </footer>
             </article>
           )}
-        </div>
-      )}
+      </div>
     </div>
   );
 }

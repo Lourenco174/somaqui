@@ -1,34 +1,47 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
+  Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  Download,
+  ExternalLink,
   FileCode2,
-  FileSpreadsheet,
-  Gauge,
   History,
-  Printer,
+  Search,
 } from "lucide-react";
+import { ExportMenuButton, type ExportMenuItem } from "@/components/export-menu-button";
 import { FinancialStatementsPanel, type StatementKind } from "@/components/financial-statements-panel";
 import { IfrsAngolaPanel } from "@/components/ifrs-angola-panel";
 import { LoadErrorBanner } from "@/components/load-error-banner";
+import { StatusBadge } from "@/components/status-badge";
 import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
+import {
+  formatAuditActionLabel,
+  formatAuditEntityLabel,
+  sanitizeAuditSummary,
+} from "@/lib/audit-labels";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
-import { pickDefaultPeriod } from "@/lib/periods";
-import { StatusBadge } from "@/components/status-badge";
-
-type ReportTab = "trial-balance" | "financial-statements" | "cash-flow" | "ifrs" | "ledger" | "journal" | "saft" | "telemetry" | "audit";
+import {
+  formatPeriodMonthLabel,
+  getAvailablePeriodYears,
+  getPeriodsForYear,
+  pickDefaultReportPeriod,
+} from "@/lib/periods";
+import {
+  resolveLegacyReportRoute,
+  type CanonicalReportTab,
+} from "@/lib/report-routes";
 
 interface CompanyOpt {
   id: string;
   name: string;
+  status?: string;
 }
 interface PeriodOpt {
   id: string;
@@ -49,63 +62,114 @@ interface JournalOpt {
   name: string;
 }
 
+const REPORT_TABS: Array<[CanonicalReportTab, string]> = [
+  ["balancete", "Balancete"],
+  ["demonstracoes", "Demonstrações financeiras"],
+  ["diario-razao", "Diário e Razão"],
+  ["entregas-agt", "Entregas à AGT"],
+  ["normas-ifrs", "Normas IAS/IFRS"],
+  ["historico", "Histórico de alterações"],
+];
+
 function RelatoriosInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const [tab, setTab] = useState<ReportTab>(
-    (searchParams.get("tab") as ReportTab) || "trial-balance"
+  const initialRoute = useMemo(
+    () => resolveLegacyReportRoute(searchParams),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
   );
-  const urlKind = (searchParams.get("kind") as StatementKind | null) || undefined;
+
+  const [tab, setTab] = useState<CanonicalReportTab>(initialRoute.tab);
+  const [urlKind, setUrlKind] = useState<StatementKind | undefined>(initialRoute.kind);
+  const [journalSubview, setJournalSubview] = useState<"diario" | "conta">(
+    initialRoute.subview ?? "diario"
+  );
   const [trialBalanceMode, setTrialBalanceMode] = useState<"analytical" | "razao">(
-    searchParams.get("mode") === "razao" ? "razao" : "analytical"
+    initialRoute.mode ?? "analytical"
   );
+  const [showAllAccounts, setShowAllAccounts] = useState(false);
   const [expandedRazaoCodes, setExpandedRazaoCodes] = useState<Record<string, boolean>>({});
 
-  useEffect(() => {
-    const nextTab = searchParams.get("tab") as ReportTab | null;
-    if (nextTab) {
-      setTab(nextTab);
-    }
-    const nextMode = searchParams.get("mode");
-    if (nextMode === "razao" || nextMode === "analytical") {
-      setTrialBalanceMode(nextMode);
-      setExpandedRazaoCodes({});
-    }
-    const nextCid = searchParams.get("companyId");
-    if (nextCid) {
-      setCompanyId(nextCid);
-    }
-  }, [searchParams]);
   const [companies, setCompanies] = useState<CompanyOpt[]>([]);
   const [periods, setPeriods] = useState<PeriodOpt[]>([]);
   const [accounts, setAccounts] = useState<AccountOpt[]>([]);
   const [journals, setJournals] = useState<JournalOpt[]>([]);
 
   const [companyId, setCompanyId] = useState(searchParams.get("companyId") ?? "");
+  const [selectedYear, setSelectedYear] = useState<number>(new Date().getFullYear());
   const [periodId, setPeriodId] = useState(searchParams.get("periodId") ?? "");
-  const [includeArchived, setIncludeArchived] = useState(false);
+  const [showArchivedMonths, setShowArchivedMonths] = useState(false);
   const [journalId, setJournalId] = useState("");
   const [ledgerAccountId, setLedgerAccountId] = useState(searchParams.get("accountId") ?? "");
-  const [journalAccountId, setJournalAccountId] = useState("");
+  const [journalAccountId, setJournalAccountId] = useState(searchParams.get("accountId") ?? "");
+
+  // Filtros de pesquisa adicionais no separador Diário e Razão
+  const [searchAccountText, setSearchAccountText] = useState("");
+  const [searchDateFrom, setSearchDateFrom] = useState("");
+  const [searchDateTo, setSearchDateTo] = useState("");
+  const [searchAmountKz, setSearchAmountKz] = useState("");
 
   const [trialData, setTrialData] = useState<any>(null);
   const [ledgerData, setLedgerData] = useState<any>(null);
   const [journalData, setJournalData] = useState<any>(null);
   const [saftData, setSaftData] = useState<any>(null);
-  const [telemetryData, setTelemetryData] = useState<any>(null);
-  const [saftYear, setSaftYear] = useState(String(new Date().getFullYear()));
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [fsExportItems, setFsExportItems] = useState<ExportMenuItem[]>([]);
+
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const reportTopRef = useRef<HTMLDivElement | null>(null);
 
-  function openAccountLedger(accountId: string) {
+  // Redireccionar automaticamente rotas antigas para as rotas canónicas
+  useEffect(() => {
+    const resolved = resolveLegacyReportRoute(searchParams);
+    if (resolved.externalRedirect) {
+      router.replace(resolved.externalRedirect);
+      return;
+    }
+    setTab(resolved.tab);
+    if (resolved.kind) setUrlKind(resolved.kind);
+    if (resolved.subview) setJournalSubview(resolved.subview);
+    if (resolved.mode) setTrialBalanceMode(resolved.mode);
+
+    const nextCid = searchParams.get("companyId");
+    if (nextCid) setCompanyId(nextCid);
+
+    if (resolved.redirected) {
+      const nextQs = new URLSearchParams(searchParams.toString());
+      nextQs.set("tab", resolved.tab);
+      if (resolved.kind) nextQs.set("kind", resolved.kind);
+      if (resolved.subview) nextQs.set("view", resolved.subview);
+      if (resolved.mode) nextQs.set("mode", resolved.mode);
+      router.replace(`/relatorios?${nextQs.toString()}`);
+    }
+  }, [searchParams, router]);
+
+  function switchTab(nextTab: CanonicalReportTab) {
+    setTab(nextTab);
+    setLoadError(null);
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("tab", nextTab);
+        if (nextTab !== "demonstracoes") url.searchParams.delete("kind");
+        if (nextTab !== "diario-razao") url.searchParams.delete("view");
+        window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+      } catch {
+        // ignore history error
+      }
+    }
+  }
+
+  function openAccountMovements(accountId: string) {
     setLedgerData(null);
     setLedgerAccountId(accountId);
-    setTab("ledger");
+    setJournalAccountId(accountId);
+    setJournalSubview("conta");
+    switchTab("diario-razao");
     if (typeof window !== "undefined") {
-      if (reportTopRef.current) {
-        reportTopRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      reportTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   }
@@ -115,14 +179,14 @@ function RelatoriosInner() {
     let active = true;
     (async () => {
       try {
-        const statusParam = includeArchived ? "ALL" : "ACTIVE";
+        const statusParam = showArchivedMonths ? "ALL" : "ACTIVE";
         const [cJson, pJson] = await Promise.all([
           apiFetchJson<{ companies?: CompanyOpt[] }>(`/api/companies?status=${statusParam}`),
           apiFetchJson<{ periods?: PeriodOpt[] }>("/api/periods"),
         ]);
         if (!active) return;
-        const comps: CompanyOpt[] = cJson.companies ?? [];
-        const pers: PeriodOpt[] = pJson.periods ?? [];
+        const comps = cJson.companies ?? [];
+        const pers = pJson.periods ?? [];
         setCompanies(comps);
         setPeriods(pers);
 
@@ -130,31 +194,44 @@ function RelatoriosInner() {
         const chosenCompany = hasSelected ? companyId : comps[0]?.id || "";
         if (chosenCompany !== companyId) {
           setCompanyId(chosenCompany);
-          const openP = chosenCompany ? pickDefaultPeriod(pers, chosenCompany) : undefined;
-          setPeriodId(openP?.id ?? "");
+          const defP = chosenCompany ? pickDefaultReportPeriod(pers, chosenCompany) : null;
+          if (defP) {
+            setPeriodId(defP.id);
+            setSelectedYear(Number(defP.startDate.slice(0, 4)));
+          } else {
+            setPeriodId("");
+          }
         } else if (chosenCompany && !periodId) {
-          const openP = pickDefaultPeriod(pers, chosenCompany);
-          if (openP) setPeriodId(openP.id);
+          const defP = pickDefaultReportPeriod(pers, chosenCompany);
+          if (defP) {
+            setPeriodId(defP.id);
+            setSelectedYear(Number(defP.startDate.slice(0, 4)));
+          }
         }
       } catch (err) {
         if (active) {
-          setLoadError(err instanceof Error ? err.message : "Erro ao carregar filtros dos relatórios.");
+          setLoadError(err instanceof Error ? err.message : "Erro ao carregar filtros.");
         }
       }
     })();
     return () => {
       active = false;
     };
-  }, [companyId, periodId, includeArchived]);
+  }, [companyId, periodId, showArchivedMonths]);
 
-  // Sincronizar com o selector superior "Trocar empresa" sem resíduo de outra empresa
+  // Sincronizar com o selector superior "Trocar empresa"
   useEffect(() => {
     const onCompanyChanged = (e: Event) => {
       const nextId = (e as CustomEvent<{ companyId?: string }>).detail?.companyId;
       if (!nextId) return;
       setCompanyId(nextId);
-      const openP = pickDefaultPeriod(periods, nextId);
-      setPeriodId(openP?.id ?? "");
+      const defP = pickDefaultReportPeriod(periods, nextId);
+      if (defP) {
+        setPeriodId(defP.id);
+        setSelectedYear(Number(defP.startDate.slice(0, 4)));
+      } else {
+        setPeriodId("");
+      }
       setJournalId("");
       setLedgerAccountId("");
       setJournalAccountId("");
@@ -163,14 +240,13 @@ function RelatoriosInner() {
       setLedgerData(null);
       setJournalData(null);
       setSaftData(null);
-      setTelemetryData(null);
       setAuditLogs([]);
     };
     window.addEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
     return () => window.removeEventListener(ACTIVE_COMPANY_EVENT, onCompanyChanged);
   }, [periods]);
 
-  // Carregar contas e diários quando muda a empresa
+  // Carregar contas, diários e períodos da empresa seleccionada
   useEffect(() => {
     if (!companyId) return;
     let active = true;
@@ -179,10 +255,8 @@ function RelatoriosInner() {
     setLedgerData(null);
     setJournalData(null);
     setSaftData(null);
-    setTelemetryData(null);
     setAuditLogs([]);
     setJournalId("");
-    setJournalAccountId("");
     (async () => {
       try {
         const [aJson, jJson, cpJson] = await Promise.all([
@@ -191,7 +265,7 @@ function RelatoriosInner() {
           apiFetchJson<{ periods?: PeriodOpt[] }>(`/api/periods?companyId=${companyId}`),
         ]);
         if (!active) return;
-        const accs: AccountOpt[] = aJson.accounts ?? [];
+        const accs = aJson.accounts ?? [];
         setAccounts(accs);
         setJournals(jJson.journals ?? []);
         if (cpJson.periods && cpJson.periods.length > 0) {
@@ -199,13 +273,19 @@ function RelatoriosInner() {
             const others = prev.filter((p) => p.companyId !== companyId);
             return [...others, ...(cpJson.periods ?? [])];
           });
+          setPeriodId((prev) => {
+            if (prev && (cpJson.periods ?? []).some((p) => p.id === prev)) return prev;
+            const defP = pickDefaultReportPeriod(cpJson.periods ?? []);
+            if (defP) setSelectedYear(Number(defP.startDate.slice(0, 4)));
+            return defP?.id ?? "";
+          });
         }
         setLedgerAccountId((prev) =>
           prev && accs.some((a) => a.id === prev) ? prev : accs[0]?.id ?? ""
         );
       } catch (err) {
         if (active) {
-          setLoadError(err instanceof Error ? err.message : "Erro ao carregar contas e diários.");
+          setLoadError(err instanceof Error ? err.message : "Erro ao carregar dados da empresa.");
         }
       }
     })();
@@ -214,9 +294,46 @@ function RelatoriosInner() {
     };
   }, [companyId]);
 
+  const companyPeriods = useMemo(
+    () => periods.filter((p) => p.companyId === companyId),
+    [periods, companyId]
+  );
+
+  const visibleCompanyPeriods = useMemo(() => {
+    if (showArchivedMonths) return companyPeriods;
+    const currentYear = new Date().getFullYear();
+    const recent = companyPeriods.filter(
+      (p) => p.status === "OPEN" || Number(p.startDate.slice(0, 4)) >= currentYear - 1
+    );
+    return recent.length > 0 ? recent : companyPeriods;
+  }, [companyPeriods, showArchivedMonths]);
+
+  const availableYears = useMemo(() => {
+    const years = getAvailablePeriodYears(visibleCompanyPeriods);
+    return years.length > 0 ? years : [new Date().getFullYear()];
+  }, [visibleCompanyPeriods]);
+
+  const periodsInSelectedYear = useMemo(
+    () => getPeriodsForYear(visibleCompanyPeriods, selectedYear),
+    [visibleCompanyPeriods, selectedYear]
+  );
+
+  // Garantir que selectedYear existe na lista quando os períodos mudam
+  useEffect(() => {
+    if (periodId) {
+      const p = companyPeriods.find((x) => x.id === periodId);
+      if (p) {
+        const y = Number(p.startDate.slice(0, 4));
+        if (y && y !== selectedYear) setSelectedYear(y);
+      }
+    } else if (!availableYears.includes(selectedYear) && availableYears.length > 0) {
+      setSelectedYear(availableYears[0]);
+    }
+  }, [periodId, companyPeriods, availableYears, selectedYear]);
+
   const loadReport = useCallback(async () => {
     setLoadError(null);
-    if (tab === "audit") {
+    if (tab === "historico") {
       setLoading(true);
       try {
         const qs = new URLSearchParams();
@@ -224,19 +341,7 @@ function RelatoriosInner() {
         const data = await apiFetchJson<{ logs?: any[] }>(`/api/audit?${qs}`);
         setAuditLogs(data.logs ?? []);
       } catch (err) {
-        setLoadError(err instanceof Error ? err.message : "Erro ao carregar trilho de auditoria.");
-      } finally {
-        setLoading(false);
-      }
-      return;
-    }
-
-    if (tab === "telemetry") {
-      setLoading(true);
-      try {
-        setTelemetryData(await apiFetchJson("/api/telemetry?days=30"));
-      } catch (err) {
-        setLoadError(err instanceof Error ? err.message : "Erro ao carregar métricas de piloto.");
+        setLoadError(err instanceof Error ? err.message : "Erro ao carregar histórico.");
       } finally {
         setLoading(false);
       }
@@ -244,371 +349,419 @@ function RelatoriosInner() {
     }
 
     if (!companyId) return;
+    if (tab === "demonstracoes" || tab === "normas-ifrs") return;
+
     setLoading(true);
     try {
       const qs = new URLSearchParams({ companyId });
       if (periodId) qs.set("periodId", periodId);
+      else qs.set("fiscalYear", String(selectedYear));
       if (journalId) qs.set("journalId", journalId);
 
-      if (tab === "trial-balance") {
+      if (tab === "balancete") {
         qs.set("mode", trialBalanceMode);
+        if (showAllAccounts) qs.set("includeAll", "1");
         setTrialData(await apiFetchJson(`/api/reports/trial-balance?${qs}`));
-      } else if (tab === "journal") {
-        if (journalAccountId) qs.set("accountId", journalAccountId);
-        setJournalData(await apiFetchJson(`/api/reports/journal?${qs}`));
-      } else if (tab === "ledger" && ledgerAccountId) {
-        qs.set("accountId", ledgerAccountId);
-        setLedgerData(await apiFetchJson(`/api/reports/ledger?${qs}`));
-      } else if (tab === "saft") {
-        const sqs = new URLSearchParams({ companyId, mode: "validate", fiscalYear: saftYear });
+      } else if (tab === "diario-razao") {
+        if (journalSubview === "conta" && ledgerAccountId) {
+          qs.set("accountId", ledgerAccountId);
+          setLedgerData(await apiFetchJson(`/api/reports/ledger?${qs}`));
+        } else {
+          if (journalAccountId) qs.set("accountId", journalAccountId);
+          setJournalData(await apiFetchJson(`/api/reports/journal?${qs}`));
+        }
+      } else if (tab === "entregas-agt") {
+        const sqs = new URLSearchParams({
+          companyId,
+          mode: "validate",
+          fiscalYear: String(selectedYear),
+        });
         if (periodId) sqs.set("periodId", periodId);
         setSaftData(await apiFetchJson(`/api/reports/saft?${sqs}`));
       }
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Erro ao gerar relatório.");
+      setLoadError(err instanceof Error ? err.message : "Erro ao carregar relatório.");
     } finally {
       setLoading(false);
     }
-  }, [tab, companyId, periodId, journalId, ledgerAccountId, journalAccountId, saftYear, trialBalanceMode]);
+  }, [
+    tab,
+    companyId,
+    periodId,
+    selectedYear,
+    journalId,
+    trialBalanceMode,
+    showAllAccounts,
+    journalSubview,
+    ledgerAccountId,
+    journalAccountId,
+  ]);
 
   useEffect(() => {
     loadReport();
   }, [loadReport]);
 
-  const companyPeriods = periods.filter((p) => p.companyId === companyId);
+  const companyNameById = useMemo(
+    () => new Map(companies.map((c) => [c.id, c.name])),
+    [companies]
+  );
 
-  function buildReportExportHref(format: "pdf" | "xlsx" | "csv" | "docx"): string | null {
-    if (
-      !companyId ||
-      tab === "audit" ||
-      tab === "saft" ||
-      tab === "telemetry" ||
-      tab === "financial-statements" ||
-      tab === "cash-flow" ||
-      tab === "ifrs"
-    )
-      return null;
-    const qs = new URLSearchParams({ companyId, format });
-    if (periodId) qs.set("periodId", periodId);
-    if (journalId) qs.set("journalId", journalId);
-    if (tab === "ledger") {
-      if (!ledgerAccountId) return null;
-      qs.set("accountId", ledgerAccountId);
-      return `/api/reports/ledger?${qs}`;
+  // Filtragem local de Diário e Razão por texto de conta, data e valor
+  const filteredJournalRows = useMemo(() => {
+    const rows: any[] = journalData?.rows ?? [];
+    const accNeedle = searchAccountText.trim().toLowerCase();
+    const rawAmt = searchAmountKz.replace(/\s/g, "").replace(",", ".");
+    const amtNum = rawAmt ? Number(rawAmt) : null;
+    const amtMinor = amtNum !== null && Number.isFinite(amtNum) && amtNum > 0 ? Math.round(amtNum * 100) : null;
+
+    return rows.filter((r) => {
+      if (accNeedle) {
+        const hay = `${r.accountCode} ${r.accountName} ${r.lineDescription} ${r.entryNumber}`.toLowerCase();
+        if (!hay.includes(accNeedle)) return false;
+      }
+      if (searchDateFrom && r.entryDate < searchDateFrom) return false;
+      if (searchDateTo && r.entryDate > searchDateTo) return false;
+      if (amtMinor !== null && r.debitMinor !== amtMinor && r.creditMinor !== amtMinor) {
+        return false;
+      }
+      return true;
+    });
+  }, [journalData, searchAccountText, searchDateFrom, searchDateTo, searchAmountKz]);
+
+  const filteredLedgerMovements = useMemo(() => {
+    const rows: any[] = ledgerData?.movements ?? [];
+    const accNeedle = searchAccountText.trim().toLowerCase();
+    const rawAmt = searchAmountKz.replace(/\s/g, "").replace(",", ".");
+    const amtNum = rawAmt ? Number(rawAmt) : null;
+    const amtMinor = amtNum !== null && Number.isFinite(amtNum) && amtNum > 0 ? Math.round(amtNum * 100) : null;
+
+    return rows.filter((m) => {
+      if (accNeedle) {
+        const hay = `${m.accountCode ?? ""} ${m.lineDescription} ${m.entryNumber}`.toLowerCase();
+        if (!hay.includes(accNeedle)) return false;
+      }
+      if (searchDateFrom && m.entryDate < searchDateFrom) return false;
+      if (searchDateTo && m.entryDate > searchDateTo) return false;
+      if (amtMinor !== null && m.debitMinor !== amtMinor && m.creditMinor !== amtMinor) {
+        return false;
+      }
+      return true;
+    });
+  }, [ledgerData, searchAccountText, searchDateFrom, searchDateTo, searchAmountKz]);
+
+  // Botão único "Exportar" sempre no mesmo sítio no topo
+  const exportItems = useMemo<ExportMenuItem[]>(() => {
+    if (!companyId || tab === "historico") return [];
+
+    if (tab === "demonstracoes") {
+      return fsExportItems;
     }
-    if (tab === "journal") {
+
+    if (tab === "normas-ifrs") {
+      const makeUrl = (format: "docx" | "pdf" | "xlsx" | "csv") => {
+        const qs = new URLSearchParams({
+          companyId,
+          statement: "ifrs_compliance",
+          unit: "AOA",
+          format,
+        });
+        if (periodId) qs.set("periodId", periodId);
+        else qs.set("fiscalYear", String(selectedYear));
+        return `/api/reports/financial-statements?${qs}`;
+      };
+      return [
+        { label: "Word (.docx)", href: makeUrl("docx"), format: "docx" },
+        { label: "PDF", href: makeUrl("pdf"), format: "pdf", newTab: true },
+        { label: "Excel (.xlsx)", href: makeUrl("xlsx"), format: "xlsx" },
+        { label: "CSV", href: makeUrl("csv"), format: "csv" },
+      ];
+    }
+
+    if (tab === "entregas-agt") {
+      if (!saftData?.ok) return [];
+      const qs = new URLSearchParams({
+        companyId,
+        mode: "download",
+        fiscalYear: String(selectedYear),
+      });
+      if (periodId) qs.set("periodId", periodId);
+      return [
+        {
+          label: "SAF-T (AO) (.xml)",
+          href: `/api/reports/saft?${qs}`,
+          format: "xml",
+        },
+      ];
+    }
+
+    const baseQs = (format: "docx" | "pdf" | "xlsx" | "csv") => {
+      const qs = new URLSearchParams({ companyId, format });
+      if (periodId) qs.set("periodId", periodId);
+      else qs.set("fiscalYear", String(selectedYear));
+      if (journalId) qs.set("journalId", journalId);
+      if (tab === "balancete") {
+        qs.set("mode", trialBalanceMode);
+        if (showAllAccounts) qs.set("includeAll", "1");
+        return `/api/reports/trial-balance?${qs}`;
+      }
+      if (journalSubview === "conta" && ledgerAccountId) {
+        qs.set("accountId", ledgerAccountId);
+        return `/api/reports/ledger?${qs}`;
+      }
       if (journalAccountId) qs.set("accountId", journalAccountId);
       return `/api/reports/journal?${qs}`;
-    }
-    qs.set("mode", trialBalanceMode);
-    return `/api/reports/trial-balance?${qs}`;
-  }
+    };
 
-  const pdfHref = buildReportExportHref("pdf");
-  const docxHref = buildReportExportHref("docx");
-  const xlsxHref = buildReportExportHref("xlsx");
-  const csvHref = buildReportExportHref("csv");
+    return [
+      { label: "Word (.docx)", href: baseQs("docx"), format: "docx" },
+      { label: "PDF", href: baseQs("pdf"), format: "pdf", newTab: true },
+      { label: "Excel (.xlsx)", href: baseQs("xlsx"), format: "xlsx" },
+      { label: "CSV", href: baseQs("csv"), format: "csv" },
+    ];
+  }, [
+    companyId,
+    tab,
+    fsExportItems,
+    periodId,
+    selectedYear,
+    saftData,
+    journalId,
+    trialBalanceMode,
+    showAllAccounts,
+    journalSubview,
+    ledgerAccountId,
+    journalAccountId,
+  ]);
+
+  const handleFsExportItemsChange = useCallback((items: ExportMenuItem[]) => {
+    setFsExportItems(items);
+  }, []);
 
   return (
-    <div ref={reportTopRef} className="space-y-6">
+    <div ref={reportTopRef} className="space-y-5">
+      {/* Cabeçalho único + Botão "Exportar" único */}
       <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-[#17243A]">
-            Relatórios e auditoria
+          <h1 className="text-2xl font-semibold tracking-tight text-[#17243A] dark:text-[#F1F5F9]">
+            Relatórios
           </h1>
-          <p className="text-sm text-[#5A6578] mt-0.5">
-            Balancete Analítico e do Razão, Razão por conta e Diário reconciliados com os
-            lançamentos publicados, com navegação até ao lançamento e documento de origem.
+          <p className="text-sm text-[#5A6578] dark:text-[#94A3B8] mt-0.5">
+            Consulte saldos, demonstrações financeiras, movimentos, entregas fiscais e alterações registadas.
           </p>
         </div>
-        {pdfHref && docxHref && xlsxHref && csvHref ? (
-          <div className="flex flex-wrap items-center gap-2 self-start shrink-0">
-            <a
-              href={docxHref}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#185ABC] hover:bg-[#174EA6] px-4 py-2 text-xs sm:text-sm font-medium text-white whitespace-nowrap transition-colors"
-            >
-              <FileCode2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Word (.docx)
-            </a>
-            <a
-              href={pdfHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-4 py-2 text-xs sm:text-sm font-medium text-white whitespace-nowrap transition-colors"
-            >
-              <Printer className="h-4 w-4 shrink-0" aria-hidden="true" />
-              Imprimir PDF
-            </a>
-            <a
-              href={xlsxHref}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-4 py-2 text-xs sm:text-sm font-medium text-[#202124] whitespace-nowrap transition-colors"
-            >
-              <FileSpreadsheet className="h-4 w-4 shrink-0 text-[#188038]" aria-hidden="true" />
-              Excel (.xlsx)
-            </a>
-            <a
-              href={csvHref}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#DADCE0] bg-white hover:bg-[#F8F9FA] px-3.5 py-2 text-xs sm:text-sm font-medium text-[#5F6368] hover:text-[#202124] whitespace-nowrap transition-colors"
-            >
-              <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
-              CSV
-            </a>
+        {exportItems.length > 0 ? (
+          <div className="self-start shrink-0">
+            <ExportMenuButton items={exportItems} />
           </div>
         ) : null}
       </div>
 
-      {/* Abas */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#E0E3EB]">
-        <div className="flex gap-1 overflow-x-auto" role="tablist">
-          {(
-            [
-              ["trial-balance", "Balancete"],
-              ["financial-statements", "Demonstrações & Notas"],
-              ["cash-flow", "Fluxo de Caixa"],
-              ["ifrs", "Normas IAS/IFRS"],
-              ["ledger", "Razão"],
-              ["journal", "Diário"],
-              ["saft", "SAF-T (AO)"],
-              ["telemetry", "Métricas"],
-              ["audit", "Auditoria"],
-            ] as [ReportTab, string][]
-          ).map(([id, label]) => (
+      {/* 6 separadores organizados por tarefa */}
+      <div className="no-print border-b border-[#E0E3EB] dark:border-[#2A3447]">
+        <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Secções de relatórios">
+          {REPORT_TABS.map(([id, label]) => (
             <button
               key={id}
               type="button"
               role="tab"
               aria-selected={tab === id}
-              onClick={() => setTab(id)}
-              className={`px-3 py-2.5 text-[13px] font-medium border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
+              onClick={() => switchTab(id)}
+              className={`px-3.5 py-2.5 text-[13px] font-medium border-b-2 whitespace-nowrap transition-colors cursor-pointer ${
                 tab === id
-                  ? "border-[#1A73E8] text-[#1A73E8]"
-                  : "border-transparent text-[#5F6368] hover:text-[#202124]"
+                  ? "border-[#1A73E8] text-[#1A73E8] dark:border-[#60A5FA] dark:text-[#60A5FA]"
+                  : "border-transparent text-[#5F6368] dark:text-[#94A3B8] hover:text-[#202124] dark:hover:text-[#F1F5F9]"
               }`}
             >
               {label}
             </button>
           ))}
         </div>
-        <label className="inline-flex items-center gap-1.5 pb-2 pr-1 text-xs text-[#5F6368] whitespace-nowrap cursor-pointer">
-          <input
-            type="checkbox"
-            checked={includeArchived}
-            onChange={(e) => setIncludeArchived(e.target.checked)}
-            className="rounded border-[#DADCE0] accent-[#1A73E8]"
-          />
-          Incluir arquivadas
-        </label>
       </div>
 
-      {/* Filtros */}
-      <div className="no-print grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div>
-          <label htmlFor="rep-company" className="block text-xs font-medium text-slate-700 mb-1">
-            Empresa
-          </label>
-          <select
-            id="rep-company"
-            aria-label="Empresa"
-            value={companyId}
-            onChange={(e) => {
-              const cid = e.target.value;
-              setCompanyId(cid);
-              const openP = pickDefaultPeriod(periods, cid);
-              setPeriodId(openP?.id ?? "");
-              setLedgerAccountId("");
-              setJournalAccountId("");
-              setJournalId("");
-            }}
-            className="w-full rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
-          >
-            {tab === "audit" ? <option value="">Todas as empresas do escritório</option> : null}
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+      {/* Filtros principais: Empresa, Ano e Mês */}
+      <div className="no-print rounded-xl border border-[#E5E1D7] dark:border-[#2A3447] bg-white dark:bg-[#111827] p-4 space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label htmlFor="rep-company" className="block text-xs font-medium text-slate-700 dark:text-[#CBD5E1] mb-1">
+              Empresa
+            </label>
+            <select
+              id="rep-company"
+              aria-label="Empresa"
+              value={companyId}
+              onChange={(e) => {
+                const cid = e.target.value;
+                setCompanyId(cid);
+                const defP = pickDefaultReportPeriod(periods, cid);
+                if (defP) {
+                  setPeriodId(defP.id);
+                  setSelectedYear(Number(defP.startDate.slice(0, 4)));
+                } else {
+                  setPeriodId("");
+                }
+                setLedgerAccountId("");
+                setJournalAccountId("");
+                setJournalId("");
+              }}
+              className="w-full rounded-lg border border-[#E5E1D7] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3 py-2 text-sm text-[#17243A] dark:text-[#F1F5F9]"
+            >
+              {tab === "historico" ? (
+                <option value="">Todas as empresas do escritório</option>
+              ) : null}
+              {companies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {tab !== "historico" ? (
+            <>
+              <div>
+                <label htmlFor="rep-year" className="block text-xs font-medium text-slate-700 dark:text-[#CBD5E1] mb-1">
+                  Ano
+                </label>
+                <select
+                  id="rep-year"
+                  aria-label="Ano"
+                  value={selectedYear}
+                  onChange={(e) => {
+                    const nextYear = Number(e.target.value);
+                    setSelectedYear(nextYear);
+                    const yearPeriods = getPeriodsForYear(visibleCompanyPeriods, nextYear);
+                    const defP = pickDefaultReportPeriod(yearPeriods);
+                    setPeriodId(defP?.id ?? "");
+                  }}
+                  className="w-full rounded-lg border border-[#E5E1D7] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3 py-2 text-sm text-[#17243A] dark:text-[#F1F5F9]"
+                >
+                  {availableYears.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="rep-month" className="block text-xs font-medium text-slate-700 dark:text-[#CBD5E1] mb-1">
+                  Mês
+                </label>
+                <select
+                  id="rep-month"
+                  aria-label="Mês"
+                  value={periodId}
+                  onChange={(e) => setPeriodId(e.target.value)}
+                  className="w-full rounded-lg border border-[#E5E1D7] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3 py-2 text-sm text-[#17243A] dark:text-[#F1F5F9]"
+                >
+                  <option value="">Todo o ano ({selectedYear})</option>
+                  {periodsInSelectedYear.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {formatPeriodMonthLabel(p)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          ) : null}
         </div>
 
-        {tab !== "audit" ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#ECE8DF] dark:border-[#1E293B]">
           <div>
-            <label htmlFor="rep-period" className="block text-xs font-medium text-slate-700 mb-1">
-              Período
+            <label className="inline-flex items-center gap-2 text-xs text-[#4A576B] dark:text-[#CBD5E1] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showArchivedMonths}
+                onChange={(e) => setShowArchivedMonths(e.target.checked)}
+                className="rounded border-[#DADCE0] accent-[#1A73E8]"
+              />
+              <span className="font-medium">Mostrar meses arquivados</span>
             </label>
-            <select
-              id="rep-period"
-              aria-label="Período"
-              value={periodId}
-              onChange={(e) => setPeriodId(e.target.value)}
-              className="w-full rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
-            >
-              <option value="">Todos os períodos</option>
-              {companyPeriods.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.status === "CLOSED" ? "Fechado" : "Aberto"})
-                </option>
-              ))}
-            </select>
+            <p className="text-[11px] text-[#5F6368] dark:text-[#94A3B8] mt-0.5 pl-6">
+              Inclui empresas arquivadas e períodos encerrados de anos anteriores.
+            </p>
           </div>
-        ) : null}
-
-        {tab !== "audit" ? (
-          <div>
-            <label htmlFor="rep-journal" className="block text-xs font-medium text-slate-700 mb-1">
-              Diário
-            </label>
-            <select
-              id="rep-journal"
-              aria-label="Diário"
-              value={journalId}
-              onChange={(e) => setJournalId(e.target.value)}
-              className="w-full rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
-            >
-              <option value="">Todos os diários</option>
-              {journals.map((j) => (
-                <option key={j.id} value={j.id}>
-                  {j.code} — {j.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : null}
-
-        {tab === "ledger" || tab === "journal" ? (
-          <div>
-            <label htmlFor="rep-account" className="block text-xs font-medium text-slate-700 mb-1">
-              Conta
-            </label>
-            <select
-              id="rep-account"
-              aria-label="Conta"
-              value={tab === "ledger" ? ledgerAccountId : journalAccountId}
-              onChange={(e) =>
-                tab === "ledger"
-                  ? setLedgerAccountId(e.target.value)
-                  : setJournalAccountId(e.target.value)
-              }
-              className="w-full rounded-lg border border-[#E5E1D7] bg-white px-3 py-2 text-sm"
-            >
-              {tab === "journal" ? <option value="">Todas as contas</option> : null}
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.code} — {a.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : null}
+        </div>
       </div>
 
-      {/* CONTEÚDO: BALANCETE */}
       {loadError ? <LoadErrorBanner message={loadError} onRetry={loadReport} /> : null}
-      {tab === "trial-balance" ? (
+
+      {/* 1. BALANCETE */}
+      {tab === "balancete" ? (
         <div className="space-y-4">
-          <div className="no-print rounded-3xl border border-[#E0E3EB] bg-[#F8FAFD] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Tipo de balancete">
+          <div className="no-print flex flex-wrap items-center justify-between gap-3 px-1">
+            <label className="inline-flex items-center gap-2.5 text-xs font-medium text-[#17243A] dark:text-[#E2E8F0] cursor-pointer select-none">
               <button
                 type="button"
-                onClick={() => {
-                  if (trialBalanceMode !== "analytical") {
-                    setTrialBalanceMode("analytical");
-                    setExpandedRazaoCodes({});
-                    setTrialData(null);
-                  }
-                }}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                  trialBalanceMode === "analytical"
-                    ? "bg-[#C2E7FF] text-[#001D35]"
-                    : "bg-white border border-[#E0E3EB] text-[#444746] hover:bg-[#EDF2FA]"
+                role="switch"
+                aria-checked={showAllAccounts}
+                onClick={() => setShowAllAccounts((v) => !v)}
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                  showAllAccounts ? "bg-[#1A73E8]" : "bg-[#CBD5E1] dark:bg-[#334155]"
                 }`}
               >
-                Balancete Analítico
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                    showAllAccounts ? "translate-x-4.5" : "translate-x-1"
+                  }`}
+                />
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (trialBalanceMode !== "razao") {
-                    setTrialBalanceMode("razao");
-                    setExpandedRazaoCodes({});
-                    setTrialData(null);
-                  }
+              <span>Mostrar todas as contas</span>
+              <span className="text-[11px] font-normal text-[#5F6368] dark:text-[#94A3B8]">
+                ({showAllAccounts ? "inclui contas sem movimento" : "apenas contas com movimento ou saldo"})
+              </span>
+            </label>
+
+            <div className="flex items-center gap-2 text-xs">
+              <label htmlFor="tb-view" className="text-[#5F6368] dark:text-[#94A3B8]">
+                Visualização:
+              </label>
+              <select
+                id="tb-view"
+                value={trialBalanceMode}
+                onChange={(e) => {
+                  setTrialBalanceMode(e.target.value as "analytical" | "razao");
+                  setExpandedRazaoCodes({});
+                  setTrialData(null);
                 }}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                  trialBalanceMode === "razao"
-                    ? "bg-[#C2E7FF] text-[#001D35]"
-                    : "bg-white border border-[#E0E3EB] text-[#444746] hover:bg-[#EDF2FA]"
-                }`}
+                className="rounded-lg border border-[#DCD6C8] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-2.5 py-1.5 text-xs text-[#17243A] dark:text-[#F1F5F9]"
               >
-                Balancete do Razão
-              </button>
+                <option value="analytical">Detalhada (subcontas)</option>
+                <option value="razao">Resumida (contas principais)</option>
+              </select>
             </div>
-            <span className="text-[11px] text-[#5F6368] px-1">
-              {trialBalanceMode === "razao"
-                ? "Contas principais de 2 dígitos do PGCA (Decreto n.º 82/01)"
-                : "Subcontas analíticas de movimento"}
-            </span>
           </div>
 
-          <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
+          <div className="rounded-xl border border-[#E5E1D7] dark:border-[#2A3447] bg-white dark:bg-[#111827] overflow-hidden">
             {loading || !trialData ? (
-              <div className="p-8 text-sm text-[#5A6578]">
-                {trialBalanceMode === "razao"
-                  ? "A calcular Balancete do Razão..."
-                  : "A calcular Balancete Analítico..."}
-              </div>
+              <div className="p-8 text-sm text-[#5A6578] dark:text-[#94A3B8]">A carregar…</div>
             ) : trialData.rows?.length === 0 ? (
-              <div className="p-8 text-sm text-[#5A6578]">
-                Sem movimentos publicados para esta selecção.
+              <div className="p-8 text-sm text-[#5A6578] dark:text-[#94A3B8]">
+                Sem contas com movimento para o período seleccionado.
               </div>
             ) : (
               <>
-                <div className="px-5 py-3 border-b border-[#ECE8DF] space-y-2 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[#5A6578]">
-                      {trialBalanceMode === "razao" ? (
-                        <>
-                          Use a seta para ver as <strong>subcontas agregadas</strong> ou clique numa
-                          conta para abrir o <strong>Razão consolidado</strong>.
-                        </>
-                      ) : (
-                        <>
-                          Clique numa conta para abrir o <strong>Razão detalhado</strong> até ao
-                          lançamento de origem.
-                        </>
-                      )}
+                <div className="px-5 py-3 border-b border-[#ECE8DF] dark:border-[#1E293B] flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-[#5A6578] dark:text-[#94A3B8]">
+                    Clique numa conta para ver os lançamentos que a movimentaram.
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-[#F1F5F9] dark:bg-[#1E293B] px-2.5 py-0.5 text-[11px] text-[#475569] dark:text-[#CBD5E1]">
+                      {trialData.rows.length} {trialData.rows.length === 1 ? "conta" : "contas"}
                     </span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {trialBalanceMode === "razao" ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#EDF2FA] border border-[#D2E3FC] px-2.5 py-0.5 text-[11px] font-medium text-[#001D35]">
-                          {trialData.rows.length} contas do Razão ·{" "}
-                          {trialData.validationSummary?.usedAccountsCount ?? 0} subcontas
-                        </span>
-                      ) : null}
-                      {trialData.chartVersion ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F2] border border-[#E5E1D7] px-2.5 py-0.5 font-mono text-[11px] text-[#17243A]">
-                          PGC: {trialData.chartVersion.code}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-medium text-amber-900">
-                          Plano sem versão PGC oficial associada
-                        </span>
-                      )}
-                      {trialData.totals?.isReconciled ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 font-semibold text-emerald-900">
-                          <CheckCircle2 className="h-3.5 w-3.5 text-[#0E8A73]" />
-                          Equilíbrio aritmético (Débitos = Créditos)
-                        </span>
-                      ) : null}
-                    </div>
+                    {trialData.totals?.isReconciled ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 px-2.5 py-0.5 font-semibold text-emerald-900 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Débitos iguais a créditos
+                      </span>
+                    ) : null}
                   </div>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs sm:text-sm text-left">
-                    <thead className="bg-[#FAF8F2] text-[11px] uppercase text-[#5A6578] border-b border-[#ECE8DF]">
+                    <thead className="bg-[#FAF8F2] dark:bg-[#0F172A] text-[11px] uppercase text-[#5A6578] dark:text-[#94A3B8] border-b border-[#ECE8DF] dark:border-[#1E293B]">
                       <tr>
-                        <th className="px-4 py-3">
-                          {trialBalanceMode === "razao" ? "Conta do Razão" : "Conta"}
-                        </th>
+                        <th className="px-4 py-3">Conta</th>
                         <th className="px-3 py-3 text-right whitespace-nowrap">Abertura Déb.</th>
                         <th className="px-3 py-3 text-right whitespace-nowrap">Abertura Créd.</th>
                         <th className="px-3 py-3 text-right whitespace-nowrap">Mov. Débito</th>
@@ -617,7 +770,7 @@ function RelatoriosInner() {
                         <th className="px-4 py-3 text-right whitespace-nowrap">Saldo Credor</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#ECE8DF]">
+                    <tbody className="divide-y divide-[#ECE8DF] dark:divide-[#1E293B]">
                       {trialData.rows.map((r: any) => {
                         const hasSubs =
                           trialBalanceMode === "razao" &&
@@ -627,19 +780,15 @@ function RelatoriosInner() {
                         return (
                           <React.Fragment key={r.accountId || r.code}>
                             <tr
-                              onClick={() => openAccountLedger(r.accountId)}
-                              className="hover:bg-[#FAF8F2]/70 cursor-pointer"
+                              onClick={() => openAccountMovements(r.accountId)}
+                              className="hover:bg-[#FAF8F2]/70 dark:hover:bg-[#1E293B]/60 cursor-pointer"
                             >
                               <td className="px-4 py-2.5">
                                 <div className="flex items-center gap-1.5">
                                   {hasSubs ? (
                                     <button
                                       type="button"
-                                      aria-label={
-                                        isExpanded
-                                          ? `Recolher subcontas de ${r.code}`
-                                          : `Expandir subcontas de ${r.code}`
-                                      }
+                                      aria-label={isExpanded ? `Recolher ${r.code}` : `Expandir ${r.code}`}
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setExpandedRazaoCodes((prev) => ({
@@ -647,7 +796,7 @@ function RelatoriosInner() {
                                           [r.code]: !prev[r.code],
                                         }));
                                       }}
-                                      className="p-0.5 rounded hover:bg-[#ECE8DF] text-[#5A6578] cursor-pointer shrink-0"
+                                      className="p-0.5 rounded hover:bg-[#ECE8DF] dark:hover:bg-[#334155] text-[#5A6578] cursor-pointer shrink-0"
                                     >
                                       {isExpanded ? (
                                         <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -660,105 +809,63 @@ function RelatoriosInner() {
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      openAccountLedger(r.accountId);
+                                      openAccountMovements(r.accountId);
                                     }}
-                                    className="text-left font-medium text-[#17243A] hover:text-[#0E8A73] cursor-pointer"
+                                    className="text-left font-medium text-[#17243A] dark:text-[#F1F5F9] hover:text-[#0E8A73] dark:hover:text-[#5EEAD4] cursor-pointer"
                                   >
-                                    <span className="font-mono font-semibold">{r.code}</span> —{" "}
-                                    {r.name}
+                                    <span className="font-mono font-semibold">{r.code}</span> — {r.name}
                                   </button>
-                                  {hasSubs ? (
-                                    <span className="ml-1 inline-flex items-center rounded-full bg-[#F1F3F4] px-2 py-0.5 text-[10px] font-medium text-[#5F6368] whitespace-nowrap">
-                                      {r.subaccountsCount ?? r.subaccounts.length}{" "}
-                                      {(r.subaccountsCount ?? r.subaccounts.length) === 1
-                                        ? "subconta"
-                                        : "subcontas"}
-                                    </span>
-                                  ) : null}
                                 </div>
                               </td>
-                              <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
-                                {r.openingDebitMinor > 0
-                                  ? formatKz(r.openingDebitMinor, { showCurrency: false })
-                                  : "—"}
+                              <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578] dark:text-[#94A3B8]">
+                                {r.openingDebitMinor > 0 ? formatKz(r.openingDebitMinor, { showCurrency: false }) : "—"}
                               </td>
-                              <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
-                                {r.openingCreditMinor > 0
-                                  ? formatKz(r.openingCreditMinor, { showCurrency: false })
-                                  : "—"}
+                              <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578] dark:text-[#94A3B8]">
+                                {r.openingCreditMinor > 0 ? formatKz(r.openingCreditMinor, { showCurrency: false }) : "—"}
                               </td>
                               <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                                {r.periodDebitMinor > 0
-                                  ? formatKz(r.periodDebitMinor, { showCurrency: false })
-                                  : "—"}
+                                {r.periodDebitMinor > 0 ? formatKz(r.periodDebitMinor, { showCurrency: false }) : "—"}
                               </td>
                               <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                                {r.periodCreditMinor > 0
-                                  ? formatKz(r.periodCreditMinor, { showCurrency: false })
-                                  : "—"}
+                                {r.periodCreditMinor > 0 ? formatKz(r.periodCreditMinor, { showCurrency: false }) : "—"}
                               </td>
                               <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
-                                {r.closingDebitMinor > 0
-                                  ? formatKz(r.closingDebitMinor, { showCurrency: false })
-                                  : "—"}
+                                {r.closingDebitMinor > 0 ? formatKz(r.closingDebitMinor, { showCurrency: false }) : "—"}
                               </td>
                               <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
-                                {r.closingCreditMinor > 0
-                                  ? formatKz(r.closingCreditMinor, { showCurrency: false })
-                                  : "—"}
+                                {r.closingCreditMinor > 0 ? formatKz(r.closingCreditMinor, { showCurrency: false }) : "—"}
                               </td>
                             </tr>
                             {hasSubs && isExpanded
                               ? r.subaccounts.map((sub: any) => (
                                   <tr
                                     key={sub.accountId}
-                                    onClick={() => openAccountLedger(sub.accountId)}
-                                    className="bg-[#FAF8F2]/60 hover:bg-[#FAF8F2] text-xs cursor-pointer"
+                                    onClick={() => openAccountMovements(sub.accountId)}
+                                    className="bg-[#FAF8F2]/60 dark:bg-[#0F172A]/60 hover:bg-[#FAF8F2] dark:hover:bg-[#1E293B] text-xs cursor-pointer"
                                   >
-                                    <td className="pl-11 pr-4 py-2 text-[#4A576B]">
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          openAccountLedger(sub.accountId);
-                                        }}
-                                        className="text-left hover:text-[#0E8A73] cursor-pointer"
-                                      >
-                                        <span className="font-mono font-medium text-[#17243A]">
-                                          {sub.code}
-                                        </span>{" "}
-                                        — {sub.name}
-                                      </button>
+                                    <td className="pl-11 pr-4 py-2 text-[#4A576B] dark:text-[#CBD5E1]">
+                                      <span className="font-mono font-medium text-[#17243A] dark:text-[#F1F5F9]">
+                                        {sub.code}
+                                      </span>{" "}
+                                      — {sub.name}
                                     </td>
-                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
-                                      {sub.openingDebitMinor > 0
-                                        ? formatKz(sub.openingDebitMinor, { showCurrency: false })
-                                        : "—"}
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                                      {sub.openingDebitMinor > 0 ? formatKz(sub.openingDebitMinor, { showCurrency: false }) : "—"}
                                     </td>
-                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
-                                      {sub.openingCreditMinor > 0
-                                        ? formatKz(sub.openingCreditMinor, { showCurrency: false })
-                                        : "—"}
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                                      {sub.openingCreditMinor > 0 ? formatKz(sub.openingCreditMinor, { showCurrency: false }) : "—"}
                                     </td>
-                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-[#4A576B]">
-                                      {sub.periodDebitMinor > 0
-                                        ? formatKz(sub.periodDebitMinor, { showCurrency: false })
-                                        : "—"}
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                                      {sub.periodDebitMinor > 0 ? formatKz(sub.periodDebitMinor, { showCurrency: false }) : "—"}
                                     </td>
-                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-[#4A576B]">
-                                      {sub.periodCreditMinor > 0
-                                        ? formatKz(sub.periodCreditMinor, { showCurrency: false })
-                                        : "—"}
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                                      {sub.periodCreditMinor > 0 ? formatKz(sub.periodCreditMinor, { showCurrency: false }) : "—"}
                                     </td>
-                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap text-[#17243A]">
-                                      {sub.closingDebitMinor > 0
-                                        ? formatKz(sub.closingDebitMinor, { showCurrency: false })
-                                        : "—"}
+                                    <td className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                                      {sub.closingDebitMinor > 0 ? formatKz(sub.closingDebitMinor, { showCurrency: false }) : "—"}
                                     </td>
-                                    <td className="px-4 py-2 text-right font-mono tabular-nums whitespace-nowrap text-[#17243A]">
-                                      {sub.closingCreditMinor > 0
-                                        ? formatKz(sub.closingCreditMinor, { showCurrency: false })
-                                        : "—"}
+                                    <td className="px-4 py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                                      {sub.closingCreditMinor > 0 ? formatKz(sub.closingCreditMinor, { showCurrency: false }) : "—"}
                                     </td>
                                   </tr>
                                 ))
@@ -767,10 +874,10 @@ function RelatoriosInner() {
                         );
                       })}
                     </tbody>
-                    <tfoot className="bg-[#FAF8F2] border-t border-[#E5E1D7] font-semibold">
+                    <tfoot className="bg-[#FAF8F2] dark:bg-[#0F172A] border-t border-[#E5E1D7] dark:border-[#2A3447] font-semibold">
                       <tr>
-                        <td className="px-4 py-3 text-xs uppercase text-[#5A6578] whitespace-nowrap">
-                          Totais (AOA / Kz)
+                        <td className="px-4 py-3 text-xs uppercase text-[#5A6578] dark:text-[#94A3B8] whitespace-nowrap">
+                          Totais (Kz)
                         </td>
                         <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                           {formatKz(trialData.totals.openingDebitMinor, { showCurrency: false })}
@@ -797,355 +904,438 @@ function RelatoriosInner() {
               </>
             )}
           </div>
-
-          {trialBalanceMode === "razao" &&
-          Array.isArray(trialData?.classSummary) &&
-          trialData.classSummary.length > 0 ? (
-            <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
-              <div className="px-5 py-3 border-b border-[#ECE8DF] flex items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-[#17243A]">
-                  Resumo por Classe (PGCA)
-                </h2>
-                <span className="text-[11px] text-[#5A6578]">
-                  Consolidação das Classes 1 a 8 (AOA / Kz)
-                </span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs sm:text-sm text-left">
-                  <thead className="bg-[#FAF8F2] text-[11px] uppercase text-[#5A6578] border-b border-[#ECE8DF]">
-                    <tr>
-                      <th className="px-4 py-2.5">Classe</th>
-                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Abertura Déb.</th>
-                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Abertura Créd.</th>
-                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Mov. Débito</th>
-                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Mov. Crédito</th>
-                      <th className="px-3 py-2.5 text-right whitespace-nowrap">Saldo Devedor</th>
-                      <th className="px-4 py-2.5 text-right whitespace-nowrap">Saldo Credor</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ECE8DF]">
-                    {trialData.classSummary.map((c: any) => (
-                      <tr key={c.classCode} className="hover:bg-[#FAF8F2]/60">
-                        <td className="px-4 py-2.5 font-medium text-[#17243A]">
-                          {c.classLabel}
-                          <span className="ml-2 text-[11px] font-normal text-[#5A6578]">
-                            ({c.accountsCount} {c.accountsCount === 1 ? "conta" : "contas"})
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
-                          {c.openingDebitMinor > 0
-                            ? formatKz(c.openingDebitMinor, { showCurrency: false })
-                            : "—"}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap text-[#5A6578]">
-                          {c.openingCreditMinor > 0
-                            ? formatKz(c.openingCreditMinor, { showCurrency: false })
-                            : "—"}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                          {c.periodDebitMinor > 0
-                            ? formatKz(c.periodDebitMinor, { showCurrency: false })
-                            : "—"}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                          {c.periodCreditMinor > 0
-                            ? formatKz(c.periodCreditMinor, { showCurrency: false })
-                            : "—"}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
-                          {c.closingDebitMinor > 0
-                            ? formatKz(c.closingDebitMinor, { showCurrency: false })
-                            : "—"}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
-                          {c.closingCreditMinor > 0
-                            ? formatKz(c.closingCreditMinor, { showCurrency: false })
-                            : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot className="bg-[#FAF8F2] border-t border-[#E5E1D7] font-semibold">
-                    <tr>
-                      <td className="px-4 py-2.5 text-xs uppercase text-[#5A6578] whitespace-nowrap">
-                        Totais (AOA / Kz)
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                        {formatKz(trialData.totals.openingDebitMinor, { showCurrency: false })}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                        {formatKz(trialData.totals.openingCreditMinor, { showCurrency: false })}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                        {formatKz(trialData.totals.periodDebitMinor, { showCurrency: false })}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                        {formatKz(trialData.totals.periodCreditMinor, { showCurrency: false })}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                        {formatKz(trialData.totals.closingDebitMinor, { showCurrency: false })}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                        {formatKz(trialData.totals.closingCreditMinor, { showCurrency: false })}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </div>
-          ) : null}
         </div>
       ) : null}
 
-      {/* CONTEÚDO: RAZÃO POR CONTA */}
-      {tab === "ledger" ? (
-        <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
-          {loading || !ledgerData || !ledgerData.account ? (
-            <div className="p-8 text-sm text-[#5A6578]">Seleccione uma conta para consultar o Razão...</div>
-          ) : (
-            <>
-              <div className="px-5 py-3.5 border-b border-[#ECE8DF] flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="font-mono font-semibold text-sm">{ledgerData.account.code}</span>{" "}
-                  <span className="font-semibold text-sm">{ledgerData.account.name}</span>
-                  {ledgerData.isAggregated ? (
-                    <span className="ml-2 inline-flex items-center rounded-full bg-[#EDF2FA] border border-[#D2E3FC] px-2 py-0.5 text-[11px] font-medium text-[#001D35]">
-                      Razão consolidado ({ledgerData.includedAccountsCount} contas)
-                    </span>
-                  ) : null}
-                  {ledgerData.periodName ? (
-                    <span className="text-xs text-[#5A6578] ml-2">· {ledgerData.periodName}</span>
-                  ) : null}
-                </div>
-                <div className="text-xs tabular-nums text-[#4A576B]">
-                  Saldo de abertura:{" "}
-                  <strong>{formatKz(ledgerData.opening.netMinor, { signed: true })}</strong> · Saldo
-                  final: <strong>{formatKz(ledgerData.totals.closingNetMinor, { signed: true })}</strong>
-                </div>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-[#FAF8F2] text-xs uppercase text-[#5A6578] border-b border-[#ECE8DF]">
-                    <tr>
-                      <th className="px-5 py-3">Data</th>
-                      <th className="px-4 py-3">Lançamento</th>
-                      <th className="px-4 py-3">Descrição</th>
-                      <th className="px-4 py-3">Doc. Origem</th>
-                      <th className="px-4 py-3 text-right whitespace-nowrap">Débito</th>
-                      <th className="px-4 py-3 text-right whitespace-nowrap">Crédito</th>
-                      <th className="px-5 py-3 text-right whitespace-nowrap">Saldo Acum.</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ECE8DF]">
-                    <tr className="bg-[#FAF8F2]/50 text-xs italic text-[#5A6578]">
-                      <td colSpan={4} className="px-5 py-2.5">
-                        Saldo de abertura
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                        {ledgerData.opening.debitMinor > 0 ? formatKz(ledgerData.opening.debitMinor) : "—"}
-                      </td>
-                      <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                        {ledgerData.opening.creditMinor > 0 ? formatKz(ledgerData.opening.creditMinor) : "—"}
-                      </td>
-                      <td className="px-5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
-                        {formatKz(ledgerData.opening.netMinor)}
-                      </td>
-                    </tr>
-                    {ledgerData.movements.map((m: any) => (
-                      <tr key={m.lineId} className="hover:bg-[#FAF8F2]/60">
-                        <td className="px-5 py-2.5 text-xs whitespace-nowrap">
-                          {formatDateAO(m.entryDate)}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <Link
-                            href={`/lancamentos/${m.entryId}`}
-                            className="font-mono text-xs font-semibold text-[#0E8A73] hover:underline"
-                          >
-                            #{m.entryNumber} ({m.journalCode})
-                          </Link>
-                        </td>
-                        <td className="px-4 py-2.5 text-[#17243A]">
-                          {ledgerData.isAggregated && m.accountCode ? (
-                            <span className="mr-1.5 inline-flex items-center rounded bg-[#FAF8F2] border border-[#E5E1D7] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#4A576B]">
-                              {m.accountCode}
-                            </span>
-                          ) : null}
-                          {m.lineDescription}
-                        </td>
-                        <td className="px-4 py-2.5 text-xs text-[#5A6578]">
-                          {m.sourceDocumentNumber ? (
-                            <Link
-                              href={`/documentos?companyId=${companyId}&search=${encodeURIComponent(m.sourceDocumentNumber)}`}
-                              className="hover:underline"
-                            >
-                              {m.sourceDocumentType} {m.sourceDocumentNumber}
-                            </Link>
-                          ) : (
-                            "—"
-                          )}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                          {m.debitMinor > 0 ? formatKz(m.debitMinor) : "—"}
-                        </td>
-                        <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                          {m.creditMinor > 0 ? formatKz(m.creditMinor) : "—"}
-                        </td>
-                        <td className="px-5 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
-                          {formatKz(m.runningBalanceMinor)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </div>
+      {/* 2. DEMONSTRAÇÕES FINANCEIRAS (Balanço, DR, Fluxo de Caixa, Capital Próprio e Notas às Contas) */}
+      {tab === "demonstracoes" && companyId ? (
+        <FinancialStatementsPanel
+          companyId={companyId}
+          periodId={periodId}
+          initialKind={urlKind}
+          hideExportToolbar
+          onExportItemsChange={handleFsExportItemsChange}
+          onDrillDownAccount={(accId) => openAccountMovements(accId)}
+        />
       ) : null}
 
-      {/* CONTEÚDO: DIÁRIO */}
-      {tab === "journal" ? (
-        <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-x-auto">
-          {loading || !journalData ? (
-            <div className="p-8 text-sm text-[#5A6578]">A carregar diário...</div>
-          ) : journalData.rows?.length === 0 ? (
-            <div className="p-8 text-sm text-[#5A6578]">Sem linhas publicadas neste filtro.</div>
-          ) : (
-            <table className="w-full text-sm text-left">
-              <thead className="bg-[#FAF8F2] text-xs uppercase text-[#5A6578] border-b border-[#ECE8DF]">
-                <tr>
-                  <th className="px-4 py-3">Data</th>
-                  <th className="px-3 py-3">Lanç.</th>
-                  <th className="px-3 py-3">Conta</th>
-                  <th className="px-3 py-3">Descrição</th>
-                  <th className="px-3 py-3">Estado</th>
-                  <th className="px-3 py-3 text-right whitespace-nowrap">Débito</th>
-                  <th className="px-4 py-3 text-right whitespace-nowrap">Crédito</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ECE8DF]">
-                {journalData.rows.map((r: any) => (
-                  <tr key={r.lineId} className="hover:bg-[#FAF8F2]/60">
-                    <td className="px-4 py-2.5 text-xs whitespace-nowrap">
-                      {formatDateAO(r.entryDate)}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <Link
-                        href={`/lancamentos/${r.entryId}`}
-                        className="font-mono text-xs font-semibold text-[#0E8A73] hover:underline"
-                      >
-                        #{r.entryNumber}
-                      </Link>
-                    </td>
-                    <td className="px-3 py-2.5 text-xs">
-                      <span className="font-mono font-semibold">{r.accountCode}</span> —{" "}
-                      {r.accountName}
-                    </td>
-                    <td className="px-3 py-2.5 text-xs text-[#4A576B]">{r.lineDescription}</td>
-                    <td className="px-3 py-2.5">
-                      <StatusBadge status={r.entryStatus} />
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                      {r.debitMinor > 0 ? formatKz(r.debitMinor) : "—"}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                      {r.creditMinor > 0 ? formatKz(r.creditMinor) : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot className="bg-[#FAF8F2] border-t border-[#E5E1D7] font-semibold">
-                <tr>
-                  <td colSpan={5} className="px-4 py-3 text-right text-xs uppercase text-[#5A6578]">
-                    Totais do Diário
-                  </td>
-                  <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
-                    {formatKz(journalData.totals.totalDebitMinor)}
-                  </td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
-                    {formatKz(journalData.totals.totalCreditMinor)}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          )}
-        </div>
-      ) : null}
-
-      {/* CONTEÚDO: SAF-T (AO) XML */}
-      {tab === "saft" ? (
-        <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base font-semibold text-[#17243A] flex items-center gap-2">
-                <FileCode2 className="h-5 w-5 text-[#16B89A]" />
-                Exportação SAF-T (AO) v1.01_01 — Portal do Contribuinte AGT
-              </h2>
-              <p className="text-xs text-[#5A6578] mt-0.5">
-                Esquema <code className="font-mono">urn:OECD:StandardAuditFile-Tax:AO_1.01_01</code>{" "}
-                (Contabilidade — Tipo C) com Plano de Contas PGC, saldos de abertura/fecho e
-                lançamentos publicados.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="number"
-                aria-label="Exercício fiscal"
-                value={saftYear}
-                onChange={(e) => setSaftYear(e.target.value)}
-                className="w-24 rounded-lg border border-[#D8D3C8] px-2.5 py-2 text-xs font-mono"
-              />
-              {saftData?.ok ? (
-                <a
-                  href={`/api/reports/saft?companyId=${companyId}&mode=download&fiscalYear=${saftYear}${
-                    periodId ? `&periodId=${periodId}` : ""
+      {/* 3. DIÁRIO E RAZÃO */}
+      {tab === "diario-razao" ? (
+        <div className="space-y-4">
+          <div className="no-print rounded-xl border border-[#E5E1D7] dark:border-[#2A3447] bg-white dark:bg-[#111827] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-lg border border-[#DCD6C8] dark:border-[#334155] p-0.5 bg-[#FAF8F2] dark:bg-[#0F172A] text-xs">
+                <button
+                  type="button"
+                  onClick={() => setJournalSubview("diario")}
+                  className={`rounded-md px-3 py-1.5 font-medium cursor-pointer transition-colors ${
+                    journalSubview === "diario"
+                      ? "bg-white dark:bg-[#1E293B] text-[#17243A] dark:text-[#F1F5F9] shadow-xs"
+                      : "text-[#5A6578] dark:text-[#94A3B8]"
                   }`}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0E8A73] hover:bg-[#0B715E] px-4 py-2 text-xs font-semibold text-white"
                 >
-                  <Download className="h-4 w-4" /> Descarregar SAF-T (.xml)
-                </a>
+                  Lançamentos detalhados
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setJournalSubview("conta")}
+                  className={`rounded-md px-3 py-1.5 font-medium cursor-pointer transition-colors ${
+                    journalSubview === "conta"
+                      ? "bg-white dark:bg-[#1E293B] text-[#17243A] dark:text-[#F1F5F9] shadow-xs"
+                      : "text-[#5A6578] dark:text-[#94A3B8]"
+                  }`}
+                >
+                  Extracto por conta
+                </button>
+              </div>
+              <span className="text-[11px] text-[#5F6368] dark:text-[#94A3B8]">
+                Clique num lançamento para abrir o documento de origem.
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+              <div>
+                <label htmlFor="dr-account" className="block font-medium text-slate-700 dark:text-[#CBD5E1] mb-1">
+                  Conta
+                </label>
+                <select
+                  id="dr-account"
+                  value={journalSubview === "conta" ? ledgerAccountId : journalAccountId}
+                  onChange={(e) =>
+                    journalSubview === "conta"
+                      ? setLedgerAccountId(e.target.value)
+                      : setJournalAccountId(e.target.value)
+                  }
+                  className="w-full rounded-lg border border-[#E5E1D7] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-2.5 py-2"
+                >
+                  {journalSubview === "diario" ? <option value="">Todas as contas</option> : null}
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.code} — {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="dr-search" className="block font-medium text-slate-700 dark:text-[#CBD5E1] mb-1">
+                  Pesquisar conta ou texto
+                </label>
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-[#5F6368] absolute left-2.5 top-2.5" aria-hidden="true" />
+                  <input
+                    id="dr-search"
+                    type="text"
+                    placeholder="Ex.: 34.5.6.1, IVA..."
+                    value={searchAccountText}
+                    onChange={(e) => setSearchAccountText(e.target.value)}
+                    className="w-full rounded-lg border border-[#E5E1D7] dark:border-[#334155] bg-white dark:bg-[#0F172A] pl-8 pr-2.5 py-2"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="dr-from" className="block font-medium text-slate-700 dark:text-[#CBD5E1] mb-1">
+                  Data de
+                </label>
+                <input
+                  id="dr-from"
+                  type="date"
+                  value={searchDateFrom}
+                  onChange={(e) => setSearchDateFrom(e.target.value)}
+                  className="w-full rounded-lg border border-[#E5E1D7] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-2.5 py-2"
+                />
+              </div>
+              <div>
+                <label htmlFor="dr-to" className="block font-medium text-slate-700 dark:text-[#CBD5E1] mb-1">
+                  Data até
+                </label>
+                <input
+                  id="dr-to"
+                  type="date"
+                  value={searchDateTo}
+                  onChange={(e) => setSearchDateTo(e.target.value)}
+                  className="w-full rounded-lg border border-[#E5E1D7] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-2.5 py-2"
+                />
+              </div>
+              <div>
+                <label htmlFor="dr-amount" className="block font-medium text-slate-700 dark:text-[#CBD5E1] mb-1">
+                  Valor exacto (Kz)
+                </label>
+                <input
+                  id="dr-amount"
+                  type="text"
+                  placeholder="Ex.: 140000"
+                  value={searchAmountKz}
+                  onChange={(e) => setSearchAmountKz(e.target.value)}
+                  className="w-full rounded-lg border border-[#E5E1D7] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-2.5 py-2 font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <label htmlFor="dr-journal" className="text-[#5F6368] dark:text-[#94A3B8]">
+                  Diário:
+                </label>
+                <select
+                  id="dr-journal"
+                  value={journalId}
+                  onChange={(e) => setJournalId(e.target.value)}
+                  className="rounded-lg border border-[#E5E1D7] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-2.5 py-1.5"
+                >
+                  <option value="">Todos os diários</option>
+                  {journals.map((j) => (
+                    <option key={j.id} value={j.id}>
+                      {j.code} — {j.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {(searchAccountText || searchDateFrom || searchDateTo || searchAmountKz) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchAccountText("");
+                    setSearchDateFrom("");
+                    setSearchDateTo("");
+                    setSearchAmountKz("");
+                  }}
+                  className="text-[#1A73E8] hover:underline font-medium cursor-pointer"
+                >
+                  Limpar filtros de pesquisa
+                </button>
               ) : null}
             </div>
           </div>
 
+          {journalSubview === "conta" ? (
+            <div className="rounded-xl border border-[#E5E1D7] dark:border-[#2A3447] bg-white dark:bg-[#111827] overflow-hidden">
+              {loading || !ledgerData || !ledgerData.account ? (
+                <div className="p-8 text-sm text-[#5A6578] dark:text-[#94A3B8]">A carregar…</div>
+              ) : (
+                <>
+                  <div className="px-5 py-3.5 border-b border-[#ECE8DF] dark:border-[#1E293B] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <span className="font-mono font-semibold text-sm">{ledgerData.account.code}</span>{" "}
+                      <span className="font-semibold text-sm">{ledgerData.account.name}</span>
+                      {ledgerData.periodName ? (
+                        <span className="text-[#5A6578] dark:text-[#94A3B8] ml-2">· {ledgerData.periodName}</span>
+                      ) : null}
+                    </div>
+                    <div className="tabular-nums text-[#4A576B] dark:text-[#CBD5E1]">
+                      Abertura: <strong>{formatKz(ledgerData.opening.netMinor, { signed: true })}</strong> · Final:{" "}
+                      <strong>{formatKz(ledgerData.totals.closingNetMinor, { signed: true })}</strong>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="bg-[#FAF8F2] dark:bg-[#0F172A] text-xs uppercase text-[#5A6578] dark:text-[#94A3B8] border-b border-[#ECE8DF] dark:border-[#1E293B]">
+                        <tr>
+                          <th className="px-4 py-3">Data</th>
+                          <th className="px-3 py-3">Lançamento</th>
+                          <th className="px-3 py-3">Descrição</th>
+                          <th className="px-3 py-3">Documento de origem</th>
+                          <th className="px-3 py-3 text-right whitespace-nowrap">Débito</th>
+                          <th className="px-3 py-3 text-right whitespace-nowrap">Crédito</th>
+                          <th className="px-4 py-3 text-right whitespace-nowrap">Saldo</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#ECE8DF] dark:divide-[#1E293B]">
+                        <tr className="bg-[#FAF8F2]/50 dark:bg-[#0F172A]/50 text-xs italic text-[#5A6578]">
+                          <td colSpan={4} className="px-4 py-2.5">
+                            Saldo de abertura
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                            {ledgerData.opening.debitMinor > 0 ? formatKz(ledgerData.opening.debitMinor) : "—"}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                            {ledgerData.opening.creditMinor > 0 ? formatKz(ledgerData.opening.creditMinor) : "—"}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
+                            {formatKz(ledgerData.opening.netMinor)}
+                          </td>
+                        </tr>
+                        {filteredLedgerMovements.map((m: any) => {
+                          const targetHref = m.sourceDocumentNumber
+                            ? `/documentos?companyId=${companyId}&search=${encodeURIComponent(m.sourceDocumentNumber)}`
+                            : `/lancamentos/${m.entryId}`;
+                          return (
+                            <tr
+                              key={m.lineId}
+                              onClick={() => router.push(targetHref)}
+                              className="hover:bg-[#FAF8F2]/60 dark:hover:bg-[#1E293B]/60 cursor-pointer"
+                            >
+                              <td className="px-4 py-2.5 text-xs whitespace-nowrap">{formatDateAO(m.entryDate)}</td>
+                              <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                                <Link
+                                  href={`/lancamentos/${m.entryId}`}
+                                  className="font-mono text-xs font-semibold text-[#0E8A73] dark:text-[#5EEAD4] hover:underline"
+                                >
+                                  #{m.entryNumber} ({m.journalCode})
+                                </Link>
+                              </td>
+                              <td className="px-3 py-2.5 text-xs">{m.lineDescription}</td>
+                              <td className="px-3 py-2.5 text-xs" onClick={(e) => e.stopPropagation()}>
+                                {m.sourceDocumentNumber ? (
+                                  <Link
+                                    href={`/documentos?companyId=${companyId}&search=${encodeURIComponent(m.sourceDocumentNumber)}`}
+                                    className="inline-flex items-center gap-1 text-[#1A73E8] dark:text-[#60A5FA] hover:underline font-medium"
+                                  >
+                                    {m.sourceDocumentType} {m.sourceDocumentNumber}
+                                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                  </Link>
+                                ) : (
+                                  <span className="text-[#94A3B8]">—</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                {m.debitMinor > 0 ? formatKz(m.debitMinor) : "—"}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                                {m.creditMinor > 0 ? formatKz(m.creditMinor) : "—"}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap font-semibold">
+                                {formatKz(m.runningBalanceMinor)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-[#E5E1D7] dark:border-[#2A3447] bg-white dark:bg-[#111827] overflow-x-auto">
+              {loading || !journalData ? (
+                <div className="p-8 text-sm text-[#5A6578] dark:text-[#94A3B8]">A carregar…</div>
+              ) : filteredJournalRows.length === 0 ? (
+                <div className="p-8 text-sm text-[#5A6578] dark:text-[#94A3B8]">
+                  Nenhum lançamento corresponde aos filtros seleccionados.
+                </div>
+              ) : (
+                <table className="w-full text-sm text-left">
+                  <thead className="bg-[#FAF8F2] dark:bg-[#0F172A] text-xs uppercase text-[#5A6578] dark:text-[#94A3B8] border-b border-[#ECE8DF] dark:border-[#1E293B]">
+                    <tr>
+                      <th className="px-4 py-3">Data</th>
+                      <th className="px-3 py-3">Lanç.</th>
+                      <th className="px-3 py-3">Conta</th>
+                      <th className="px-3 py-3">Descrição</th>
+                      <th className="px-3 py-3">Documento de origem</th>
+                      <th className="px-3 py-3">Estado</th>
+                      <th className="px-3 py-3 text-right whitespace-nowrap">Débito</th>
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Crédito</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ECE8DF] dark:divide-[#1E293B]">
+                    {filteredJournalRows.map((r: any) => {
+                      const targetHref = r.sourceDocumentNumber
+                        ? `/documentos?companyId=${companyId}&search=${encodeURIComponent(r.sourceDocumentNumber)}`
+                        : `/lancamentos/${r.entryId}`;
+                      return (
+                        <tr
+                          key={r.lineId}
+                          onClick={() => router.push(targetHref)}
+                          className="hover:bg-[#FAF8F2]/60 dark:hover:bg-[#1E293B]/60 cursor-pointer"
+                        >
+                          <td className="px-4 py-2.5 text-xs whitespace-nowrap">{formatDateAO(r.entryDate)}</td>
+                          <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                            <Link
+                              href={`/lancamentos/${r.entryId}`}
+                              className="font-mono text-xs font-semibold text-[#0E8A73] dark:text-[#5EEAD4] hover:underline"
+                            >
+                              #{r.entryNumber}
+                            </Link>
+                          </td>
+                          <td className="px-3 py-2.5 text-xs">
+                            <span className="font-mono font-semibold">{r.accountCode}</span> — {r.accountName}
+                          </td>
+                          <td className="px-3 py-2.5 text-xs text-[#4A576B] dark:text-[#CBD5E1]">
+                            {r.lineDescription}
+                          </td>
+                          <td className="px-3 py-2.5 text-xs" onClick={(e) => e.stopPropagation()}>
+                            {r.sourceDocumentNumber ? (
+                              <Link
+                                href={`/documentos?companyId=${companyId}&search=${encodeURIComponent(r.sourceDocumentNumber)}`}
+                                className="inline-flex items-center gap-1 text-[#1A73E8] dark:text-[#60A5FA] hover:underline font-medium"
+                              >
+                                {r.sourceDocumentType} {r.sourceDocumentNumber}
+                                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                              </Link>
+                            ) : (
+                              <span className="text-[#94A3B8]">—</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <StatusBadge status={r.entryStatus} />
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                            {r.debitMinor > 0 ? formatKz(r.debitMinor) : "—"}
+                          </td>
+                          <td className="px-4 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                            {r.creditMinor > 0 ? formatKz(r.creditMinor) : "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className="bg-[#FAF8F2] dark:bg-[#0F172A] border-t border-[#E5E1D7] dark:border-[#2A3447] font-semibold">
+                    <tr>
+                      <td colSpan={6} className="px-4 py-3 text-right text-xs uppercase text-[#5A6578] dark:text-[#94A3B8]">
+                        Totais
+                      </td>
+                      <td className="px-3 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        {formatKz(filteredJournalRows.reduce((s, r) => s + Number(r.debitMinor), 0))}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        {formatKz(filteredJournalRows.reduce((s, r) => s + Number(r.creditMinor), 0))}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              )}
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {/* 4. ENTREGAS À AGT */}
+      {tab === "entregas-agt" ? (
+        <div className="rounded-xl border border-[#E5E1D7] dark:border-[#2A3447] bg-white dark:bg-[#111827] p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-[#17243A] dark:text-[#F1F5F9] flex items-center gap-2">
+                <FileCode2 className="h-5 w-5 text-[#16B89A]" aria-hidden="true" />
+                Ficheiro SAF-T (AO) para entrega à AGT
+              </h2>
+              <p className="text-xs text-[#5A6578] dark:text-[#94A3B8] mt-0.5">
+                Gere, valide e exporte o ficheiro oficial de contabilidade para submissão no Portal do Contribuinte.
+              </p>
+            </div>
+            <Link
+              href={`/escritorio?tab=calendario${companyId ? `&companyId=${companyId}` : ""}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#DCD6C8] dark:border-[#334155] bg-white dark:bg-[#0F172A] px-3.5 py-2 text-xs font-medium text-[#17243A] dark:text-[#E2E8F0] hover:bg-[#FAF8F2] dark:hover:bg-[#1E293B] whitespace-nowrap self-start"
+            >
+              <Calendar className="h-3.5 w-3.5 text-[#1A73E8]" aria-hidden="true" />
+              Abrir Calendário Fiscal
+            </Link>
+          </div>
+
           {loading || !saftData ? (
-            <div className="text-xs text-[#5A6578]">A validar estrutura SAF-T (AO)...</div>
+            <div className="text-sm text-[#5A6578] dark:text-[#94A3B8] py-4">A carregar…</div>
           ) : (
             <div className="space-y-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold ${
+                    saftData.ok
+                      ? "bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-300"
+                      : "bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 text-rose-900 dark:text-rose-300"
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {saftData.ok
+                    ? "Validado — pronto a exportar no botão Exportar"
+                    : "Com erros que impedem a exportação"}
+                </span>
+              </div>
+
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                <div className="rounded-lg bg-[#FAF8F2] p-3">
-                  <div className="text-[#5A6578]">Intervalo</div>
-                  <div className="font-semibold text-[#17243A]">
+                <div className="rounded-lg bg-[#FAF8F2] dark:bg-[#0F172A] p-3">
+                  <div className="text-[#5A6578] dark:text-[#94A3B8]">Intervalo</div>
+                  <div className="font-semibold text-[#17243A] dark:text-[#F1F5F9]">
                     {formatDateAO(saftData.summary.startDate)} → {formatDateAO(saftData.summary.endDate)}
                   </div>
                 </div>
-                <div className="rounded-lg bg-[#FAF8F2] p-3">
-                  <div className="text-[#5A6578]">Contas / Terceiros</div>
-                  <div className="font-semibold text-[#17243A]">
+                <div className="rounded-lg bg-[#FAF8F2] dark:bg-[#0F172A] p-3">
+                  <div className="text-[#5A6578] dark:text-[#94A3B8]">Contas / Terceiros</div>
+                  <div className="font-semibold text-[#17243A] dark:text-[#F1F5F9]">
                     {saftData.summary.accountsCount} / {(saftData.summary.customersCount ?? 0) + (saftData.summary.suppliersCount ?? 0)}
                   </div>
                 </div>
-                <div className="rounded-lg bg-[#FAF8F2] p-3">
-                  <div className="text-[#5A6578]">Lançamentos</div>
-                  <div className="font-semibold text-[#17243A]">{saftData.summary.entriesCount}</div>
+                <div className="rounded-lg bg-[#FAF8F2] dark:bg-[#0F172A] p-3">
+                  <div className="text-[#5A6578] dark:text-[#94A3B8]">Lançamentos</div>
+                  <div className="font-semibold text-[#17243A] dark:text-[#F1F5F9]">
+                    {saftData.summary.entriesCount}
+                  </div>
                 </div>
-                <div className="rounded-lg bg-[#FAF8F2] p-3">
-                  <div className="text-[#5A6578]">Total Débito / Crédito</div>
-                  <div className="font-semibold text-[#17243A]">
+                <div className="rounded-lg bg-[#FAF8F2] dark:bg-[#0F172A] p-3">
+                  <div className="text-[#5A6578] dark:text-[#94A3B8]">Total Débito / Crédito</div>
+                  <div className="font-semibold text-[#17243A] dark:text-[#F1F5F9]">
                     {formatKz(saftData.summary.totalDebitMinor)}
                   </div>
                 </div>
-                <div className="rounded-lg bg-[#FAF8F2] p-3">
-                  <div className="text-[#5A6578]">N.º Validação AGT</div>
-                  <div className="font-mono font-semibold text-[#17243A]">
+                <div className="rounded-lg bg-[#FAF8F2] dark:bg-[#0F172A] p-3">
+                  <div className="text-[#5A6578] dark:text-[#94A3B8]">N.º Validação AGT</div>
+                  <div className="font-mono font-semibold text-[#17243A] dark:text-[#F1F5F9]">
                     {saftData.summary.softwareValidationNumber}
                   </div>
                 </div>
               </div>
 
               {saftData.errors?.length > 0 ? (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-900 space-y-1">
-                  <div className="font-semibold">Erros estruturais que impedem a exportação:</div>
+                <div className="rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 p-3 text-rose-900 dark:text-rose-200 space-y-1">
+                  <div className="font-semibold">Erros a corrigir antes de exportar:</div>
                   <ul className="list-disc pl-5">
                     {saftData.errors.map((e: string, i: number) => (
                       <li key={i}>{e}</li>
@@ -1155,7 +1345,7 @@ function RelatoriosInner() {
               ) : null}
 
               {saftData.warnings?.length > 0 ? (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950 space-y-1">
+                <div className="rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3 text-amber-950 dark:text-amber-200 space-y-1">
                   <div className="font-semibold">Avisos antes de submeter no Portal do Contribuinte:</div>
                   <ul className="list-disc pl-5">
                     {saftData.warnings.map((w: string, i: number) => (
@@ -1164,119 +1354,69 @@ function RelatoriosInner() {
                   </ul>
                 </div>
               ) : null}
-
-              <p className="text-[11px] text-[#5A6578]">{saftData.complianceNote}</p>
             </div>
           )}
         </div>
       ) : null}
 
-      {/* CONTEÚDO: MÉTRICAS DE PILOTO (FASE 4) */}
-      {tab === "telemetry" ? (
-        <div className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-4">
-          <div className="flex items-center gap-2 text-base font-semibold text-[#17243A]">
-            <Gauge className="h-5 w-5 text-[#16B89A]" />
-            Telemetria de produtividade de piloto (últimos 30 dias — sem dados sensíveis)
-          </div>
-          {loading || !telemetryData ? (
-            <div className="text-xs text-[#5A6578]">A carregar métricas medidas...</div>
-          ) : (
-            <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="rounded-lg bg-[#FAF8F2] p-3">
-                  <div className="text-[#5A6578]">Eventos medidos / Empresas</div>
-                  <div className="text-lg font-bold text-[#17243A]">
-                    {telemetryData.sample.totalEvents} / {telemetryData.sample.companiesObserved}
-                  </div>
-                </div>
-                <div className="rounded-lg bg-[#FAF8F2] p-3">
-                  <div className="text-[#5A6578]">Docs em lote (média ms)</div>
-                  <div className="text-lg font-bold text-[#17243A]">
-                    {telemetryData.metrics.batchDocumentsProcessed} (
-                    {telemetryData.metrics.batchImportAvgMs ?? "—"} ms)
-                  </div>
-                </div>
-                <div className="rounded-lg bg-[#FAF8F2] p-3">
-                  <div className="text-[#5A6578]">Taxa aceitação sugestões</div>
-                  <div className="text-lg font-bold text-[#17243A]">
-                    {telemetryData.metrics.suggestionAcceptanceRatePct !== null
-                      ? `${telemetryData.metrics.suggestionAcceptanceRatePct}%`
-                      : "Sem amostra"}
-                  </div>
-                </div>
-                <div className="rounded-lg bg-[#FAF8F2] p-3">
-                  <div className="text-[#5A6578]">Duplicados detectados / SAF-T</div>
-                  <div className="text-lg font-bold text-[#17243A]">
-                    {telemetryData.metrics.duplicatesCaught} /{" "}
-                    {telemetryData.metrics.saftExportsCount}
-                  </div>
-                </div>
-              </div>
-              <p className="text-[11px] text-[#5A6578]">{telemetryData.methodologyNote}</p>
-            </div>
-          )}
-        </div>
+      {/* 5. NORMAS IAS/IFRS */}
+      {tab === "normas-ifrs" && companyId ? (
+        <IfrsAngolaPanel companyId={companyId} periodId={periodId} hideExportToolbar />
       ) : null}
 
-      {/* CONTEÚDO: DEMONSTRAÇÕES FINANCEIRAS PGCA & NOTAS AUTOMÁTICAS */}
-      {tab === "financial-statements" && companyId ? (
-        <FinancialStatementsPanel
-          companyId={companyId}
-          periodId={periodId}
-          initialKind={urlKind}
-          onDrillDownAccount={(accId) => {
-            setLedgerAccountId(accId);
-            setTab("ledger");
-          }}
-        />
-      ) : null}
-
-      {/* CONTEÚDO: FLUXO DE CAIXA DEDICADO (DIRECTO & INDIRECTO) */}
-      {tab === "cash-flow" && companyId ? (
-        <FinancialStatementsPanel
-          companyId={companyId}
-          periodId={periodId}
-          initialKind="cash_flow_direct"
-          lockedCashFlowView
-          onDrillDownAccount={(accId) => {
-            openAccountLedger(accId);
-          }}
-        />
-      ) : null}
-
-      {/* CONTEÚDO: NORMAS INTERNACIONAIS (IAS/IFRS) NA CONTABILIDADE ANGOLANA */}
-      {tab === "ifrs" && companyId ? (
-        <IfrsAngolaPanel companyId={companyId} periodId={periodId} />
-      ) : null}
-
-      {/* CONTEÚDO: AUDITORIA */}
-      {tab === "audit" ? (
-        <div className="rounded-xl border border-[#E5E1D7] bg-white overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#ECE8DF] flex items-center gap-2 text-sm font-semibold">
-            <History className="h-4 w-4 text-[#16B89A]" />
-            Registo imutável de auditoria (sem segredos ou palavras-passe)
+      {/* 6. HISTÓRICO DE ALTERAÇÕES */}
+      {tab === "historico" ? (
+        <div className="rounded-xl border border-[#E5E1D7] dark:border-[#2A3447] bg-white dark:bg-[#111827] overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#ECE8DF] dark:border-[#1E293B] flex items-center gap-2 text-sm font-semibold text-[#17243A] dark:text-[#F1F5F9]">
+            <History className="h-4 w-4 text-[#16B89A]" aria-hidden="true" />
+            Histórico de alterações
           </div>
           {loading ? (
-            <div className="p-8 text-sm text-[#5A6578]">A carregar auditoria...</div>
+            <div className="p-8 text-sm text-[#5A6578] dark:text-[#94A3B8]">A carregar…</div>
           ) : auditLogs.length === 0 ? (
-            <div className="p-8 text-sm text-[#5A6578]">Sem eventos registados.</div>
+            <div className="p-8 text-sm text-[#5A6578] dark:text-[#94A3B8]">
+              Sem alterações registadas para esta selecção.
+            </div>
           ) : (
-            <ul className="divide-y divide-[#ECE8DF]">
-              {auditLogs.map((a) => (
-                <li key={a.id} className="px-5 py-3.5 text-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-medium text-[#17243A]">{a.summary}</span>
-                    <span className="font-mono text-[11px] rounded bg-[#FAF8F2] border border-[#E5E1D7] px-2 py-0.5 text-[#5A6578]">
-                      {a.action}
-                    </span>
-                  </div>
-                  <div className="text-xs text-[#5A6578] mt-1">
-                    Por <strong>{a.actorName}</strong> em {formatDateTimeAO(a.createdAt)} · Entidade{" "}
-                    <code>{a.entityType}</code>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs sm:text-sm text-left">
+                <thead className="bg-[#FAF8F2] dark:bg-[#0F172A] text-[11px] uppercase text-[#5A6578] dark:text-[#94A3B8] border-b border-[#ECE8DF] dark:border-[#1E293B]">
+                  <tr>
+                    <th className="px-4 py-3">Acção</th>
+                    <th className="px-4 py-3">Descrição</th>
+                    <th className="px-4 py-3">Empresa</th>
+                    <th className="px-4 py-3">Utilizador</th>
+                    <th className="px-4 py-3 whitespace-nowrap">Data e hora</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ECE8DF] dark:divide-[#1E293B]">
+                  {auditLogs.map((a) => (
+                    <tr key={a.id} className="hover:bg-[#FAF8F2]/60 dark:hover:bg-[#1E293B]/60">
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className="inline-flex items-center rounded-full bg-[#F1F5F9] dark:bg-[#1E293B] border border-[#E2E8F0] dark:border-[#334155] px-2.5 py-0.5 text-[11px] font-medium text-[#17243A] dark:text-[#E2E8F0]">
+                          {formatAuditActionLabel(a.action)}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-[#17243A] dark:text-[#F1F5F9]">
+                        <div>{sanitizeAuditSummary(a.summary)}</div>
+                        <div className="text-[11px] text-[#5F6368] dark:text-[#94A3B8]">
+                          Área: {formatAuditEntityLabel(a.entityType)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-[#4A576B] dark:text-[#CBD5E1] whitespace-nowrap">
+                        {a.companyId ? companyNameById.get(a.companyId) ?? "Empresa" : "Escritório"}
+                      </td>
+                      <td className="px-4 py-3 text-xs font-medium text-[#17243A] dark:text-[#E2E8F0] whitespace-nowrap">
+                        {a.actorName || "Utilizador"}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-[#5A6578] dark:text-[#94A3B8] whitespace-nowrap tabular-nums">
+                        {formatDateTimeAO(a.createdAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       ) : null}
@@ -1286,7 +1426,7 @@ function RelatoriosInner() {
 
 export default function RelatoriosPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-sm text-[#5A6578]">A carregar relatórios...</div>}>
+    <Suspense fallback={<div className="p-6 text-sm text-[#5A6578] dark:text-[#94A3B8]">A carregar…</div>}>
       <RelatoriosInner />
     </Suspense>
   );

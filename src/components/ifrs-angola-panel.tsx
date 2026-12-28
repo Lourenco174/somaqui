@@ -19,6 +19,7 @@ interface Props {
   periodId?: string;
   fiscalYear?: number;
   unit?: "AOA" | "THOUSANDS";
+  hideExportToolbar?: boolean;
 }
 
 type StdFilter = "ALL" | "APPLICABLE" | "NEEDS_ACTION" | "IAS29";
@@ -50,6 +51,7 @@ export function IfrsAngolaPanel({
   periodId,
   fiscalYear,
   unit = "AOA",
+  hideExportToolbar = false,
 }: Props) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
@@ -127,9 +129,9 @@ export function IfrsAngolaPanel({
 
   if (loading && !data) {
     return (
-      <div className="rounded-2xl border border-[#E0E3EB] bg-white p-10 text-center text-sm text-[#444746] flex items-center justify-center gap-2">
+      <div className="rounded-2xl border border-[#E0E3EB] dark:border-[#2A3447] bg-white dark:bg-[#141B29] p-10 text-center text-sm text-[#444746] dark:text-[#94A3B8] flex items-center justify-center gap-2">
         <RefreshCw className="h-4 w-4 animate-spin text-[#0B57D0]" />
-        A calcular convergência PGCA (Decreto n.º 82/01) → IAS/IFRS...
+        A carregar…
       </div>
     );
   }
@@ -147,50 +149,52 @@ export function IfrsAngolaPanel({
   return (
     <div className="space-y-5">
       {/* Cabeçalho & Exportações */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E0E3EB] bg-[#F8FAFD] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E0E3EB] dark:border-[#2A3447] bg-[#F8FAFD] dark:bg-[#111827] p-4">
         <div className="flex items-start gap-2.5">
-          <span className="h-9 w-9 rounded-xl bg-[#E8F0FE] text-[#0B57D0] inline-flex items-center justify-center shrink-0">
+          <span className="h-9 w-9 rounded-xl bg-[#E8F0FE] dark:bg-[#1D4ED8]/20 text-[#0B57D0] dark:text-[#7DD3FC] inline-flex items-center justify-center shrink-0">
             <Globe2 className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>
-            <h2 className="text-sm sm:text-base font-semibold text-[#1F1F1F]">
-              Normas Internacionais na Contabilidade Angolana (IAS / IFRS)
+            <h2 className="text-sm sm:text-base font-semibold text-[#1F1F1F] dark:text-[#F1F5F9]">
+              Normas internacionais (IAS/IFRS)
             </h2>
-            <p className="text-xs text-[#444746]">
-              Cruzamento automático dos saldos PGCA ({data.periodLabel}) com 17 normas NIC/NIRF, incluindo reconciliação de Capital Próprio e análise IAS 29.
+            <p className="text-xs text-[#444746] dark:text-[#94A3B8]">
+              Lista de conformidade para {data.periodLabel}, cruzada com os saldos contabilísticos da empresa.
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <a
-            href={exportUrl("pdf")}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] text-white px-4 py-1.5 font-medium transition-colors"
-          >
-            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-            PDF Assinável
-          </a>
-          <a
-            href={exportUrl("docx")}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#185ABC] hover:bg-[#174EA6] text-white px-4 py-1.5 font-medium transition-colors"
-          >
-            <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Word (.docx)
-          </a>
-          <a
-            href={exportUrl("xlsx")}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5 text-[#0F967D]" aria-hidden="true" />
-            Excel (.xlsx)
-          </a>
-          <a
-            href={exportUrl("csv")}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors"
-          >
-            <Download className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
-            CSV
-          </a>
-        </div>
+        {!hideExportToolbar ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <a
+              href={exportUrl("pdf")}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0842A0] text-white px-4 py-1.5 font-medium transition-colors"
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              PDF
+            </a>
+            <a
+              href={exportUrl("docx")}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#185ABC] hover:bg-[#174EA6] text-white px-4 py-1.5 font-medium transition-colors"
+            >
+              <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Word (.docx)
+            </a>
+            <a
+              href={exportUrl("xlsx")}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[#0F967D]" aria-hidden="true" />
+              Excel (.xlsx)
+            </a>
+            <a
+              href={exportUrl("csv")}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#C4C7C5] bg-white hover:bg-[#EDF2FA] text-[#1F1F1F] px-3.5 py-1.5 font-medium transition-colors"
+            >
+              <Download className="h-3.5 w-3.5 text-[#0B57D0]" aria-hidden="true" />
+              CSV
+            </a>
+          </div>
+        ) : null}
       </div>
 
       {/* KPIs de Prontidão & Reconciliação */}

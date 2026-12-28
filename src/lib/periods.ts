@@ -52,3 +52,101 @@ export function pickDefaultPeriod<T extends PeriodLike>(
 
   return open.find(isFullCalendarPeriod) ?? open[0];
 }
+
+/**
+ * Selecção inteligente do período por defeito nos Relatórios:
+ * 1. Mês em curso (período que abrange `todayIso`), dando preferência a mês completo.
+ * 2. Último mês fechado (`status === "CLOSED"` e `startDate <= todayIso`; senão o `CLOSED` mais recente).
+ * 3. Período aberto mais recente que não esteja no futuro (`startDate <= todayIso`).
+ * 4. Caso todos estejam no futuro, o mais próximo de `todayIso`.
+ */
+export function pickDefaultReportPeriod<T extends PeriodLike>(
+  periods: T[],
+  companyId?: string,
+  todayIso: string = new Date().toISOString().slice(0, 10)
+): T | null {
+  const filtered = companyId ? periods.filter((p) => p.companyId === companyId) : periods;
+  if (filtered.length === 0) return null;
+
+  const sortedDesc = [...filtered].sort((a, b) =>
+    b.startDate !== a.startDate
+      ? b.startDate.localeCompare(a.startDate)
+      : durationDays(b.startDate, b.endDate) - durationDays(a.startDate, a.endDate)
+  );
+
+  // 1. Mês em curso
+  const current = sortedDesc.filter(
+    (p) => p.startDate <= todayIso && todayIso <= p.endDate
+  );
+  if (current.length > 0) {
+    return current.find(isFullCalendarPeriod) ?? current[0];
+  }
+
+  // 2. Último mês fechado (até hoje; fallback: qualquer fechado mais recente)
+  const closedUpToToday = sortedDesc.filter(
+    (p) => p.status === "CLOSED" && p.startDate <= todayIso
+  );
+  if (closedUpToToday.length > 0) {
+    return closedUpToToday.find(isFullCalendarPeriod) ?? closedUpToToday[0];
+  }
+  const anyClosed = sortedDesc.filter((p) => p.status === "CLOSED");
+  if (anyClosed.length > 0) {
+    return anyClosed.find(isFullCalendarPeriod) ?? anyClosed[0];
+  }
+
+  // 3. Período aberto mais recente que não esteja no futuro (evita saltar para 2027 quando existe 2026)
+  const openNotFuture = sortedDesc.filter(
+    (p) => p.status === "OPEN" && p.startDate <= todayIso
+  );
+  if (openNotFuture.length > 0) {
+    return openNotFuture.find(isFullCalendarPeriod) ?? openNotFuture[0];
+  }
+
+  // 4. Todos os períodos estão no futuro — escolher o mais próximo de hoje
+  const sortedAsc = [...filtered].sort((a, b) =>
+    a.startDate !== b.startDate
+      ? a.startDate.localeCompare(b.startDate)
+      : durationDays(b.startDate, b.endDate) - durationDays(a.startDate, a.endDate)
+  );
+  return sortedAsc.find(isFullCalendarPeriod) ?? sortedAsc[0];
+}
+
+export function getAvailablePeriodYears(periods: PeriodLike[]): number[] {
+  const years = new Set<number>();
+  for (const p of periods) {
+    const y = Number(p.startDate.slice(0, 4));
+    if (Number.isInteger(y) && y >= 1900 && y <= 2200) {
+      years.add(y);
+    }
+  }
+  return [...years].sort((a, b) => b - a);
+}
+
+export function getPeriodsForYear<T extends PeriodLike>(periods: T[], year: number): T[] {
+  const prefix = `${year}-`;
+  return periods
+    .filter((p) => p.startDate.startsWith(prefix))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+}
+
+const MONTH_LABELS_PT = [
+  "Janeiro",
+  "Fevereiro",
+  "Março",
+  "Abril",
+  "Maio",
+  "Junho",
+  "Julho",
+  "Agosto",
+  "Setembro",
+  "Outubro",
+  "Novembro",
+  "Dezembro",
+];
+
+export function formatPeriodMonthLabel(p: { name: string; startDate: string; status: string }): string {
+  const mIdx = Number(p.startDate.slice(5, 7)) - 1;
+  const monthName = mIdx >= 0 && mIdx < 12 ? MONTH_LABELS_PT[mIdx] : p.name;
+  const suffix = p.status === "CLOSED" ? " (Fechado)" : "";
+  return `${monthName}${suffix}`;
+}

@@ -6,7 +6,7 @@ const PROTECTED_PAGES = [
   { path: "/documentos", heading: /Caixa de entrada de documentos/i },
   { path: "/tarefas", heading: /Tarefas de fecho e rotina/i },
   { path: "/lancamentos", heading: /Lançamentos contabilísticos/i },
-  { path: "/relatorios", heading: /Relatórios e auditoria/i },
+  { path: "/relatorios", heading: /^Relatórios$/i },
 ];
 
 const PROTECTED_API_ENDPOINTS = [

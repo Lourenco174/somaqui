@@ -26,6 +26,8 @@ export async function GET(request: Request) {
     const isRazao = mode === "razao";
     const rawYear = searchParams.get("fiscalYear");
     const fiscalYear = rawYear ? Number(rawYear) : undefined;
+    const includeAllParam = (searchParams.get("includeAll") ?? "").toLowerCase();
+    const includeZeroAccounts = includeAllParam === "1" || includeAllParam === "true";
     const [company, report] = await Promise.all([
       assertCompanyAccess(db, ctx, companyId),
       getTrialBalance(db, ctx, {
@@ -34,6 +36,7 @@ export async function GET(request: Request) {
         fiscalYear,
         journalId: searchParams.get("journalId") ?? undefined,
         mode,
+        includeZeroAccounts,
       }),
     ]);
 

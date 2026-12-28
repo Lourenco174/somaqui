@@ -376,10 +376,12 @@ export async function getTrialBalance(
     fiscalYear?: number;
     journalId?: string;
     mode?: TrialBalanceMode;
+    includeZeroAccounts?: boolean;
   }
 ) {
   await assertCompanyAccess(db, ctx, params.companyId);
   const mode: TrialBalanceMode = params.mode ?? "analytical";
+  const includeZeroAccounts = Boolean(params.includeZeroAccounts);
 
   let startDate: string | null = null;
   let endDate: string | null = null;
@@ -497,7 +499,28 @@ export async function getTrialBalance(
 
   for (const acc of companyAccounts) {
     const t = accTotals.get(acc.id);
-    if (!t) continue;
+    if (!t) {
+      if (!includeZeroAccounts) continue;
+      if (!acc.isActive || acc.postingPolicy === "AGGREGATION") continue;
+      analyticalRows.push({
+        accountId: acc.id,
+        code: acc.code,
+        name: acc.name,
+        classCode: acc.classCode,
+        level: acc.level,
+        type: acc.type,
+        isOfficial: acc.isOfficial,
+        postingPolicy: acc.postingPolicy,
+        validationStatus: acc.validationStatus,
+        openingDebitMinor: 0,
+        openingCreditMinor: 0,
+        periodDebitMinor: 0,
+        periodCreditMinor: 0,
+        closingDebitMinor: 0,
+        closingCreditMinor: 0,
+      });
+      continue;
+    }
     const openNet = t.openD - t.openC;
     const openingDebitMinor = openNet > 0 ? openNet : 0;
     const openingCreditMinor = openNet < 0 ? Math.abs(openNet) : 0;
@@ -505,6 +528,18 @@ export async function getTrialBalance(
     const closeNet = openNet + t.moveD - t.moveC;
     const closingDebitMinor = closeNet > 0 ? closeNet : 0;
     const closingCreditMinor = closeNet < 0 ? Math.abs(closeNet) : 0;
+
+    if (
+      !includeZeroAccounts &&
+      openingDebitMinor === 0 &&
+      openingCreditMinor === 0 &&
+      t.moveD === 0 &&
+      t.moveC === 0 &&
+      closingDebitMinor === 0 &&
+      closingCreditMinor === 0
+    ) {
+      continue;
+    }
 
     analyticalRows.push({
       accountId: acc.id,
@@ -543,8 +578,7 @@ export async function getTrialBalance(
 
     for (const sub of analyticalRows) {
       const acc = accountByCode.get(sub.code);
-      const t = accTotals.get(sub.accountId);
-      if (!t) continue;
+      const t = accTotals.get(sub.accountId) ?? { openD: 0, openC: 0, moveD: 0, moveC: 0 };
       const razaoCode = acc ? resolveRazaoCode(acc, accountByCode) : sub.code;
       const bucket = razaoBuckets.get(razaoCode) ?? {
         openD: 0,

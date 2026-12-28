@@ -172,12 +172,12 @@ export async function DashboardOverview({ ctx }: { ctx: AuthContext }) {
               subtitle: "Demonstrações financeiras, SAF-T e encerramento mensal ou anual",
               Icon: CalendarCheck2,
               links: [
-                { label: "Balancete, Razão & Diário", href: "/relatorios?tab=trial-balance" },
-                { label: "Balanço, DR & Fluxos (PGCA)", href: "/relatorios?tab=financial-statements" },
-                { label: "Notas às Contas Automáticas", href: "/relatorios?tab=financial-statements&kind=notes" },
-                { label: "Normas Internacionais (IAS/IFRS)", href: "/relatorios?tab=ifrs" },
+                { label: "Balancete", href: "/relatorios?tab=balancete" },
+                { label: "Demonstrações financeiras", href: "/relatorios?tab=demonstracoes" },
+                { label: "Diário e Razão", href: "/relatorios?tab=diario-razao" },
+                { label: "Entregas à AGT (SAF-T)", href: "/relatorios?tab=entregas-agt" },
+                { label: "Normas IAS/IFRS", href: "/relatorios?tab=normas-ifrs" },
                 { label: "Piloto Automático Mensal", href: "/fecho?tab=mensal#autopilot" },
-                { label: "Validar & Exportar SAF-T AO", href: "/relatorios?tab=saft" },
                 { label: "Fecho Mensal", href: "/fecho?tab=mensal" },
                 { label: "Fecho Anual (6/7→88→81)", href: "/fecho?tab=anual" },
               ],
@@ -415,7 +415,7 @@ export async function DashboardOverview({ ctx }: { ctx: AuthContext }) {
               Trilho de Auditoria Recente
             </h2>
             <Link
-              href="/relatorios?tab=audit"
+              href="/relatorios?tab=historico"
               className="text-xs font-medium text-[#005288] dark:text-[#38BDF8] hover:underline"
             >
               Ver histórico completo

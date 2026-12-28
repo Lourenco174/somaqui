@@ -1,0 +1,152 @@
+/**
+ * Tradução integral de acções e entidades do histórico de alterações para português natural.
+ * Nunca expõe códigos técnicos internos (ex.: ENTRY_CREATED, SAFT_AO_VALIDATED, journal_entry).
+ */
+
+const ACTION_LABELS: Record<string, string> = {
+  ACCOUNT_CREATED: "Conta criada",
+  ACCOUNT_UPDATED: "Conta actualizada",
+  ACCOUNTANT_AUTOPILOT_EXECUTED: "Rotina automática mensal executada",
+  ACCOUNTING_RULE_CREATED: "Regra de contabilização criada",
+  ADMIN_CLIENT_PROVISIONED: "Escritório cliente criado",
+  ADMIN_CLIENT_WORKSPACE_DELETED: "Escritório cliente removido",
+  ADMIN_COMPANY_UPDATED: "Empresa actualizada pela administração",
+  ADMIN_USER_INVITED: "Utilizador convidado",
+  ADMIN_USER_PASSWORD_RESET_DIRECT: "Palavra-passe reposta",
+  ADMIN_USER_PASSWORD_RESET_LINK: "Link de recuperação emitido",
+  ADMIN_USER_UPDATED: "Utilizador actualizado",
+  ANNUAL_CLOSE_COMPLETED: "Fecho anual concluído",
+  ANNUAL_YEAR_OPENED: "Novo exercício aberto",
+  BANK_STATEMENT_IMPORTED: "Extracto bancário importado",
+  CHART_IMPORT_APPLIED: "Plano de contas importado",
+  CHART_IMPORT_ROLLED_BACK: "Importação de plano revertida",
+  CHART_VERSION_MIGRATED: "Plano de contas migrado",
+  CLIENT_PORTAL_LINK_CREATED: "Ligação do portal do cliente criada",
+  CLIENT_REMINDER_CONFIRMED: "Lembrete ao cliente confirmado",
+  COMPANY_ARCHIVED: "Empresa arquivada",
+  COMPANY_CREATED: "Empresa criada",
+  COMPANY_UPDATED: "Empresa actualizada",
+  CONFIRM_MATCH: "Reconciliação confirmada",
+  COUNTERPARTY_CREATED: "Cliente ou fornecedor criado",
+  COUNTERPARTY_UPDATED: "Cliente ou fornecedor actualizado",
+  CREATED: "Registo criado",
+  DOCUMENT_BATCH_IMPORTED: "Documentos importados em lote",
+  DOCUMENT_CREATED: "Documento registado",
+  DOCUMENT_FILE_ARCHIVED_PRIVATE: "Ficheiro arquivado no cofre",
+  ENTRY_CREATED: "Lançamento criado",
+  ENTRY_DRAFT_DELETED: "Rascunho de lançamento eliminado",
+  ENTRY_POSTED: "Lançamento publicado",
+  ENTRY_REJECTED_TO_DRAFT: "Lançamento devolvido a rascunho",
+  ENTRY_REVERSED: "Lançamento estornado",
+  ENTRY_SUBMITTED: "Lançamento submetido para revisão",
+  ENTRY_UPDATED: "Lançamento alterado",
+  ERROR: "Erro registado",
+  EXCHANGE_RATE_RECORDED: "Taxa de câmbio registada",
+  FINANCIAL_NOTE_UPDATED: "Nota às contas actualizada",
+  FINANCIAL_NOTES_RESET_AUTO: "Notas às contas repostas",
+  FIXED_ASSET_ACCOUNT_CONFIG_UPDATED: "Contas de activos fixos configuradas",
+  FIXED_ASSET_CREATED: "Activo fixo registado",
+  FIXED_ASSET_DISPOSAL_REVERSED: "Abate de activo revertido",
+  FIXED_ASSET_DISPOSED: "Activo fixo abatido",
+  FIXED_ASSET_UPDATED: "Activo fixo actualizado",
+  JOURNAL_CREATED: "Diário criado",
+  OCR_AUTO_ENTRY_CREATED: "Lançamento automático criado a partir de documento",
+  OWNER_BOOTSTRAP_COMPLETED: "Conta do proprietário activada",
+  PASSWORD_CHANGED: "Palavra-passe alterada",
+  PASSWORD_RESET_COMPLETED: "Palavra-passe recuperada",
+  PASSWORD_RESET_REQUESTED: "Pedido de recuperação de palavra-passe",
+  PAYROLL_RUN_PROCESSED: "Folha salarial processada",
+  PERIOD_CLOSED: "Período fechado",
+  PERIOD_CREATED: "Período criado",
+  PERIOD_DELETED: "Período eliminado",
+  PERIOD_REOPENED: "Período reaberto",
+  PLATFORM_ADMIN_ACCOUNT_UPDATED: "Conta de administração actualizada",
+  PLATFORM_ADMIN_CREDENTIALS_RESET: "Credenciais de administração repostas",
+  SAFT_AO_EXPORTED: "SAF-T exportado",
+  SAFT_AO_VALIDATED: "SAF-T validado",
+  SAFT_BILLING_IMPORTED: "Faturação importada",
+  SKIP: "Registo ignorado",
+  SUGGESTION_APPROVED: "Sugestão aprovada",
+  TASK_CREATED: "Tarefa criada",
+  TASK_UPDATED: "Tarefa actualizada",
+  TEMPLATE_CREATED: "Modelo de lançamento criado",
+  UPDATE: "Registo actualizado",
+  USER_ADDED: "Utilizador adicionado",
+  USER_PERMISSIONS_UPDATED: "Permissões actualizadas",
+  WORKSPACE_CREATED: "Escritório criado",
+  WORKSPACE_INVITE_ACCEPTED: "Convite aceite",
+  WORKSPACE_INVITE_CREATED: "Convite criado",
+  WORKSPACE_SETTINGS_UPDATED: "Definições do escritório actualizadas",
+};
+
+const ENTITY_LABELS: Record<string, string> = {
+  account: "Conta",
+  account_import_batch: "Importação de plano",
+  accounting_period: "Período",
+  accounting_rule: "Regra de contabilização",
+  bank_statement_import: "Extracto bancário",
+  bootstrap_invitation: "Convite inicial",
+  client_portal_link: "Portal do cliente",
+  client_reminder: "Lembrete",
+  company: "Empresa",
+  counterparty: "Cliente / Fornecedor",
+  document: "Documento",
+  document_file: "Ficheiro",
+  document_import_batch: "Lote de documentos",
+  entry_suggestion: "Sugestão",
+  entry_template: "Modelo de lançamento",
+  exchange_rate: "Taxa de câmbio",
+  financial_statement_note: "Nota às contas",
+  fiscal_year: "Exercício fiscal",
+  fixed_asset: "Activo fixo",
+  journal: "Diário",
+  journal_entry: "Lançamento",
+  payroll_run: "Folha salarial",
+  period: "Período",
+  saft_import_batch: "Importação SAF-T",
+  task: "Tarefa",
+  user: "Utilizador",
+  workspace: "Escritório",
+  workspace_license: "Licença",
+  workspace_member: "Colaborador",
+};
+
+export function formatAuditActionLabel(action: string | null | undefined): string {
+  const key = (action ?? "").trim().toUpperCase();
+  if (!key) return "Alteração registada";
+  return ACTION_LABELS[key] ?? "Alteração registada";
+}
+
+export function formatAuditEntityLabel(entityType: string | null | undefined): string {
+  const key = (entityType ?? "").trim().toLowerCase();
+  if (!key) return "Registo";
+  return ENTITY_LABELS[key] ?? "Registo";
+}
+
+const TECHNICAL_SUMMARY_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/urn:OECD:StandardAuditFile-Tax:AO_[0-9_]+/gi, "SAF-T (AO)"],
+  [/\bSAFT_AO_VALIDATED\b/g, "SAF-T validado"],
+  [/\bSAFT_AO_EXPORTED\b/g, "SAF-T exportado"],
+  [/\bENTRY_CREATED\b/g, "Lançamento criado"],
+  [/\bENTRY_POSTED\b/g, "Lançamento publicado"],
+  [/\bENTRY_UPDATED\b/g, "Lançamento alterado"],
+  [/\bENTRY_REVERSED\b/g, "Lançamento estornado"],
+  [/\bjournal_entry\b/gi, "lançamento"],
+  [/\baccounting_period\b/gi, "período"],
+  [/\bfixed_asset\b/gi, "activo fixo"],
+  [/\bPOSTED\b/g, "publicado"],
+  [/\bDRAFT\b/g, "rascunho"],
+  [/\bREVERSED\b/g, "estornado"],
+  [/\bCLOSED\b/g, "fechado"],
+  [/\bOPEN\b/g, "aberto"],
+  [/\b([A-Z]{2,}_[A-Z0-9_]{2,})\b/g, "alteração"],
+];
+
+export function sanitizeAuditSummary(summary: string | null | undefined): string {
+  let out = (summary ?? "").trim();
+  if (!out) return "Alteração registada no sistema.";
+  for (const [pattern, replacement] of TECHNICAL_SUMMARY_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
