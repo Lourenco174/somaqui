@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { assertCompanyAccess, requireSession } from "@/lib/auth";
+import { sanitizeEntryDescriptionForDisplay } from "@/lib/audit-labels";
 import { handleApiError, ValidationError } from "@/lib/errors";
 import { generateDocxBuffer } from "@/lib/docx-generator";
 import { AOA_NUM_FMT, generateExcelBuffer, minorToExcelNumber } from "@/lib/excel-export";
@@ -70,7 +71,7 @@ export async function GET(request: Request) {
             date: formatDateAO(m.entryDate),
             entryNum: `#${m.entryNumber}`,
             journal: m.journalCode,
-            desc: m.lineDescription,
+            desc: sanitizeEntryDescriptionForDisplay(m.lineDescription || m.entryDescription),
             doc: m.sourceDocumentNumber
               ? `${m.sourceDocumentType ?? ""} ${m.sourceDocumentNumber}`.trim()
               : "",
@@ -146,7 +147,7 @@ export async function GET(request: Request) {
                 formatDateAO(m.entryDate),
                 `#${m.entryNumber}`,
                 m.journalCode,
-                m.lineDescription,
+                sanitizeEntryDescriptionForDisplay(m.lineDescription || m.entryDescription),
                 m.sourceDocumentNumber
                   ? `${m.sourceDocumentType ?? ""} ${m.sourceDocumentNumber}`.trim()
                   : "-",
@@ -213,7 +214,7 @@ export async function GET(request: Request) {
             formatDateAO(m.entryDate),
             m.entryNumber,
             m.journalCode,
-            m.lineDescription,
+            sanitizeEntryDescriptionForDisplay(m.lineDescription || m.entryDescription),
             m.sourceDocumentNumber ? `${m.sourceDocumentType ?? ""} ${m.sourceDocumentNumber}`.trim() : "",
             minorToCsvDecimal(m.debitMinor),
             minorToCsvDecimal(m.creditMinor),

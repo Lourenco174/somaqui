@@ -13,6 +13,10 @@ import {
   tasks,
 } from "@/db/schema";
 import { assertCompanyAccess, getAccessibleCompanyIds, type AuthContext } from "@/lib/auth";
+import {
+  extractEntryTechnicalType,
+  sanitizeEntryDescriptionForDisplay,
+} from "@/lib/audit-labels";
 import { NotFoundError } from "@/lib/errors";
 import { comparePgcCodes, getOfficialPgcDataset, PGC_CLASS_LABELS } from "@/lib/pgc-catalog";
 import { pickDefaultPeriod } from "@/lib/periods";
@@ -132,7 +136,7 @@ export async function getJournalReport(
   if (params.journalId) conditions.push(eq(journalEntries.journalId, params.journalId));
   if (params.accountId) conditions.push(eq(journalEntryLines.accountId, params.accountId));
 
-  const rows = await db
+  const rawRows = await db
     .select({
       entryId: journalEntries.id,
       entryNumber: journalEntries.entryNumber,
@@ -177,10 +181,17 @@ export async function getJournalReport(
 
   let totalDebitMinor = 0;
   let totalCreditMinor = 0;
-  for (const r of rows) {
+  for (const r of rawRows) {
     totalDebitMinor += r.debitMinor;
     totalCreditMinor += r.creditMinor;
   }
+
+  const rows = rawRows.map((r) => ({
+    ...r,
+    entryTechnicalType: extractEntryTechnicalType(r.entryDescription),
+    entryDescription: sanitizeEntryDescriptionForDisplay(r.entryDescription),
+    lineDescription: sanitizeEntryDescriptionForDisplay(r.lineDescription),
+  }));
 
   return {
     rows,
@@ -363,6 +374,9 @@ export async function getAccountLedger(
     runningNetMinor += m.debitMinor - m.creditMinor;
     return {
       ...m,
+      entryTechnicalType: extractEntryTechnicalType(m.entryDescription),
+      entryDescription: sanitizeEntryDescriptionForDisplay(m.entryDescription),
+      lineDescription: sanitizeEntryDescriptionForDisplay(m.lineDescription),
       runningBalanceMinor: runningNetMinor,
     };
   });

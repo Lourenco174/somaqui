@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { assertCompanyAccess, requireSession } from "@/lib/auth";
+import { formatAccountTypePt } from "@/lib/audit-labels";
 import { handleApiError, ValidationError } from "@/lib/errors";
 import { generateDocxBuffer } from "@/lib/docx-generator";
 import { AOA_NUM_FMT, generateExcelBuffer, minorToExcelNumber } from "@/lib/excel-export";
@@ -71,7 +72,7 @@ export async function GET(request: Request) {
                 code: r.code,
                 name: r.name,
                 subaccounts: r.subaccountsCount ?? 1,
-                type: r.type,
+                type: formatAccountTypePt(r.type),
                 opD: minorToExcelNumber(r.openingDebitMinor),
                 opC: minorToExcelNumber(r.openingCreditMinor),
                 perD: minorToExcelNumber(r.periodDebitMinor),
@@ -114,7 +115,7 @@ export async function GET(request: Request) {
               rows: report.rows.map((r) => ({
                 code: r.code,
                 name: r.name,
-                type: r.type,
+                type: formatAccountTypePt(r.type),
                 opD: minorToExcelNumber(r.openingDebitMinor),
                 opC: minorToExcelNumber(r.openingCreditMinor),
                 perD: minorToExcelNumber(r.periodDebitMinor),
@@ -327,7 +328,7 @@ export async function GET(request: Request) {
                 r.code,
                 r.name,
                 String(r.subaccountsCount ?? 1),
-                r.type,
+                formatAccountTypePt(r.type),
                 minorToCsvDecimal(r.openingDebitMinor),
                 minorToCsvDecimal(r.openingCreditMinor),
                 minorToCsvDecimal(r.periodDebitMinor),
@@ -366,7 +367,7 @@ export async function GET(request: Request) {
               ...report.rows.map((r) => [
                 r.code,
                 r.name,
-                r.type,
+                formatAccountTypePt(r.type),
                 minorToCsvDecimal(r.openingDebitMinor),
                 minorToCsvDecimal(r.openingCreditMinor),
                 minorToCsvDecimal(r.periodDebitMinor),

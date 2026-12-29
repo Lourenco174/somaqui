@@ -92,6 +92,9 @@ export function handleApiError(err: unknown): NextResponse {
         error: err.message,
         code: err.code,
         ...(err.details ? { details: err.details } : {}),
+        ...(Array.isArray(err.details?.missingMonths)
+          ? { missingMonths: err.details.missingMonths }
+          : {}),
       },
       { status: err.status }
     );

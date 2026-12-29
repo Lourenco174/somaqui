@@ -123,6 +123,56 @@ export function formatAuditEntityLabel(entityType: string | null | undefined): s
   return ENTITY_LABELS[key] ?? "Registo";
 }
 
+const BRACKETED_CODE_PATTERN = /\[([A-Z][A-Z0-9_ -]{1,})\]/g;
+const FIRST_BRACKETED_CODE_PATTERN = /\[([A-Z][A-Z0-9_ -]{1,})\]/;
+
+const ENTRY_STATUS_LABELS_PT: Record<string, string> = {
+  DRAFT: "Rascunho",
+  SUBMITTED: "Para revisão",
+  POSTED: "Publicado",
+  REVERSED: "Estornado",
+};
+
+const ACCOUNT_TYPE_LABELS_PT: Record<string, string> = {
+  ASSET: "Activo",
+  LIABILITY: "Passivo",
+  EQUITY: "Capital Próprio",
+  REVENUE: "Proveito",
+  EXPENSE: "Custo",
+  RESULT: "Resultado",
+  MIXED: "Mista",
+};
+
+export function extractEntryTechnicalType(description: string | null | undefined): string | null {
+  const raw = description ?? "";
+  const match = raw.match(FIRST_BRACKETED_CODE_PATTERN);
+  return match ? match[1].trim().replace(/\s+/g, "_") : null;
+}
+
+export function sanitizeEntryDescriptionForDisplay(description: string | null | undefined): string {
+  let out = (description ?? "").trim();
+  if (!out) return "";
+  out = out.replace(BRACKETED_CODE_PATTERN, "");
+  out = out
+    .replace(/\bABATE_ACTIVO\b/g, "Abate de activo fixo")
+    .replace(/\bAMORTIZACAO_ABATE\b/g, "Amortização até abate")
+    .replace(/\bENTRY_CREATED\b/g, "Lançamento criado")
+    .replace(/\bSAFT_AO_VALIDATED\b/g, "SAF-T validado")
+    .replace(/\bSAFT_AO_EXPORTED\b/g, "SAF-T exportado");
+  out = out.replace(/\s{2,}/g, " ").replace(/^\s*[-—–:]\s*/, "").trim();
+  return out;
+}
+
+export function formatEntryStatusPt(status: string | null | undefined): string {
+  const key = (status ?? "").trim().toUpperCase();
+  return ENTRY_STATUS_LABELS_PT[key] ?? (status ?? "—");
+}
+
+export function formatAccountTypePt(type: string | null | undefined): string {
+  const key = (type ?? "").trim().toUpperCase();
+  return ACCOUNT_TYPE_LABELS_PT[key] ?? (type ?? "—");
+}
+
 const TECHNICAL_SUMMARY_REPLACEMENTS: Array<[RegExp, string]> = [
   [/urn:OECD:StandardAuditFile-Tax:AO_[0-9_]+/gi, "SAF-T (AO)"],
   [/\bSAFT_AO_VALIDATED\b/g, "SAF-T validado"],
@@ -145,10 +195,11 @@ const TECHNICAL_SUMMARY_REPLACEMENTS: Array<[RegExp, string]> = [
 export function sanitizeAuditSummary(summary: string | null | undefined): string {
   let out = (summary ?? "").trim();
   if (!out) return "Alteração registada no sistema.";
+  out = out.replace(/\[[A-Z][A-Z0-9_ -]{1,}\]\s*/g, "");
   for (const [pattern, replacement] of TECHNICAL_SUMMARY_REPLACEMENTS) {
     out = out.replace(pattern, replacement);
   }
-  return out;
+  return out.replace(/\s{2,}/g, " ").trim();
 }
 
 const SAFT_UI_REPLACEMENTS: Array<[RegExp, string]> = [

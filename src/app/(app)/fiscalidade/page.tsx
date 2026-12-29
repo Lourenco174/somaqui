@@ -181,6 +181,9 @@ function FiscalidadeInner() {
   const [reverseReason, setReverseReason] = useState("");
   const [disposePreview, setDisposePreview] = useState<any>(null);
   const [disposePreviewLoading, setDisposePreviewLoading] = useState(false);
+  const [lastDeprEntryId, setLastDeprEntryId] = useState<string | null>(null);
+  const previewReqIdRef = useRef(0);
+  const depreciationBarRef = useRef<HTMLDivElement | null>(null);
   const [showAssetConfig, setShowAssetConfig] = useState(false);
   const [assetConfigDraft, setAssetConfigDraft] = useState<Record<string, string>>({});
 
@@ -658,6 +661,9 @@ function FiscalidadeInner() {
   async function handleRunDepreciation() {
     if (!companyId || !periodId) return;
     setBusy(true);
+    setError(null);
+    setMessage(null);
+    setLastDeprEntryId(null);
     try {
       const res = await fetch("/api/fiscal/fixed-assets", {
         method: "POST",
@@ -666,8 +672,10 @@ function FiscalidadeInner() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Erro ao amortizar bens.");
+      const selPeriod = periods.find((p) => p.id === periodId);
+      setLastDeprEntryId(data.journalEntryId ?? null);
       setMessage(
-        `Amortização mensal executada (${data.processedAssets} bens, total ${formatKz(data.totalDepreciationMinor)}, excesso não dedutível ${formatKz(data.totalExcessNonDeductibleMinor)}).`
+        `Amortização mensal executada para ${selPeriod?.name ?? "o período"} (${data.processedAssets} bens, total ${formatKz(data.totalDepreciationMinor)}, excesso não dedutível ${formatKz(data.totalExcessNonDeductibleMinor)}). Publique o lançamento gerado antes de abater bens.`
       );
       await loadCurrentTab();
     } catch (e: any) {
@@ -679,10 +687,13 @@ function FiscalidadeInner() {
 
   useEffect(() => {
     if (!disposeTarget || !/^\d{4}-\d{2}-\d{2}$/.test(disposeForm.disposalDate)) {
+      previewReqIdRef.current += 1;
       setDisposePreview(null);
+      setDisposePreviewLoading(false);
       return;
     }
-    let cancelled = false;
+    const reqId = ++previewReqIdRef.current;
+    const controller = new AbortController();
     setDisposePreviewLoading(true);
     const timer = setTimeout(async () => {
       try {
@@ -690,6 +701,7 @@ function FiscalidadeInner() {
         const res = await fetch("/api/fiscal/fixed-assets", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             action: "preview_disposal",
             assetId: disposeTarget.id,
@@ -701,17 +713,30 @@ function FiscalidadeInner() {
           }),
         });
         const data = await res.json();
-        if (!cancelled) {
-          setDisposePreview(res.ok ? data : { canDispose: false, blockers: [data.error || "Não foi possível calcular a pré-visualização."], warnings: [] });
+        if (reqId === previewReqIdRef.current) {
+          setDisposePreview(
+            res.ok
+              ? data
+              : {
+                  canDispose: false,
+                  blockers: [data.error || "Não foi possível calcular a pré-visualização."],
+                  missingMonths: Array.isArray(data.missingMonths) ? data.missingMonths : [],
+                  warnings: [],
+                }
+          );
         }
-      } catch {
-        if (!cancelled) setDisposePreview(null);
+      } catch (err: any) {
+        if (err?.name !== "AbortError" && reqId === previewReqIdRef.current) {
+          setDisposePreview(null);
+        }
       } finally {
-        if (!cancelled) setDisposePreviewLoading(false);
+        if (reqId === previewReqIdRef.current) {
+          setDisposePreviewLoading(false);
+        }
       }
-    }, 180);
+    }, 150);
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -720,7 +745,9 @@ function FiscalidadeInner() {
   function openDisposeModal(asset: any) {
     setError(null);
     setMessage(null);
+    previewReqIdRef.current += 1;
     setDisposePreview(null);
+    setDisposePreviewLoading(false);
     const activePeriod = periods.find((p) => p.id === periodId);
     const defaultDate =
       activePeriod && activePeriod.status === "OPEN"
@@ -1938,8 +1965,29 @@ function FiscalidadeInner() {
           ) : null}
 
           <form onSubmit={handleAddAsset} className="rounded-xl border border-[#E5E1D7] bg-white p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold">Activos Fixos / Imobilizado (Decreto Presidencial n.º 207/15)</h2>
+            <div ref={depreciationBarRef} className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold">Activos Fixos / Imobilizado (Decreto Presidencial n.º 207/15)</h2>
+                {periodId ? (
+                  <p className="text-[11px] text-[#5A6578] mt-0.5">
+                    Período seleccionado para amortização:{" "}
+                    <strong className="text-[#17243A]">
+                      {periods.find((p) => p.id === periodId)?.name ?? "—"}
+                    </strong>
+                    {lastDeprEntryId ? (
+                      <>
+                        {" · "}
+                        <Link
+                          href={`/lancamentos/${lastDeprEntryId}`}
+                          className="font-semibold text-[#0F967D] hover:underline"
+                        >
+                          Abrir e publicar rascunho de amortização →
+                        </Link>
+                      </>
+                    ) : null}
+                  </p>
+                ) : null}
+              </div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -2327,9 +2375,11 @@ function FiscalidadeInner() {
                 : proceedsMinor - projectedNbv;
               const previewWarnings: string[] = Array.isArray(serverPreview?.warnings) ? serverPreview.warnings : [];
               const previewBlockers: string[] = Array.isArray(serverPreview?.blockers) ? serverPreview.blockers : [];
+              const missingMonths: any[] = Array.isArray(serverPreview?.missingMonths) ? serverPreview.missingMonths : [];
+              const monthsBreakdown: any[] = Array.isArray(serverPreview?.monthsBreakdown) ? serverPreview.monthsBreakdown : [];
               const canSubmitDispose = serverPreview
-                ? Boolean(serverPreview.canDispose) && previewBlockers.length === 0
-                : !isPeriodClosed && Boolean(targetPeriod);
+                ? Boolean(serverPreview.canDispose) && previewBlockers.length === 0 && missingMonths.length === 0
+                : false;
               const effCfg = assetsData?.effectiveAccountConfig ?? {};
               const resultAccountCode =
                 serverPreview?.accountsUsed?.resultAccountCode ??
@@ -2367,7 +2417,12 @@ function FiscalidadeInner() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => setDisposeTarget(null)}
+                        onClick={() => {
+                          previewReqIdRef.current += 1;
+                          setDisposePreview(null);
+                          setDisposePreviewLoading(false);
+                          setDisposeTarget(null);
+                        }}
                         className="rounded-lg p-1 text-[#5A6578] hover:bg-[#FAF8F2] cursor-pointer"
                         aria-label="Fechar modal"
                       >
@@ -2480,19 +2535,69 @@ function FiscalidadeInner() {
                     </div>
 
                     {previewBlockers.length > 0 ? (
-                      <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-1">
+                      <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-2">
                         <div className="font-semibold">Abate bloqueado:</div>
                         <ul className="list-disc pl-4 space-y-0.5">
                           {previewBlockers.map((b, i) => (
                             <li key={i}>{b}</li>
                           ))}
                         </ul>
+                        {missingMonths.length > 0 ? (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {missingMonths.map((m: any) =>
+                              m.kind === "DRAFT" && m.journalEntryId ? (
+                                <Link
+                                  key={`${m.yearMonth}-draft`}
+                                  href={`/lancamentos/${m.journalEntryId}`}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-50"
+                                >
+                                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                  Publicar amortização de {m.label}
+                                  {m.entryNumber ? ` (#${m.entryNumber})` : ""}
+                                </Link>
+                              ) : m.periodId ? (
+                                <button
+                                  key={`${m.yearMonth}-go`}
+                                  type="button"
+                                  onClick={() => {
+                                    previewReqIdRef.current += 1;
+                                    setPeriodId(m.periodId);
+                                    setFiscalYear(Number(String(m.yearMonth).slice(0, 4)));
+                                    setDisposeTarget(null);
+                                    setDisposePreview(null);
+                                    setDisposePreviewLoading(false);
+                                    setMessage(
+                                      `Período ${m.periodName || m.label} seleccionado. Execute a amortização mensal e publique o lançamento antes de abater ${disposeTarget.assetCode}.`
+                                    );
+                                    setTimeout(() => {
+                                      depreciationBarRef.current?.scrollIntoView({
+                                        behavior: "smooth",
+                                        block: "center",
+                                      });
+                                    }, 60);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-900 hover:bg-rose-100 cursor-pointer"
+                                >
+                                  Ir para amortização de {m.label}
+                                </button>
+                              ) : (
+                                <Link
+                                  key={`${m.yearMonth}-create`}
+                                  href={`/empresas/${companyId}`}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-900 hover:bg-rose-100"
+                                >
+                                  Criar período {m.label}
+                                </Link>
+                              )
+                            )}
+                          </div>
+                        ) : null}
                       </div>
                     ) : null}
 
                     {previewWarnings.length > 0 ? (
                       <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
-                        <div className="font-semibold">Atenção — regularizações automáticas incluídas no abate:</div>
+                        <div className="font-semibold">Avisos:</div>
                         <ul className="list-disc pl-4 space-y-0.5">
                           {previewWarnings.map((w, i) => (
                             <li key={i}>{w}</li>
@@ -2501,7 +2606,7 @@ function FiscalidadeInner() {
                       </div>
                     ) : null}
 
-                    <div className="rounded-xl border border-[#E5E1D7] bg-[#FAF8F2] p-3.5 text-xs space-y-1.5">
+                    <div className="rounded-xl border border-[#E5E1D7] bg-[#FAF8F2] p-3.5 text-xs space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-[#17243A]">
                           Pré-visualização do lançamento automático
@@ -2510,18 +2615,62 @@ function FiscalidadeInner() {
                           <span className="text-[11px] text-[#5A6578]">A calcular…</span>
                         ) : null}
                       </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#5A6578]">Amort. acumulada registada anteriormente</span>
-                        <span className="font-mono tabular-nums">{formatKz(Number(disposeTarget.accumulatedDeprMinor ?? 0))}</span>
-                      </div>
-                      {projectedCatchUp > 0 ? (
-                        <div className="flex justify-between text-amber-900 font-medium">
-                          <span>
-                            Regularização de meses anteriores em falta ({serverPreview?.missingPriorMonths?.length ?? 0})
-                          </span>
-                          <span className="font-mono tabular-nums">{formatKz(projectedCatchUp)}</span>
+
+                      {monthsBreakdown.length > 0 ? (
+                        <div className="rounded-lg border border-[#E5E1D7] bg-white overflow-hidden">
+                          <div className="px-2.5 py-1.5 bg-[#F5F2EB] text-[10px] font-semibold uppercase tracking-wide text-[#5A6578]">
+                            Meses incluídos no cálculo
+                          </div>
+                          <div className="divide-y divide-[#ECE8DF] max-h-40 overflow-y-auto">
+                            {monthsBreakdown.map((mb: any) => (
+                              <div
+                                key={`${mb.yearMonth}-${mb.status}`}
+                                className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px]"
+                              >
+                                <span className="text-[#17243A]">{mb.label}</span>
+                                <span className="flex items-center gap-2">
+                                  <span
+                                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                                      mb.status === "POSTED"
+                                        ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                        : mb.status === "DISPOSAL_PRO_RATA"
+                                        ? "bg-sky-50 text-sky-800 border border-sky-200"
+                                        : mb.status === "DRAFT"
+                                        ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                        : "bg-rose-50 text-rose-800 border border-rose-200"
+                                    }`}
+                                  >
+                                    {mb.status === "POSTED"
+                                      ? "Publicada"
+                                      : mb.status === "DISPOSAL_PRO_RATA"
+                                      ? `Mês do abate (${mb.elapsedDays ?? proRata.elapsedDays}/${mb.daysInMonth ?? proRata.daysInMonth} dias)`
+                                      : mb.status === "DRAFT"
+                                      ? `Rascunho${mb.entryNumber ? ` #${mb.entryNumber}` : ""}`
+                                      : "Em falta"}
+                                  </span>
+                                  <span className="font-mono tabular-nums text-[#17243A] min-w-[82px] text-right">
+                                    {mb.status === "MISSING"
+                                      ? formatKz(mb.expectedAmountMinor ?? 0)
+                                      : formatKz(mb.amountMinor ?? 0)}
+                                  </span>
+                                </span>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       ) : null}
+
+                      <div className="space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-[#5A6578]">Amort. acumulada publicada (meses anteriores)</span>
+                        <span className="font-mono tabular-nums">
+                          {formatKz(
+                            serverPreview
+                              ? Number(serverPreview.existingAccumulatedDeprMinor ?? 0)
+                              : Number(disposeTarget.accumulatedDeprMinor ?? 0)
+                          )}
+                        </span>
+                      </div>
                       <div className="flex justify-between">
                         <span className="text-[#5A6578]">
                           Amort. proporcional no mês ({hasExistingDepr ? "já registada" : `${serverPreview?.proRataElapsedDays ?? proRata.elapsedDays}/${serverPreview?.proRataDaysInMonth ?? proRata.daysInMonth} dias`})
@@ -2549,6 +2698,7 @@ function FiscalidadeInner() {
                           {formatKz(projectedGainLoss)} ({projectedGainLoss >= 0 ? "C" : "D"} {resultAccountCode})
                         </span>
                       </div>
+                      </div>
                     </div>
 
                     <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 cursor-pointer">
@@ -2567,14 +2717,25 @@ function FiscalidadeInner() {
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
-                        onClick={() => setDisposeTarget(null)}
+                        onClick={() => {
+                          previewReqIdRef.current += 1;
+                          setDisposePreview(null);
+                          setDisposePreviewLoading(false);
+                          setDisposeTarget(null);
+                        }}
                         className="rounded-lg border border-[#DCD6C8] px-3.5 py-2 text-xs font-medium text-[#4A576B] hover:bg-[#FAF8F2] cursor-pointer"
                       >
                         Cancelar
                       </button>
                       <button
                         type="submit"
-                        disabled={busy || disposePreviewLoading || !disposeForm.confirmed || !canSubmitDispose}
+                        disabled={
+                          busy ||
+                          disposePreviewLoading ||
+                          !serverPreview ||
+                          !disposeForm.confirmed ||
+                          !canSubmitDispose
+                        }
                         className="rounded-lg bg-rose-700 hover:bg-rose-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white px-4 py-2 text-xs font-semibold cursor-pointer transition-colors"
                       >
                         Confirmar abate e lançar

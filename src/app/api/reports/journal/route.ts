@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { assertCompanyAccess, requireSession } from "@/lib/auth";
+import {
+  formatEntryStatusPt,
+  sanitizeEntryDescriptionForDisplay,
+} from "@/lib/audit-labels";
 import { handleApiError, ValidationError } from "@/lib/errors";
 import { generateDocxBuffer } from "@/lib/docx-generator";
 import { AOA_NUM_FMT, generateExcelBuffer, minorToExcelNumber } from "@/lib/excel-export";
@@ -67,7 +71,7 @@ export async function GET(request: Request) {
           periodName: r.periodName,
           accountCode: r.accountCode,
           accountName: r.accountName,
-          lineDescription: r.lineDescription,
+          lineDescription: sanitizeEntryDescriptionForDisplay(r.lineDescription || r.entryDescription),
           doc: r.sourceDocumentNumber
             ? `${r.sourceDocumentType ?? ""} ${r.sourceDocumentNumber}`.trim()
             : "",
@@ -129,7 +133,7 @@ export async function GET(request: Request) {
                 r.journalCode,
                 r.accountCode,
                 r.accountName,
-                r.lineDescription,
+                sanitizeEntryDescriptionForDisplay(r.lineDescription || r.entryDescription),
                 r.sourceDocumentNumber ?? "-",
                 r.debitMinor > 0 ? formatKz(r.debitMinor, { showCurrency: false }) : "-",
                 r.creditMinor > 0 ? formatKz(r.creditMinor, { showCurrency: false }) : "-",
@@ -184,10 +188,10 @@ export async function GET(request: Request) {
           formatDateAO(r.entryDate),
           r.journalCode,
           r.periodName,
-          r.entryStatus,
+          formatEntryStatusPt(r.entryStatus),
           r.accountCode,
           r.accountName,
-          r.lineDescription,
+          sanitizeEntryDescriptionForDisplay(r.lineDescription || r.entryDescription),
           r.sourceDocumentNumber ? `${r.sourceDocumentType ?? ""} ${r.sourceDocumentNumber}`.trim() : "",
           minorToCsvDecimal(r.debitMinor),
           minorToCsvDecimal(r.creditMinor),

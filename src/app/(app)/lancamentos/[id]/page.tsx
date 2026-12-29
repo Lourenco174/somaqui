@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { StatusBadge } from "@/components/status-badge";
+import { sanitizeEntryDescriptionForDisplay } from "@/lib/audit-labels";
 import { apiFetchJson, ClientApiError } from "@/lib/client-api";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
@@ -161,7 +162,9 @@ export default function EntryDetailPage() {
             <StatusBadge status={entry.status} />
             <StatusBadge status={entry.periodStatus} overrideLabel={`Período ${entry.periodName} (${entry.periodStatus === "CLOSED" ? "Fechado" : "Aberto"})`} />
           </div>
-          <p className="text-sm text-[#4A576B] mt-1">{entry.description}</p>
+          <p className="text-sm text-[#4A576B] mt-1">
+            {sanitizeEntryDescriptionForDisplay(entry.description)}
+          </p>
           <p className="text-xs text-[#5A6578] mt-0.5">
             <Link href={`/empresas/${entry.companyId}`} className="font-semibold hover:underline">
               {entry.companyName}
@@ -493,7 +496,9 @@ export default function EntryDetailPage() {
                     {l.accountName}
                   </Link>
                 </td>
-                <td className="px-4 py-3 text-[#4A576B]">{l.description}</td>
+                <td className="px-4 py-3 text-[#4A576B]">
+                  {sanitizeEntryDescriptionForDisplay(l.description)}
+                </td>
                 <td className="px-4 py-3 text-right font-mono tabular-nums whitespace-nowrap">
                   {l.debitMinor > 0 ? formatKz(l.debitMinor) : "—"}
                 </td>

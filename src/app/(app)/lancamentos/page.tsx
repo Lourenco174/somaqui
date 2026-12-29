@@ -19,6 +19,7 @@ import { LoadErrorBanner } from "@/components/load-error-banner";
 import { RecurringEntriesPanel } from "@/components/recurring-entries-panel";
 import { StatusBadge } from "@/components/status-badge";
 import { ACTIVE_COMPANY_EVENT } from "@/lib/active-company";
+import { sanitizeEntryDescriptionForDisplay } from "@/lib/audit-labels";
 import { apiFetchJson } from "@/lib/client-api";
 import { formatDateAO } from "@/lib/format";
 import { formatKz, minorToInputString, parseMoneyToMinor } from "@/lib/money";
@@ -1033,7 +1034,7 @@ function LancamentosInner() {
                         #{e.entryNumber} · {e.journalCode}
                       </span>
                       <p className="font-medium text-sm text-[#202124] line-clamp-2 mt-0.5">
-                        {e.description}
+                        {sanitizeEntryDescriptionForDisplay(e.description)}
                       </p>
                     </div>
                     <StatusBadge status={e.status} />
@@ -1077,7 +1078,7 @@ function LancamentosInner() {
                           href={`/lancamentos/${e.id}`}
                           className="font-semibold text-[#17243A] hover:text-[#0E8A73]"
                         >
-                          {e.description}
+                          {sanitizeEntryDescriptionForDisplay(e.description)}
                         </Link>
                         <div className="text-xs text-[#5A6578]">{e.companyName}</div>
                       </td>

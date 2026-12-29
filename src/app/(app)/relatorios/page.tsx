@@ -23,6 +23,7 @@ import {
   formatAuditActionLabel,
   formatAuditEntityLabel,
   sanitizeAuditSummary,
+  sanitizeEntryDescriptionForDisplay,
   sanitizeSaftNoticeForUi,
 } from "@/lib/audit-labels";
 import { apiFetchJson } from "@/lib/client-api";
@@ -1138,11 +1139,11 @@ function RelatoriosInner() {
                               </td>
                               <td className="px-3 py-2.5 text-xs">
                                 <div className="font-medium text-[#17243A] dark:text-[#F1F5F9]">
-                                  {m.entryDescription || m.lineDescription}
+                                  {sanitizeEntryDescriptionForDisplay(m.entryDescription || m.lineDescription)}
                                 </div>
-                                {m.entryDescription && m.lineDescription && m.lineDescription !== m.entryDescription ? (
+                                {m.entryDescription && m.lineDescription && sanitizeEntryDescriptionForDisplay(m.lineDescription) !== sanitizeEntryDescriptionForDisplay(m.entryDescription) ? (
                                   <div className="text-[11px] text-[#5F6368] dark:text-[#94A3B8]">
-                                    {m.lineDescription}
+                                    {sanitizeEntryDescriptionForDisplay(m.lineDescription)}
                                   </div>
                                 ) : null}
                               </td>
@@ -1224,11 +1225,11 @@ function RelatoriosInner() {
                           </td>
                           <td className="px-3 py-2.5 text-xs text-[#4A576B] dark:text-[#CBD5E1]">
                             <div className="font-medium text-[#17243A] dark:text-[#F1F5F9]">
-                              {r.entryDescription || r.lineDescription}
+                              {sanitizeEntryDescriptionForDisplay(r.entryDescription || r.lineDescription)}
                             </div>
-                            {r.entryDescription && r.lineDescription && r.lineDescription !== r.entryDescription ? (
+                            {r.entryDescription && r.lineDescription && sanitizeEntryDescriptionForDisplay(r.lineDescription) !== sanitizeEntryDescriptionForDisplay(r.entryDescription) ? (
                               <div className="text-[11px] text-[#5F6368] dark:text-[#94A3B8]">
-                                {r.lineDescription}
+                                {sanitizeEntryDescriptionForDisplay(r.lineDescription)}
                               </div>
                             ) : null}
                           </td>

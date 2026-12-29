@@ -5,9 +5,13 @@ import ExcelJS from "exceljs";
 import { createIsolatedTestDb, type AppDb } from "@/db";
 import { resolveAuthContextFromToken, type AuthContext } from "@/lib/auth";
 import {
+  extractEntryTechnicalType,
+  formatAccountTypePt,
   formatAuditActionLabel,
   formatAuditEntityLabel,
+  formatEntryStatusPt,
   sanitizeAuditSummary,
+  sanitizeEntryDescriptionForDisplay,
   sanitizeSaftNoticeForUi,
 } from "@/lib/audit-labels";
 import { generateDocxBuffer } from "@/lib/docx-generator";
@@ -28,7 +32,7 @@ import {
 import { createDocument } from "@/services/document-task-service";
 import { getBalanceSheetReport } from "@/services/financial-statements-service";
 import { createJournalEntry, postJournalEntry } from "@/services/ledger-service";
-import { getJournalReport, getTrialBalance } from "@/services/report-service";
+import { getAccountLedger, getJournalReport, getTrialBalance } from "@/services/report-service";
 import { buildAndValidateSaftAo } from "@/services/saft-ao-service";
 import { registerWorkspaceAndAdmin } from "@/services/workspace-service";
 
@@ -439,5 +443,147 @@ describe("Reorganização de Relatórios (/relatorios) — Critérios de Aceita�
     expect(ifrsPanelSrc).toContain("Normas internacionais (IAS/IFRS)");
     expect(ifrsPanelSrc).toContain("Acção necessária");
     expect(ifrsPanelSrc).not.toContain("Acção req.");
+  });
+
+  it("Critério 5 — Códigos entre colchetes e termos técnicos ocultos no Diário, Razão, Balancete, exportações e Histórico sem alterar lançamentos publicados", async () => {
+    const js = await listJournals(db, adminCtx, companyId);
+    const journal = js[0];
+    const accs = await listAccounts(db, adminCtx, companyId);
+    const byCode = new Map(accs.map((a) => [a.code, a.id]));
+
+    // Inserir lançamentos publicados com códigos legados entre colchetes
+    const legacy1 = await createJournalEntry(db, adminCtx, {
+      companyId,
+      periodId: dec2026Id,
+      journalId: journal.id,
+      entryDate: "2026-12-20",
+      description: "[AMORTIZACAO_ABATE] Amortização até abate — IMOB-LEG-01",
+      lines: [
+        { accountId: byCode.get("73.1.5")!, description: "[AMORTIZACAO_ABATE] Quota mensal", debitMinor: 500_000, creditMinor: 0 },
+        { accountId: byCode.get("18.1.5")!, description: "Amortização acumulada", debitMinor: 0, creditMinor: 500_000 },
+      ],
+    });
+    await postJournalEntry(db, adminCtx, legacy1.id);
+
+    const legacy2 = await createJournalEntry(db, adminCtx, {
+      companyId,
+      periodId: dec2026Id,
+      journalId: journal.id,
+      entryDate: "2026-12-21",
+      description: "[ABATE_ACTIVO] Abate de IMOB-LEG-01 — Obsolescência",
+      lines: [
+        { accountId: byCode.get("18.1.5")!, description: "Anulação acumulada", debitMinor: 500_000, creditMinor: 0 },
+        { accountId: byCode.get("11.5")!, description: "[ENTRY_CREATED] Baixa do bem", debitMinor: 0, creditMinor: 500_000 },
+      ],
+    });
+    await postJournalEntry(db, adminCtx, legacy2.id);
+
+    // Diário e Razão devolvem descrições limpas, mantendo entryTechnicalType separado
+    const jr = await getJournalReport(db, adminCtx, { companyId, periodId: dec2026Id });
+    const l1Rows = jr.rows.filter((r) => r.entryId === legacy1.id);
+    const l2Rows = jr.rows.filter((r) => r.entryId === legacy2.id);
+    expect(l1Rows.length).toBeGreaterThan(0);
+    expect(l2Rows.length).toBeGreaterThan(0);
+    expect(l1Rows[0].entryTechnicalType).toBe("AMORTIZACAO_ABATE");
+    expect(l2Rows[0].entryTechnicalType).toBe("ABATE_ACTIVO");
+    for (const r of [...l1Rows, ...l2Rows]) {
+      expect(r.entryDescription).not.toMatch(/\[[A-Z0-9_ -]+\]/);
+      expect(r.lineDescription).not.toMatch(/\[[A-Z0-9_ -]+\]/);
+      expect(r.entryDescription).not.toContain("ABATE_ACTIVO");
+      expect(r.entryDescription).not.toContain("AMORTIZACAO_ABATE");
+      expect(r.lineDescription).not.toContain("ENTRY_CREATED");
+    }
+
+    const lr = await getAccountLedger(db, adminCtx, {
+      companyId,
+      accountId: byCode.get("18.1.5")!,
+      periodId: dec2026Id,
+    });
+    for (const m of lr.movements) {
+      expect(m.entryDescription).not.toMatch(/\[[A-Z0-9_ -]+\]/);
+      expect(m.lineDescription).not.toMatch(/\[[A-Z0-9_ -]+\]/);
+    }
+    expect(lr.movements.some((m) => m.entryTechnicalType === "AMORTIZACAO_ABATE")).toBe(true);
+
+    // Histórico e sanitizadores
+    expect(extractEntryTechnicalType("[ABATE_ACTIVO] Abate de bem")).toBe("ABATE_ACTIVO");
+    expect(sanitizeEntryDescriptionForDisplay("[ENTRY_CREATED] Teste")).toBe("Teste");
+    expect(sanitizeAuditSummary("[ABATE_ACTIVO] ENTRY_CREATED em journal_entry")).not.toMatch(/\[|ENTRY_CREATED|journal_entry/);
+    expect(formatEntryStatusPt("POSTED")).toBe("Publicado");
+    expect(formatAccountTypePt("ASSET")).toBe("Activo");
+
+    // Verificar que a base de dados NÃO foi alterada (lançamento publicado permanece imutável)
+    const { journalEntries } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const [dbRow] = await db.select().from(journalEntries).where(eq(journalEntries.id, legacy2.id));
+    expect(dbRow.description).toBe("[ABATE_ACTIVO] Abate de IMOB-LEG-01 — Obsolescência");
+
+    // Verificar exportações (CSV, Excel, PDF, DOCX) construídas a partir do relatório sanitizado
+    const csv = buildCsv(
+      ["Estado", "Natureza", "Descrição"],
+      jr.rows.map((r) => [
+        formatEntryStatusPt(r.entryStatus),
+        formatAccountTypePt("ASSET"),
+        sanitizeEntryDescriptionForDisplay(r.lineDescription || r.entryDescription),
+      ])
+    );
+    expect(csv).not.toContain("[ABATE_ACTIVO]");
+    expect(csv).not.toContain("[AMORTIZACAO_ABATE]");
+    expect(csv).not.toContain("[ENTRY_CREATED]");
+    expect(csv).not.toContain("POSTED");
+    expect(csv).not.toContain("ASSET");
+
+    const xlsx = await generateExcelBuffer({
+      sheetName: "Diário",
+      title: "Diário Geral",
+      companyName,
+      companyNif,
+      columns: [
+        { header: "Descrição", key: "desc", width: 40 },
+        { header: "Estado", key: "status", width: 14 },
+      ],
+      rows: jr.rows.map((r) => ({
+        desc: sanitizeEntryDescriptionForDisplay(r.lineDescription || r.entryDescription),
+        status: formatEntryStatusPt(r.entryStatus),
+      })),
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(xlsx as unknown as ArrayBuffer);
+    const sheetText: string[] = [];
+    wb.worksheets[0].eachRow((row) => sheetText.push(String(row.values)));
+    const joinedXlsx = sheetText.join(" ");
+    expect(joinedXlsx).not.toContain("[ABATE_ACTIVO]");
+    expect(joinedXlsx).not.toContain("[AMORTIZACAO_ABATE]");
+    expect(joinedXlsx).not.toContain("[ENTRY_CREATED]");
+    expect(joinedXlsx).not.toContain("POSTED");
+
+    const docx = generateDocxBuffer({
+      title: "Diário Geral",
+      companyName,
+      companyNif,
+      sections: [
+        {
+          type: "table",
+          columns: [{ header: "Descrição", width: 240 }],
+          rows: jr.rows.map((r) => [sanitizeEntryDescriptionForDisplay(r.entryDescription)]),
+        },
+      ],
+    });
+    expect(docx.subarray(0, 2).toString("ascii")).toBe("PK");
+
+    const pdf = generatePdfBuffer({
+      title: "Diário Geral",
+      companyName,
+      companyNif,
+      sections: jr.rows.map((r) => ({
+        type: "paragraph" as const,
+        text: sanitizeEntryDescriptionForDisplay(r.entryDescription),
+      })),
+    });
+    const pdfLatin = pdf.subarray(0, pdf.length).toString("latin1");
+    expect(pdfLatin).toContain("%PDF-1.4");
+    expect(pdfLatin).not.toContain("ABATE_ACTIVO");
+    expect(pdfLatin).not.toContain("AMORTIZACAO_ABATE");
+    expect(pdfLatin).not.toContain("ENTRY_CREATED");
   });
 });

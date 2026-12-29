@@ -339,6 +339,11 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
       startUseDate: "2027-01-05",
       acquisitionCostMinor: 10_000_000, // 100.000 Kz
     });
+    const dJanGain = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: s.company.id, periodId: s.jan.id });
+    await postJournalEntry(db, adminCtx, dJanGain.journalEntryId!);
+    const dFebGain = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: s.company.id, periodId: s.feb.id });
+    await postJournalEntry(db, adminCtx, dFebGain.journalEntryId!);
+
     const gainDisposed = await disposeFixedAsset(db, adminCtx, {
       assetId: gainAsset.asset.id,
       disposalDate: "2027-03-31",
@@ -361,6 +366,11 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
       startUseDate: "2027-01-05",
       acquisitionCostMinor: 5_000_000,
     });
+    const dJanCas = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: s.company.id, periodId: s.jan.id });
+    await postJournalEntry(db, adminCtx, dJanCas.journalEntryId!);
+    const dFebCas = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: s.company.id, periodId: s.feb.id });
+    await postJournalEntry(db, adminCtx, dFebCas.journalEntryId!);
+
     const casualtyDisposed = await disposeFixedAsset(db, adminCtx, {
       assetId: casualtyAsset.asset.id,
       disposalDate: "2027-03-31",
@@ -413,6 +423,12 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
     });
     expect(cfg.effectiveAccountConfig.clientsAccountCode.code).toBe("31.1.2.1");
 
+    // Executar e publicar amortizações de Janeiro e Fevereiro antes de abater
+    const dJan = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: s.company.id, periodId: s.jan.id });
+    await postJournalEntry(db, adminCtx, dJan.journalEntryId!);
+    const dFeb = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: s.company.id, periodId: s.feb.id });
+    await postJournalEntry(db, adminCtx, dFeb.journalEntryId!);
+
     const disposed = await disposeFixedAsset(db, adminCtx, {
       assetId: s.asset.id,
       disposalDate: "2027-03-31",
@@ -432,7 +448,7 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
       reason: "Erro administrativo na baixa do computador portátil",
     });
     expect(reversed.asset.status).toBe("ACTIVE");
-    expect(reversed.asset.accumulatedDeprMinor).toBe(0); // pro-rata de Março foi estornada
+    expect(reversed.asset.accumulatedDeprMinor).toBe(3_333_000); // Jan + Fev mantidos; só pro-rata de Março estornada
     expect(reversed.reversalJournalEntryId).toBeTruthy();
     expect(reversed.deprReversalEntryId).toBeTruthy();
 
@@ -454,8 +470,8 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
     expect(bs.summary.isBalanced).toBe(true);
   });
 
-  it("6. Regressão IMOB-TESTE-01: Janeiro em rascunho + Fevereiro em falta -> pré-visualização e lançamento idênticos (49.995,00 Kz, VNC 550.005,00 Kz) e bloqueio se mês em falta fechado", async () => {
-    const s = await setupCompanyWith2027Periods(db, adminCtx, "5409100005", "Luanda Tech CatchUp, Lda.");
+  it("6. Regra estrita de meses em falta (IMOB-TESTE-01): bloqueia rascunho/mês em falta (HTTP 422 + missingMonths), e após publicar Jan+Fev calcula 49.995,00 Kz e VNC 550.005,00 Kz", async () => {
+    const s = await setupCompanyWith2027Periods(db, adminCtx, "5409100005", "Luanda Tech BlockMissing, Lda.");
 
     // Executar amortização de Janeiro DEIXANDO EM RASCUNHO (não publicar) e NÃO executar Fevereiro
     const dJan = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: s.company.id, periodId: s.jan.id });
@@ -463,45 +479,91 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
     const janDraftBefore = await getJournalEntryDetail(db, adminCtx, dJan.journalEntryId!);
     expect(janDraftBefore.status).toBe("DRAFT");
 
-    // Pré-visualização de abate em 31/03/2027 sem venda (Obsolescência)
-    const preview = await previewFixedAssetDisposal(db, adminCtx, {
+    // Pré-visualização de abate em 31/03/2027 sem venda deve BLOQUEAR
+    const prevBlocked = await previewFixedAssetDisposal(db, adminCtx, {
       assetId: s.asset.id,
       disposalDate: "2027-03-31",
       reason: "OBSOLESCENCE",
       disposalProceedsMinor: 0,
     });
-    expect(preview.canDispose).toBe(true);
-    expect(preview.draftDepreciations.length).toBe(1);
-    expect(preview.draftDepreciations[0].journalEntryId).toBe(dJan.journalEntryId);
-    expect(preview.missingPriorMonths.map((m) => m.yearMonth)).toEqual(["2027-02"]);
-    expect(preview.catchUpDepreciationMinor).toBe(1_666_500); // Fevereiro
-    expect(preview.proRataDepreciationMinor).toBe(1_666_500); // Março (31/31)
-    expect(preview.totalAccumulatedDeprMinor).toBe(4_999_500); // 49.995,00 Kz
-    expect(preview.netBookValueMinor).toBe(55_000_500); // 550.005,00 Kz
-    expect(preview.gainLossMinor).toBe(-55_000_500); // -550.005,00 Kz
-    expect(preview.entryDescription).toBe("Abate de IMOB-TESTE-01 — Obsolescência");
-    expect(preview.warnings.some((w) => w.includes("rascunho"))).toBe(true);
-    expect(preview.warnings.some((w) => w.includes("Fevereiro de 2027"))).toBe(true);
+    expect(prevBlocked.canDispose).toBe(false);
+    expect(prevBlocked.missingMonths.map((m) => `${m.yearMonth}:${m.kind}`)).toEqual([
+      "2027-01:DRAFT",
+      "2027-02:MISSING",
+    ]);
+    expect(prevBlocked.blockers.some((b) => b.includes("Fevereiro de 2027"))).toBe(true);
+    expect(prevBlocked.blockers.some((b) => b.includes("rascunho"))).toBe(true);
 
-    // Executar abate e confirmar paridade absoluta com a pré-visualização
+    // Servidor recusa com HTTP 422 e devolve missingMonths no JSON
+    let blockedErr: unknown = null;
+    try {
+      await disposeFixedAsset(db, adminCtx, {
+        assetId: s.asset.id,
+        disposalDate: "2027-03-31",
+        reason: "OBSOLESCENCE",
+        disposalProceedsMinor: 0,
+      });
+    } catch (e) {
+      blockedErr = e;
+    }
+    expect(blockedErr).toBeInstanceOf(ValidationError);
+    const blockedRes = handleApiError(blockedErr);
+    expect(blockedRes.status).toBe(422);
+    const blockedBody = await blockedRes.json();
+    expect(Array.isArray(blockedBody.missingMonths)).toBe(true);
+    expect(blockedBody.missingMonths.map((m: { yearMonth: string }) => m.yearMonth)).toEqual([
+      "2027-01",
+      "2027-02",
+    ]);
+
+    // Publicar Janeiro, deixar Fevereiro em falta -> continua bloqueado (422) mesmo se Março já existir
+    await postJournalEntry(db, adminCtx, dJan.journalEntryId!);
+    const dMar = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: s.company.id, periodId: s.mar.id });
+    await postJournalEntry(db, adminCtx, dMar.journalEntryId!);
+    const prevGap = await previewFixedAssetDisposal(db, adminCtx, {
+      assetId: s.asset.id,
+      disposalDate: "2027-03-31",
+      reason: "OBSOLESCENCE",
+    });
+    expect(prevGap.canDispose).toBe(false);
+    expect(prevGap.missingMonths.map((m) => m.yearMonth)).toEqual(["2027-02"]);
+    await expect(
+      disposeFixedAsset(db, adminCtx, {
+        assetId: s.asset.id,
+        disposalDate: "2027-03-31",
+        reason: "OBSOLESCENCE",
+      })
+    ).rejects.toThrow(ValidationError);
+
+    // Agora executar e publicar Fevereiro -> pré-visualização e lançamento idênticos (49.995,00 / VNC 550.005,00)
+    const dFeb = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: s.company.id, periodId: s.feb.id });
+    await postJournalEntry(db, adminCtx, dFeb.journalEntryId!);
+
+    const previewOk = await previewFixedAssetDisposal(db, adminCtx, {
+      assetId: s.asset.id,
+      disposalDate: "2027-03-31",
+      reason: "OBSOLESCENCE",
+      disposalProceedsMinor: 0,
+    });
+    expect(previewOk.canDispose).toBe(true);
+    expect(previewOk.missingMonths).toEqual([]);
+    expect(previewOk.totalAccumulatedDeprMinor).toBe(4_999_500);
+    expect(previewOk.netBookValueMinor).toBe(55_000_500);
+    expect(previewOk.gainLossMinor).toBe(-55_000_500);
+    expect(previewOk.entryDescription).toBe("Abate de IMOB-TESTE-01 — Obsolescência");
+
     const disposed = await disposeFixedAsset(db, adminCtx, {
       assetId: s.asset.id,
       disposalDate: "2027-03-31",
       reason: "OBSOLESCENCE",
       disposalProceedsMinor: 0,
     });
-    expect(disposed.totalAccumulatedDeprMinor).toBe(preview.totalAccumulatedDeprMinor);
-    expect(disposed.netBookValueMinor).toBe(preview.netBookValueMinor);
-    expect(disposed.gainLossMinor).toBe(preview.gainLossMinor);
-    expect(disposed.postedDraftEntryIds).toEqual([dJan.journalEntryId]);
-    expect(disposed.missingMonthsCovered).toEqual(["2027-02"]);
+    expect(disposed.totalAccumulatedDeprMinor).toBe(previewOk.totalAccumulatedDeprMinor);
+    expect(disposed.netBookValueMinor).toBe(previewOk.netBookValueMinor);
+    expect(disposed.gainLossMinor).toBe(previewOk.gainLossMinor);
     expect(disposed.journalEntry.description).toBe("Abate de IMOB-TESTE-01 — Obsolescência");
 
-    // Verificar que Janeiro foi publicado
-    const janAfter = await getJournalEntryDetail(db, adminCtx, dJan.journalEntryId!);
-    expect(janAfter.status).toBe("POSTED");
-
-    // Verificar lançamento de abate equilibrado com os valores exactos
+    // Verificar lançamento de abate equilibrado e contas 11.5 / 18.1.5 zeradas
     const dispDetail = await getJournalEntryDetail(db, adminCtx, disposed.journalEntry.id);
     expect(dispDetail.totalDebitMinor).toBe(60_000_000);
     expect(dispDetail.totalCreditMinor).toBe(60_000_000);
@@ -510,7 +572,6 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
     expect(byCode.get("78.3.3")?.debitMinor).toBe(55_000_500);
     expect(byCode.get("11.5")?.creditMinor).toBe(60_000_000);
 
-    // Verificar Balancete de Março 2027: 11.5 e 18.1.5 zeradas e Débito === Crédito
     const tb = await getTrialBalance(db, adminCtx, { companyId: s.company.id, periodId: s.mar.id });
     expect(tb.totals.isReconciled).toBe(true);
     const row115 = tb.rows.find((r) => r.code === "11.5");
@@ -518,26 +579,26 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
     expect((row115?.closingDebitMinor ?? 0) - (row115?.closingCreditMinor ?? 0)).toBe(0);
     expect((row1815?.closingCreditMinor ?? 0) - (row1815?.closingDebitMinor ?? 0)).toBe(0);
 
-    // Variante: se um mês anterior em falta (Fevereiro) estiver FECHADO -> bloqueio 409
+    // Variante: período de abate fechado (Março) -> 409; mês anterior em falta fechado (Fevereiro) -> 422
     const s2 = await setupCompanyWith2027Periods(db, adminCtx, "5409100006", "Luanda Tech Fev Fechado, Lda.");
     await closePeriod(db, adminCtx, s2.feb.id, {
       overrideBlockers: true,
       overrideReason: "Teste mês em falta fechado",
     });
-    const prevBlocked = await previewFixedAssetDisposal(db, adminCtx, {
+    const prevClosedPrior = await previewFixedAssetDisposal(db, adminCtx, {
       assetId: s2.asset.id,
       disposalDate: "2027-03-31",
       reason: "OBSOLESCENCE",
     });
-    expect(prevBlocked.canDispose).toBe(false);
-    expect(prevBlocked.blockers.some((b) => b.includes("Fevereiro de 2027"))).toBe(true);
+    expect(prevClosedPrior.canDispose).toBe(false);
+    expect(prevClosedPrior.blockers.some((b) => b.includes("Fevereiro de 2027"))).toBe(true);
     await expect(
       disposeFixedAsset(db, adminCtx, {
         assetId: s2.asset.id,
         disposalDate: "2027-03-31",
         reason: "OBSOLESCENCE",
       })
-    ).rejects.toThrow(ConflictError);
+    ).rejects.toThrow(ValidationError);
   });
 
   it("7. Casos A–E completos: venda IMOB-TESTE-02, reversão com estorno, período fechado Dez 2026 (409), pós-abate e balancete equilibrado", async () => {
@@ -681,6 +742,15 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
       })
     ).asset;
 
+    // Amortizar e publicar os 11 meses anteriores (Jan-Nov 2027) antes do abate em 31/12/2027
+    for (let i = 0; i < 11; i++) {
+      const dm = await runMonthlyDepreciationDraft(db, adminCtx, {
+        companyId: company.id,
+        periodId: p2027[i].id,
+      });
+      await postJournalEntry(db, adminCtx, dm.journalEntryId!);
+    }
+
     // Abater IMOB-TESTE-02 em 31/12/2027 com venda de 200.000,00 Kz (12 meses × 8.332,50 = 99.990,00; VNC = 200.010,00; menos-valia = -10,00)
     const disposedA = await disposeFixedAsset(db, adminCtx, {
       assetId: asset2.id,
@@ -731,8 +801,8 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
     });
     expect(reversedB.asset.status).toBe("ACTIVE");
     expect(reversedB.reversalJournalEntryId).toBeTruthy();
-    expect(reversedB.reversedDeprMinor).toBe(9_999_000); // todas as 12 amortizações geradas no abate estornadas!
-    expect(reversedB.asset.accumulatedDeprMinor).toBe(0);
+    expect(reversedB.reversedDeprMinor).toBe(833_250); // pro-rata de Dezembro 2027 estornada
+    expect(reversedB.asset.accumulatedDeprMinor).toBe(9_165_750); // 11 meses (Jan-Nov) preservados
 
     const eventsB = await db
       .select()
@@ -747,5 +817,119 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
     });
     expect(tbAfterB.totals.isReconciled).toBe(true);
     expect(tbAfterB.totals.closingDebitMinor).toBe(tbAfterB.totals.closingCreditMinor);
+  });
+
+  it("8. Critérios 1, 2, 3, 4, 6 e 9: IMOB-TESTE-03 (G-08, 300.000 Kz) bloqueado sem Jan/Fev (422), 7.500/VNC 292.500 após publicar, sem 'Venda: Venda' e guarda de lacuna na reversão", async () => {
+    const s = await setupCompanyWith2027Periods(db, adminCtx, "5409100008", "Luanda Tech G08 Strict, Lda.");
+
+    const asset3 = (
+      await createFixedAsset(db, adminCtx, {
+        companyId: s.company.id,
+        assetCode: "IMOB-TESTE-03",
+        description: "Equipamento de escritório",
+        categoryCode: "G-08", // 10%/ano -> 2.500,00 Kz/mês em 300.000,00 Kz
+        acquisitionDate: "2027-01-05",
+        startUseDate: "2027-01-05",
+        acquisitionCostMinor: 30_000_000,
+      })
+    ).asset;
+
+    // 1) Sem Jan e Fev -> preview bloqueia com mensagem exacta e botões (periodId presente)
+    const prevMissing = await previewFixedAssetDisposal(db, adminCtx, {
+      assetId: asset3.id,
+      disposalDate: "2027-03-31",
+      reason: "SALE",
+      reasonDetail: "Venda a cliente (teste QA)",
+      disposalProceedsMinor: 20_000_000,
+      proceedsAccountKind: "BANK",
+    });
+    expect(prevMissing.canDispose).toBe(false);
+    expect(prevMissing.blockers).toContain(
+      "Faltam amortizações de Janeiro de 2027 e Fevereiro de 2027 para este bem. Execute-as antes de abater."
+    );
+    expect(prevMissing.missingMonths.map((m) => m.periodId)).toEqual([s.jan.id, s.feb.id]);
+
+    // 2) Servidor recusa com HTTP 422 e lista missingMonths
+    let err422: unknown = null;
+    try {
+      await disposeFixedAsset(db, adminCtx, {
+        assetId: asset3.id,
+        disposalDate: "2027-03-31",
+        reason: "SALE",
+        reasonDetail: "Venda a cliente (teste QA)",
+        disposalProceedsMinor: 20_000_000,
+        proceedsAccountKind: "BANK",
+      });
+    } catch (e) {
+      err422 = e;
+    }
+    const res422 = handleApiError(err422);
+    expect(res422.status).toBe(422);
+    const json422 = await res422.json();
+    expect(json422.missingMonths.map((m: { yearMonth: string }) => m.yearMonth)).toEqual([
+      "2027-01",
+      "2027-02",
+    ]);
+
+    // 3) Executar e publicar Jan e Fev -> pré-visualização mostra meses incluídos e 7.500,00 Kz / VNC 292.500,00 Kz
+    const dJan = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: s.company.id, periodId: s.jan.id });
+    await postJournalEntry(db, adminCtx, dJan.journalEntryId!);
+    const dFeb = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: s.company.id, periodId: s.feb.id });
+    await postJournalEntry(db, adminCtx, dFeb.journalEntryId!);
+
+    const prevOk = await previewFixedAssetDisposal(db, adminCtx, {
+      assetId: asset3.id,
+      disposalDate: "2027-03-31",
+      reason: "SALE",
+      reasonDetail: "Venda a cliente (teste QA)",
+      disposalProceedsMinor: 20_000_000,
+      proceedsAccountKind: "BANK",
+    });
+    expect(prevOk.canDispose).toBe(true);
+    expect(prevOk.totalAccumulatedDeprMinor).toBe(750_000); // 7.500,00 Kz
+    expect(prevOk.netBookValueMinor).toBe(29_250_000); // 292.500,00 Kz
+    expect(prevOk.gainLossMinor).toBe(-9_250_000); // -92.500,00 Kz
+    expect(prevOk.entryDescription).toBe("Abate de IMOB-TESTE-03 — Venda a cliente (teste QA)");
+    expect(prevOk.entryDescription).not.toContain("Venda: Venda");
+    expect(prevOk.monthsBreakdown.map((m) => m.yearMonth)).toEqual(["2027-01", "2027-02", "2027-03"]);
+
+    // 4) Confirmar abate -> paridade exacta + descrições simplificadas + equilíbrio D=C
+    const disposed = await disposeFixedAsset(db, adminCtx, {
+      assetId: asset3.id,
+      disposalDate: "2027-03-31",
+      reason: "SALE",
+      reasonDetail: "Venda a cliente (teste QA)",
+      disposalProceedsMinor: 20_000_000,
+      proceedsAccountKind: "BANK",
+    });
+    expect(disposed.totalAccumulatedDeprMinor).toBe(prevOk.totalAccumulatedDeprMinor);
+    expect(disposed.netBookValueMinor).toBe(prevOk.netBookValueMinor);
+    expect(disposed.gainLossMinor).toBe(prevOk.gainLossMinor);
+    expect(disposed.journalEntry.description).toBe("Abate de IMOB-TESTE-03 — Venda a cliente (teste QA)");
+
+    const detail = await getJournalEntryDetail(db, adminCtx, disposed.journalEntry.id);
+    expect(detail.totalDebitMinor).toBe(30_000_000);
+    expect(detail.totalCreditMinor).toBe(30_000_000);
+    const lossLine = detail.lines.find((l) => l.accountCode === "78.3.1");
+    expect(lossLine?.description).toBe("Menos-valia na venda — IMOB-TESTE-03");
+
+    // 5) Guarda de lacuna na reversão: se Abril (fechado) já tiver amortização publicada na empresa, bloqueia reversão (422)
+    const dApr = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: s.company.id, periodId: s.apr.id });
+    await postJournalEntry(db, adminCtx, dApr.journalEntryId!);
+    await closePeriod(db, adminCtx, s.apr.id, {
+      overrideBlockers: true,
+      overrideReason: "Fechar Abril para testar guarda de lacuna na reversão",
+    });
+    let revErr: unknown = null;
+    try {
+      await reverseFixedAssetDisposal(db, adminCtx, {
+        assetId: asset3.id,
+        reason: "Tentativa que criaria lacuna em Abril fechado",
+      });
+    } catch (e) {
+      revErr = e;
+    }
+    expect(revErr).toBeInstanceOf(ValidationError);
+    expect(handleApiError(revErr).status).toBe(422);
   });
 });

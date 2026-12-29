@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { assertCompanyAccess, requireSession } from "@/lib/auth";
+import { sanitizeEntryDescriptionForDisplay } from "@/lib/audit-labels";
 import { handleApiError } from "@/lib/errors";
 import { AOA_NUM_FMT, generateExcelBuffer, minorToExcelNumber } from "@/lib/excel-export";
 import { formatDateAO } from "@/lib/format";
@@ -36,7 +37,7 @@ export async function GET(
         const xlsx = await generateExcelBuffer({
           sheetName: `Lancamento ${entry.entryNumber}`,
           title: `Nota de Lançamento #${entry.entryNumber} (${entry.journalCode})`,
-          subtitle: `${entry.description} · Data ${formatDateAO(entry.entryDate)} · Estado: ${
+          subtitle: `${sanitizeEntryDescriptionForDisplay(entry.description)} · Data ${formatDateAO(entry.entryDate)} · Estado: ${
             ENTRY_STATUS_PT[entry.status] ?? entry.status
           }`,
           companyName: company.name,
@@ -54,7 +55,7 @@ export async function GET(
             line: l.lineNumber,
             code: l.accountCode,
             name: l.accountName,
-            desc: l.description || entry.description,
+            desc: sanitizeEntryDescriptionForDisplay(l.description || entry.description),
             debit: minorToExcelNumber(l.debitMinor),
             credit: minorToExcelNumber(l.creditMinor),
           })),
@@ -95,7 +96,7 @@ export async function GET(
           },
           {
             type: "paragraph",
-            text: `Descrição: ${entry.description}${
+            text: `Descrição: ${sanitizeEntryDescriptionForDisplay(entry.description)}${
               entry.sourceDocument
                 ? ` | Documento de origem: ${entry.sourceDocument.docType} ${entry.sourceDocument.docNumber} (${formatDateAO(
                     entry.sourceDocument.docDate
@@ -116,7 +117,7 @@ export async function GET(
               ...entry.lines.map((l) => [
                 l.accountCode,
                 l.accountName,
-                l.description || entry.description,
+                sanitizeEntryDescriptionForDisplay(l.description || entry.description),
                 l.debitMinor > 0 ? formatKz(l.debitMinor, { showCurrency: false }) : "-",
                 l.creditMinor > 0 ? formatKz(l.creditMinor, { showCurrency: false }) : "-",
               ]),
