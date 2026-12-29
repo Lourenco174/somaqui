@@ -7,6 +7,8 @@ import { formatDateAO } from "@/lib/format";
 import {
   disposeFixedAssetSchema,
   fixedAssetAccountConfigSchema,
+  publishReopenedAssetDeprSchema,
+  reopenPeriodForAssetDeprSchema,
   reverseFixedAssetDisposalSchema,
   updateFixedAssetSchema,
 } from "@/lib/validation";
@@ -17,6 +19,8 @@ import {
   listFixedAssetCategories,
   listFixedAssets,
   previewFixedAssetDisposal,
+  publishReopenedAssetDepreciation,
+  reopenPeriodAndCreateMissingDepreciationDraft,
   reverseFixedAssetDisposal,
   runMonthlyDepreciationDraft,
   updateFixedAsset,
@@ -144,6 +148,18 @@ export async function POST(req: NextRequest) {
         proceedsAccountId: body.proceedsAccountId ?? null,
         periodId: body.periodId,
       });
+      return NextResponse.json(res);
+    }
+
+    if (body.action === "reopen_period_for_depreciation") {
+      const parsed = reopenPeriodForAssetDeprSchema.parse(body);
+      const res = await reopenPeriodAndCreateMissingDepreciationDraft(db, ctx, parsed);
+      return NextResponse.json(res, { status: 201 });
+    }
+
+    if (body.action === "publish_reopened_depreciation") {
+      const parsed = publishReopenedAssetDeprSchema.parse(body);
+      const res = await publishReopenedAssetDepreciation(db, ctx, parsed);
       return NextResponse.json(res);
     }
 

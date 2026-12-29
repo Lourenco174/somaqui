@@ -181,6 +181,13 @@ function FiscalidadeInner() {
   const [reverseReason, setReverseReason] = useState("");
   const [disposePreview, setDisposePreview] = useState<any>(null);
   const [disposePreviewLoading, setDisposePreviewLoading] = useState(false);
+  const [previewRefreshNonce, setPreviewRefreshNonce] = useState(0);
+  const [userRole, setUserRole] = useState<string>("");
+  const [reopenReason, setReopenReason] = useState("");
+  const [reopenDraft, setReopenDraft] = useState<any>(null);
+  const [recloseAfterPublish, setRecloseAfterPublish] = useState(true);
+  const [reopenActionError, setReopenActionError] = useState<string | null>(null);
+  const [openPeriodReviewWarning, setOpenPeriodReviewWarning] = useState<string | null>(null);
   const [lastDeprEntryId, setLastDeprEntryId] = useState<string | null>(null);
   const previewReqIdRef = useRef(0);
   const depreciationBarRef = useRef<HTMLDivElement | null>(null);
@@ -222,6 +229,13 @@ function FiscalidadeInner() {
     } catch {
       // ignora restrições de armazenamento privado
     }
+
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.role) setUserRole(String(d.role));
+      })
+      .catch(() => {});
 
     fetch("/api/companies", { cache: "no-store" })
       .then((r) => r.json())
@@ -685,6 +699,107 @@ function FiscalidadeInner() {
     }
   }
 
+  async function refreshPeriods() {
+    if (!companyId) return;
+    try {
+      const r = await fetch(`/api/periods?companyId=${companyId}`, { cache: "no-store" });
+      const d = await r.json();
+      if (r.ok && Array.isArray(d.periods)) {
+        setPeriods(d.periods);
+      }
+    } catch {
+      // ignora erro temporário
+    }
+  }
+
+  async function handleReopenAndCreateDeprDraft(m: any) {
+    if (!disposeTarget || !m?.periodId) return;
+    const cleanReason = reopenReason.trim();
+    if (cleanReason.length < 10) {
+      setReopenActionError("O motivo da reabertura é obrigatório e deve ter pelo menos 10 caracteres.");
+      return;
+    }
+    setBusy(true);
+    setReopenActionError(null);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/fiscal/fixed-assets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reopen_period_for_depreciation",
+          assetId: disposeTarget.id,
+          periodId: m.periodId,
+          reason: cleanReason,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setReopenActionError(data.error || "Não foi possível reabrir o período.");
+        return;
+      }
+      setReopenDraft(data);
+      setRecloseAfterPublish(true);
+      await Promise.all([refreshPeriods(), loadCurrentTab()]);
+      setPreviewRefreshNonce((n) => n + 1);
+    } catch (e: any) {
+      setReopenActionError(e.message || "Erro ao reabrir o período.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePublishReopenedDepr() {
+    if (!disposeTarget || !reopenDraft?.draftEntry?.id || !reopenDraft?.period?.id) return;
+    setBusy(true);
+    setReopenActionError(null);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/fiscal/fixed-assets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "publish_reopened_depreciation",
+          entryId: reopenDraft.draftEntry.id,
+          periodId: reopenDraft.period.id,
+          reclosePeriod: recloseAfterPublish,
+          assetId: disposeTarget.id,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setReopenActionError(data.error || "Não foi possível publicar a amortização de correcção.");
+        return;
+      }
+      const pName = data.period?.name || reopenDraft.period.name;
+      const entryNum = data.postedEntry?.entryNumber ?? reopenDraft.draftEntry.entryNumber;
+      if (data.periodClosed) {
+        setOpenPeriodReviewWarning(null);
+        setMessage(
+          `Amortização de correcção (#${entryNum}) publicada e período "${pName}" fechado novamente. Pode confirmar o abate.`
+        );
+      } else {
+        setOpenPeriodReviewWarning(
+          data.periodWarning ||
+            `Atenção: o período "${pName}" permanece aberto e deve ser revisto e fechado.`
+        );
+        setMessage(
+          `Amortização de correcção (#${entryNum}) publicada. Reveja o aviso sobre o período aberto "${pName}".`
+        );
+      }
+      setReopenDraft(null);
+      setReopenReason("");
+      await Promise.all([refreshPeriods(), loadCurrentTab()]);
+      setPreviewRefreshNonce((n) => n + 1);
+    } catch (e: any) {
+      setReopenActionError(e.message || "Erro ao publicar amortização.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
     if (!disposeTarget || !/^\d{4}-\d{2}-\d{2}$/.test(disposeForm.disposalDate)) {
       previewReqIdRef.current += 1;
@@ -740,11 +855,15 @@ function FiscalidadeInner() {
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [disposeTarget, disposeForm.disposalDate, disposeForm.reason, disposeForm.reasonDetail, disposeForm.proceedsKz, disposeForm.proceedsAccountKind]);
+  }, [disposeTarget, disposeForm.disposalDate, disposeForm.reason, disposeForm.reasonDetail, disposeForm.proceedsKz, disposeForm.proceedsAccountKind, previewRefreshNonce]);
 
   function openDisposeModal(asset: any) {
     setError(null);
     setMessage(null);
+    setReopenReason("");
+    setReopenDraft(null);
+    setReopenActionError(null);
+    setRecloseAfterPublish(true);
     previewReqIdRef.current += 1;
     setDisposePreview(null);
     setDisposePreviewLoading(false);
@@ -1059,6 +1178,24 @@ function FiscalidadeInner() {
       {error ? (
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950">
           {error}
+        </div>
+      ) : null}
+      {openPeriodReviewWarning ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 flex items-start justify-between gap-3"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+            <span>{openPeriodReviewWarning}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpenPeriodReviewWarning(null)}
+            className="text-xs font-medium text-amber-900 underline cursor-pointer shrink-0"
+          >
+            Ocultar
+          </button>
         </div>
       ) : null}
 
@@ -2377,8 +2514,14 @@ function FiscalidadeInner() {
               const previewBlockers: string[] = Array.isArray(serverPreview?.blockers) ? serverPreview.blockers : [];
               const missingMonths: any[] = Array.isArray(serverPreview?.missingMonths) ? serverPreview.missingMonths : [];
               const monthsBreakdown: any[] = Array.isArray(serverPreview?.monthsBreakdown) ? serverPreview.monthsBreakdown : [];
+              const canReopenPeriods = Boolean(
+                serverPreview?.canReopenPeriod ?? (userRole === "ADMIN" || userRole === "ACCOUNTANT")
+              );
               const canSubmitDispose = serverPreview
-                ? Boolean(serverPreview.canDispose) && previewBlockers.length === 0 && missingMonths.length === 0
+                ? Boolean(serverPreview.canDispose) &&
+                  previewBlockers.length === 0 &&
+                  missingMonths.length === 0 &&
+                  !reopenDraft
                 : false;
               const effCfg = assetsData?.effectiveAccountConfig ?? {};
               const resultAccountCode =
@@ -2534,7 +2677,62 @@ function FiscalidadeInner() {
                       ) : null}
                     </div>
 
-                    {previewBlockers.length > 0 ? (
+                    {reopenDraft ? (
+                      <div className="rounded-xl border border-sky-300 bg-sky-50 p-3.5 text-xs text-sky-950 space-y-2.5">
+                        <div className="font-semibold">
+                          Rascunho de amortização criado — {reopenDraft.period?.name} (Lançamento #{reopenDraft.draftEntry?.entryNumber})
+                        </div>
+                        <p className="text-[11px] text-sky-900">
+                          {reopenDraft.draftEntry?.description} · Data {formatDateAO(reopenDraft.draftEntry?.entryDate)} · Total{" "}
+                          <strong className="font-mono">{formatKz(reopenDraft.draftEntry?.totalDebitMinor ?? 0)}</strong>
+                        </p>
+                        <div className="rounded-lg border border-sky-200 bg-white divide-y divide-sky-100">
+                          {(reopenDraft.draftEntry?.lines ?? []).map((ln: any, idx: number) => (
+                            <div key={idx} className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px]">
+                              <span>
+                                <strong className="font-mono">{ln.accountCode}</strong> — {ln.accountName}
+                              </span>
+                              <span className="font-mono tabular-nums whitespace-nowrap">
+                                {ln.debitMinor > 0 ? `D ${formatKz(ln.debitMinor)}` : `C ${formatKz(ln.creditMinor)}`}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                        <label className="flex items-start gap-2 text-[11px] text-sky-950 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={recloseAfterPublish}
+                            onChange={(e) => setRecloseAfterPublish(e.target.checked)}
+                            className="mt-0.5"
+                          />
+                          <span>
+                            Voltar a fechar o período <strong>{reopenDraft.period?.name}</strong> automaticamente após publicar a amortização.
+                          </span>
+                        </label>
+                        {reopenActionError ? (
+                          <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-900">
+                            {reopenActionError}
+                          </div>
+                        ) : null}
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={handlePublishReopenedDepr}
+                            className="rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                          >
+                            Publicar amortização de {reopenDraft.period?.name}
+                          </button>
+                          <Link
+                            href={`/lancamentos/${reopenDraft.draftEntry?.id}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-sky-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-sky-900 hover:bg-sky-100"
+                          >
+                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            Abrir lançamento
+                          </Link>
+                        </div>
+                      </div>
+                    ) : previewBlockers.length > 0 ? (
                       <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900 space-y-2">
                         <div className="font-semibold">Abate bloqueado:</div>
                         <ul className="list-disc pl-4 space-y-0.5">
@@ -2542,14 +2740,68 @@ function FiscalidadeInner() {
                             <li key={i}>{b}</li>
                           ))}
                         </ul>
+                        {reopenActionError ? (
+                          <div className="rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-[11px] text-rose-900">
+                            {reopenActionError}
+                          </div>
+                        ) : null}
                         {missingMonths.length > 0 ? (
-                          <div className="flex flex-wrap gap-2 pt-1">
+                          <div className="space-y-2 pt-1">
                             {missingMonths.map((m: any) =>
-                              m.kind === "DRAFT" && m.journalEntryId ? (
+                              m.kind === "MISSING" && m.periodStatus === "CLOSED" && m.periodId ? (
+                                canReopenPeriods ? (
+                                  <div
+                                    key={`${m.yearMonth}-reopen`}
+                                    className="rounded-lg border border-rose-300 bg-white p-2.5 space-y-2"
+                                  >
+                                    <label
+                                      htmlFor={`reopen-reason-${m.yearMonth}`}
+                                      className="block text-[11px] font-medium text-rose-950"
+                                    >
+                                      Motivo da reabertura de {m.label} (obrigatório, mín. 10 caracteres) *
+                                    </label>
+                                    <textarea
+                                      id={`reopen-reason-${m.yearMonth}`}
+                                      rows={2}
+                                      value={reopenReason}
+                                      onChange={(e) => {
+                                        setReopenReason(e.target.value);
+                                        if (reopenActionError) setReopenActionError(null);
+                                      }}
+                                      placeholder="Ex.: Regularização de amortização em falta do bem antes do abate definitivo."
+                                      className="w-full rounded-lg border border-[#DCD6C8] px-2.5 py-1.5 text-xs text-[#17243A]"
+                                    />
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="text-[10px] text-[#5A6578]">
+                                        {reopenReason.trim().length < 10
+                                          ? `Faltam ${10 - reopenReason.trim().length} caractere(s).`
+                                          : "Motivo válido para auditoria."}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        disabled={busy || reopenReason.trim().length < 10}
+                                        onClick={() => handleReopenAndCreateDeprDraft(m)}
+                                        className="rounded-lg bg-amber-700 hover:bg-amber-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white px-3 py-1.5 text-[11px] font-semibold cursor-pointer"
+                                      >
+                                        Reabrir {m.label} e lançar a amortização
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div
+                                    key={`${m.yearMonth}-readonly`}
+                                    className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-950"
+                                  >
+                                    Não tem permissão para reabrir períodos fechados. Solicite ao{" "}
+                                    <strong>Contabilista Certificado</strong> ou ao{" "}
+                                    <strong>Administrador do escritório</strong>.
+                                  </div>
+                                )
+                              ) : m.kind === "DRAFT" && m.journalEntryId ? (
                                 <Link
                                   key={`${m.yearMonth}-draft`}
                                   href={`/lancamentos/${m.journalEntryId}`}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-50"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-50 mr-2"
                                 >
                                   <ExternalLink className="h-3 w-3" aria-hidden="true" />
                                   Publicar amortização de {m.label}
@@ -2576,7 +2828,7 @@ function FiscalidadeInner() {
                                       });
                                     }, 60);
                                   }}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-900 hover:bg-rose-100 cursor-pointer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-900 hover:bg-rose-100 cursor-pointer mr-2"
                                 >
                                   Ir para amortização de {m.label}
                                 </button>
@@ -2584,7 +2836,7 @@ function FiscalidadeInner() {
                                 <Link
                                   key={`${m.yearMonth}-create`}
                                   href={`/empresas/${companyId}`}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-900 hover:bg-rose-100"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-rose-900 hover:bg-rose-100 mr-2"
                                 >
                                   Criar período {m.label}
                                 </Link>

@@ -945,13 +945,20 @@ export async function reopenPeriod(
     throw new ConflictError(`O período "${existing.name}" já se encontra aberto.`);
   }
 
+  const cleanReason = reason.trim();
+  if (cleanReason.length < 10) {
+    throw new ValidationError(
+      "O motivo da reabertura é obrigatório e deve ter pelo menos 10 caracteres."
+    );
+  }
+
   const [updated] = await db
     .update(accountingPeriods)
     .set({
       status: "OPEN",
       reopenedAt: new Date(),
       reopenedBy: ctx.user.id,
-      reopenReason: reason.trim(),
+      reopenReason: cleanReason,
     })
     .where(eq(accountingPeriods.id, existing.id))
     .returning();
@@ -964,9 +971,9 @@ export async function reopenPeriod(
     action: "PERIOD_REOPENED",
     entityType: "period",
     entityId: existing.id,
-    summary: `Período "${existing.name}" reaberto por ${ctx.user.name}. Motivo: ${reason.trim()}`,
+    summary: `Período "${existing.name}" reaberto por ${ctx.user.name}. Motivo: ${cleanReason}`,
     before: { status: existing.status, closedAt: existing.closedAt },
-    after: { status: updated.status, reopenedAt: updated.reopenedAt, reopenReason: reason.trim() },
+    after: { status: updated.status, reopenedAt: updated.reopenedAt, reopenReason: cleanReason },
   });
 
   return updated;

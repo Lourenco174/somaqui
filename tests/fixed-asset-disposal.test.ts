@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { createIsolatedTestDb, type AppDb } from "@/db";
-import { auditLogs, fixedAssetDisposalEvents, journalEntries } from "@/db/schema";
+import { accountingPeriods, auditLogs, fixedAssetDisposalEvents, journalEntries } from "@/db/schema";
 import { resolveAuthContextFromToken, type AuthContext } from "@/lib/auth";
-import { ConflictError, ValidationError, handleApiError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, ValidationError, handleApiError } from "@/lib/errors";
 import {
   calculateDisposalProRataDepreciation,
   createFixedAsset,
@@ -11,6 +11,8 @@ import {
   generateFixedAssetsMapPdf,
   listFixedAssets,
   previewFixedAssetDisposal,
+  publishReopenedAssetDepreciation,
+  reopenPeriodAndCreateMissingDepreciationDraft,
   reverseFixedAssetDisposal,
   runMonthlyDepreciationDraft,
   updateFixedAsset,
@@ -22,6 +24,7 @@ import {
   createPeriod,
   listAccounts,
   listJournals,
+  listPeriods,
 } from "@/services/company-service";
 import { getBalanceSheetReport } from "@/services/financial-statements-service";
 import {
@@ -31,7 +34,11 @@ import {
 } from "@/services/ledger-service";
 import { getTrialBalance } from "@/services/report-service";
 import { buildAndValidateSaftAo } from "@/services/saft-ao-service";
-import { registerWorkspaceAndAdmin } from "@/services/workspace-service";
+import {
+  createWorkspaceUser,
+  loginWithEmailPassword,
+  registerWorkspaceAndAdmin,
+} from "@/services/workspace-service";
 
 async function setupCompanyWith2027Periods(db: AppDb, ctx: AuthContext, nif: string, name: string) {
   const company = await createCompany(db, ctx, {
@@ -579,7 +586,7 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
     expect((row115?.closingDebitMinor ?? 0) - (row115?.closingCreditMinor ?? 0)).toBe(0);
     expect((row1815?.closingCreditMinor ?? 0) - (row1815?.closingDebitMinor ?? 0)).toBe(0);
 
-    // Variante: período de abate fechado (Março) -> 409; mês anterior em falta fechado (Fevereiro) -> 422
+    // Variante: período anterior em falta fechado (Fevereiro) -> HTTP 409 com lista de missingMonths
     const s2 = await setupCompanyWith2027Periods(db, adminCtx, "5409100006", "Luanda Tech Fev Fechado, Lda.");
     await closePeriod(db, adminCtx, s2.feb.id, {
       overrideBlockers: true,
@@ -592,13 +599,23 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
     });
     expect(prevClosedPrior.canDispose).toBe(false);
     expect(prevClosedPrior.blockers.some((b) => b.includes("Fevereiro de 2027"))).toBe(true);
-    await expect(
-      disposeFixedAsset(db, adminCtx, {
+    let closedPriorErr: unknown = null;
+    try {
+      await disposeFixedAsset(db, adminCtx, {
         assetId: s2.asset.id,
         disposalDate: "2027-03-31",
         reason: "OBSOLESCENCE",
-      })
-    ).rejects.toThrow(ValidationError);
+      });
+    } catch (e) {
+      closedPriorErr = e;
+    }
+    expect(closedPriorErr).toBeInstanceOf(ConflictError);
+    const closedPriorRes = handleApiError(closedPriorErr);
+    expect(closedPriorRes.status).toBe(409);
+    const closedPriorBody = await closedPriorRes.json();
+    expect(closedPriorBody.missingMonths.map((m: { yearMonth: string }) => m.yearMonth)).toContain(
+      "2027-02"
+    );
   });
 
   it("7. Casos A–E completos: venda IMOB-TESTE-02, reversão com estorno, período fechado Dez 2026 (409), pós-abate e balancete equilibrado", async () => {
@@ -931,5 +948,319 @@ describe("Abate (Baixa) de Activos Fixos — PGCA / DP 207/15 / SAF-T AO", () =>
     }
     expect(revErr).toBeInstanceOf(ValidationError);
     expect(handleApiError(revErr).status).toBe(422);
+  });
+
+  it("9. IMOB-TESTE-04 (Passos 1–7, Critérios 1–6): mês fechado em falta (Dez 2026), bloqueio 409, permissões, motivo >=10 chars, reabertura auditada, publicação, fecho e abate (4.000/VNC 116.000)", async () => {
+    const company = await createCompany(db, adminCtx, {
+      name: "EMPRESA TESTE",
+      nif: "5001531328",
+      province: "Luanda",
+      municipality: "Luanda",
+      regimeIva: "GERAL",
+      regimeImpostoIndustrial: "GERAL",
+      provisionFiscalSubaccounts: true,
+    });
+    const js = await listJournals(db, adminCtx, company.id);
+    const journal = js.find((j) => j.code === "DIV") ?? js[0];
+    const accs = await listAccounts(db, adminCtx, company.id);
+    const accByCode = new Map(accs.map((a) => [a.code, a.id]));
+
+    const existingPeriods = await listPeriods(db, adminCtx, company.id);
+    const dec2026 =
+      existingPeriods.find((p) => p.startDate === "2026-12-01") ??
+      (await createPeriod(db, adminCtx, {
+        companyId: company.id,
+        name: "Dezembro 2026",
+        startDate: "2026-12-01",
+        endDate: "2026-12-31",
+      }));
+    const jan2027 = await createPeriod(db, adminCtx, {
+      companyId: company.id,
+      name: "Janeiro 2027",
+      startDate: "2027-01-01",
+      endDate: "2027-01-31",
+    });
+    const feb2027 = await createPeriod(db, adminCtx, {
+      companyId: company.id,
+      name: "Fevereiro 2027",
+      startDate: "2027-02-01",
+      endDate: "2027-02-28",
+    });
+    const mar2027 = await createPeriod(db, adminCtx, {
+      companyId: company.id,
+      name: "Março 2027",
+      startDate: "2027-03-01",
+      endDate: "2027-03-31",
+    });
+
+    // Criar utilizador sem permissão de fecho/reabertura (TECHNICIAN)
+    await createWorkspaceUser(db, adminCtx, {
+      name: "Técnico Sem Permissão",
+      email: "tecnico-imob04@somaqui.test",
+      password: "PasswordForte2026!",
+      role: "TECHNICIAN",
+      allCompanies: true,
+    });
+    const techLogin = await loginWithEmailPassword(db, {
+      email: "tecnico-imob04@somaqui.test",
+      password: "PasswordForte2026!",
+    });
+    const techCtx = (await resolveAuthContextFromToken(db, techLogin.session.rawToken))!;
+
+    // Capital e aquisição de IMOB-TESTE-04 (Mobiliário, G-08 10% = 1.000,00 Kz/mês, 120.000,00 Kz em 01/12/2026)
+    const cap = await createJournalEntry(db, adminCtx, {
+      companyId: company.id,
+      periodId: dec2026.id,
+      journalId: journal.id,
+      entryDate: "2026-12-01",
+      description: "Capital inicial",
+      lines: [
+        { accountId: accByCode.get("43.1.1")!, description: "Banco", debitMinor: 50_000_000, creditMinor: 0 },
+        { accountId: accByCode.get("51")!, description: "Capital", debitMinor: 0, creditMinor: 50_000_000 },
+      ],
+    });
+    await postJournalEntry(db, adminCtx, cap.id);
+
+    const acq = await createJournalEntry(db, adminCtx, {
+      companyId: company.id,
+      periodId: dec2026.id,
+      journalId: journal.id,
+      entryDate: "2026-12-01",
+      description: "Aquisição Mobiliário IMOB-TESTE-04",
+      lines: [
+        { accountId: accByCode.get("11.5")!, description: "Mobiliário", debitMinor: 12_000_000, creditMinor: 0 },
+        { accountId: accByCode.get("43.1.1")!, description: "Banco", debitMinor: 0, creditMinor: 12_000_000 },
+      ],
+    });
+    await postJournalEntry(db, adminCtx, acq.id);
+
+    const asset4 = (
+      await createFixedAsset(db, adminCtx, {
+        companyId: company.id,
+        assetCode: "IMOB-TESTE-04",
+        description: "Mobiliário",
+        categoryCode: "G-08", // 10%/ano -> 1.000,00 Kz/mês
+        acquisitionDate: "2026-12-01",
+        startUseDate: "2026-12-01",
+        acquisitionCostMinor: 12_000_000, // 120.000,00 Kz
+      })
+    ).asset;
+
+    // Fechar Dezembro 2026 SEM amortização de Dezembro
+    await closePeriod(db, adminCtx, dec2026.id, {
+      overrideBlockers: true,
+      overrideReason: "Fecho inicial de Dezembro 2026 sem amortização do bem",
+    });
+
+    // Publicar Janeiro e Fevereiro de 2027 (1.000,00 Kz cada)
+    const dJan = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: company.id, periodId: jan2027.id });
+    await postJournalEntry(db, adminCtx, dJan.journalEntryId!);
+    const dFeb = await runMonthlyDepreciationDraft(db, adminCtx, { companyId: company.id, periodId: feb2027.id });
+    await postJournalEntry(db, adminCtx, dFeb.journalEntryId!);
+
+    const decEntriesBefore = (
+      await db.select().from(journalEntries).where(eq(journalEntries.periodId, dec2026.id))
+    ).length;
+
+    // PASSO 1: abrir abate em 31/03/2027 -> aviso exacto + botão de reabertura para utilizador com permissão
+    const prevStep1 = await previewFixedAssetDisposal(db, adminCtx, {
+      assetId: asset4.id,
+      disposalDate: "2027-03-31",
+      reason: "OBSOLESCENCE",
+    });
+    expect(prevStep1.canDispose).toBe(false);
+    expect(prevStep1.canReopenPeriod).toBe(true);
+    expect(prevStep1.blockers).toContain(
+      "A amortização de Dezembro de 2026 está em falta e o período está fechado. Para abater, é preciso reabrir o período Dezembro de 2026 com motivo."
+    );
+    expect(prevStep1.missingMonths).toEqual([
+      expect.objectContaining({
+        yearMonth: "2026-12",
+        label: "Dezembro de 2026",
+        periodId: dec2026.id,
+        periodStatus: "CLOSED",
+        kind: "MISSING",
+      }),
+    ]);
+
+    // Critério 1 / Regra 5: API recusa abate com HTTP 409 e missingMonths, sem criar lançamento em Dez 2026
+    let err409: unknown = null;
+    try {
+      await disposeFixedAsset(db, adminCtx, {
+        assetId: asset4.id,
+        disposalDate: "2027-03-31",
+        reason: "OBSOLESCENCE",
+      });
+    } catch (e) {
+      err409 = e;
+    }
+    expect(err409).toBeInstanceOf(ConflictError);
+    const res409 = handleApiError(err409);
+    expect(res409.status).toBe(409);
+    const json409 = await res409.json();
+    expect(json409.missingMonths.map((m: { yearMonth: string }) => m.yearMonth)).toEqual(["2026-12"]);
+    expect(
+      (await db.select().from(journalEntries).where(eq(journalEntries.periodId, dec2026.id))).length
+    ).toBe(decEntriesBefore);
+
+    // PASSO 6: utilizador sem permissão vê apenas o aviso, sem permissão de reabrir nem contornar API
+    const prevTech = await previewFixedAssetDisposal(db, techCtx, {
+      assetId: asset4.id,
+      disposalDate: "2027-03-31",
+      reason: "OBSOLESCENCE",
+    });
+    expect(prevTech.canDispose).toBe(false);
+    expect(prevTech.canReopenPeriod).toBe(false);
+    expect(prevTech.blockers.some((b) => b.includes("Dezembro de 2026"))).toBe(true);
+
+    await expect(
+      reopenPeriodAndCreateMissingDepreciationDraft(db, techCtx, {
+        assetId: asset4.id,
+        periodId: dec2026.id,
+        reason: "Tentativa não autorizada por técnico",
+      })
+    ).rejects.toThrow(ForbiddenError);
+
+    await expect(
+      disposeFixedAsset(db, techCtx, {
+        assetId: asset4.id,
+        disposalDate: "2027-03-31",
+        reason: "OBSOLESCENCE",
+      })
+    ).rejects.toThrow(ForbiddenError);
+
+    // PASSO 7: reabertura sem motivo ou com < 10 caracteres é recusada (422) e período fica CLOSED
+    await expect(
+      reopenPeriodAndCreateMissingDepreciationDraft(db, adminCtx, {
+        assetId: asset4.id,
+        periodId: dec2026.id,
+        reason: "",
+      })
+    ).rejects.toThrow(ValidationError);
+    await expect(
+      reopenPeriodAndCreateMissingDepreciationDraft(db, adminCtx, {
+        assetId: asset4.id,
+        periodId: dec2026.id,
+        reason: "Curto 123", // 9 caracteres
+      })
+    ).rejects.toThrow(ValidationError);
+
+    const [decStillClosed] = await db
+      .select()
+      .from(accountingPeriods)
+      .where(eq(accountingPeriods.id, dec2026.id));
+    expect(decStillClosed.status).toBe("CLOSED");
+
+    // PASSO 2: reabrir Dezembro 2026 com motivo válido (>= 10 caracteres)
+    const reopenReason = "Regularização de amortização em falta de IMOB-TESTE-04 antes do abate";
+    const reopened = await reopenPeriodAndCreateMissingDepreciationDraft(db, adminCtx, {
+      assetId: asset4.id,
+      periodId: dec2026.id,
+      reason: reopenReason,
+    });
+    expect(reopened.period.status).toBe("OPEN");
+    expect(reopened.draftEntry.status).toBe("DRAFT");
+    expect(reopened.draftEntry.totalDebitMinor).toBe(100_000); // 1.000,00 Kz
+    expect(reopened.draftEntry.totalCreditMinor).toBe(100_000);
+    expect(reopened.draftEntry.description).toBe(
+      "Amortização de correcção — Dezembro 2026 — IMOB-TESTE-04"
+    );
+
+    // Confirmar registo de auditoria com utilizador, data/hora, período, motivo e bem
+    const reopenLogs = await db
+      .select()
+      .from(auditLogs)
+      .where(and(eq(auditLogs.entityId, dec2026.id), eq(auditLogs.action, "PERIOD_REOPENED")));
+    expect(reopenLogs.length).toBeGreaterThanOrEqual(1);
+    const latestReopenLog = reopenLogs[reopenLogs.length - 1];
+    expect(latestReopenLog.actorName).toBe("Dr. Carlos Contabilista");
+    expect(latestReopenLog.summary).toContain("Dezembro 2026");
+    expect(latestReopenLog.summary).toContain("IMOB-TESTE-04");
+    expect(latestReopenLog.summary).toContain(reopenReason);
+
+    // Antes de publicar a amortização de correcção, o abate continua bloqueado!
+    const prevWhileDraft = await previewFixedAssetDisposal(db, adminCtx, {
+      assetId: asset4.id,
+      disposalDate: "2027-03-31",
+      reason: "OBSOLESCENCE",
+    });
+    expect(prevWhileDraft.canDispose).toBe(false);
+    expect(prevWhileDraft.blockers.some((b) => b.includes("rascunho"))).toBe(true);
+
+    // Testar também opção reclosePeriod = false (mantém período aberto com aviso)
+    const pubOpen = await publishReopenedAssetDepreciation(db, adminCtx, {
+      entryId: reopened.draftEntry.id,
+      periodId: dec2026.id,
+      reclosePeriod: false,
+      assetId: asset4.id,
+    });
+    expect(pubOpen.postedEntry.status).toBe("POSTED");
+    expect(pubOpen.periodClosed).toBe(false);
+    expect(pubOpen.periodWarning).toContain("permanece aberto");
+
+    // PASSO 4: voltar a fechar Dezembro 2026 e confirmar estado CLOSED
+    await closePeriod(db, adminCtx, dec2026.id);
+    const [decClosedAgain] = await db
+      .select()
+      .from(accountingPeriods)
+      .where(eq(accountingPeriods.id, dec2026.id));
+    expect(decClosedAgain.status).toBe("CLOSED");
+
+    // PASSO 5: confirmar abate a 31/03/2027 -> amort. acum. 4.000,00 / VNC 116.000,00 / menos-valia 116.000,00
+    const prevStep5 = await previewFixedAssetDisposal(db, adminCtx, {
+      assetId: asset4.id,
+      disposalDate: "2027-03-31",
+      reason: "OBSOLESCENCE",
+      disposalProceedsMinor: 0,
+    });
+    expect(prevStep5.canDispose).toBe(true);
+    expect(prevStep5.totalAccumulatedDeprMinor).toBe(400_000); // 4.000,00 Kz
+    expect(prevStep5.netBookValueMinor).toBe(11_600_000); // 116.000,00 Kz
+    expect(prevStep5.gainLossMinor).toBe(-11_600_000); // -116.000,00 Kz
+
+    const disposedStep5 = await disposeFixedAsset(db, adminCtx, {
+      assetId: asset4.id,
+      disposalDate: "2027-03-31",
+      reason: "OBSOLESCENCE",
+      disposalProceedsMinor: 0,
+    });
+    expect(disposedStep5.totalAccumulatedDeprMinor).toBe(400_000);
+    expect(disposedStep5.netBookValueMinor).toBe(11_600_000);
+    expect(disposedStep5.gainLossMinor).toBe(-11_600_000);
+
+    // Verificar equilíbrio (Critério 6) e lançamentos originais intactos (Critério 5)
+    const dispDetail = await getJournalEntryDetail(db, adminCtx, disposedStep5.journalEntry.id);
+    expect(dispDetail.totalDebitMinor).toBe(12_000_000);
+    expect(dispDetail.totalCreditMinor).toBe(12_000_000);
+    const tbMar = await getTrialBalance(db, adminCtx, { companyId: company.id, periodId: mar2027.id });
+    expect(tbMar.totals.isReconciled).toBe(true);
+    expect(tbMar.totals.closingDebitMinor).toBe(tbMar.totals.closingCreditMinor);
+
+    // Verificar que reclosePeriod: true fecha automaticamente o período após publicar (variante rápida)
+    const asset5 = (
+      await createFixedAsset(db, adminCtx, {
+        companyId: company.id,
+        assetCode: "IMOB-AUTO-RECLOSE",
+        description: "Cadeira executiva",
+        categoryCode: "G-08",
+        acquisitionDate: "2026-12-01",
+        startUseDate: "2026-12-01",
+        acquisitionCostMinor: 6_000_000,
+      })
+    ).asset;
+    const reopen2 = await reopenPeriodAndCreateMissingDepreciationDraft(db, adminCtx, {
+      assetId: asset5.id,
+      periodId: dec2026.id,
+      reason: "Teste de publicação com fecho automático imediato",
+    });
+    const pubAutoClose = await publishReopenedAssetDepreciation(db, adminCtx, {
+      entryId: reopen2.draftEntry.id,
+      periodId: dec2026.id,
+      reclosePeriod: true,
+      assetId: asset5.id,
+    });
+    expect(pubAutoClose.postedEntry.status).toBe("POSTED");
+    expect(pubAutoClose.periodClosed).toBe(true);
+    expect(pubAutoClose.period.status).toBe("CLOSED");
   });
 });

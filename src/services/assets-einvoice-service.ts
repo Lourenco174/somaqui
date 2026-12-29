@@ -21,6 +21,7 @@ import { formatKz } from "@/lib/money";
 import { generatePdfBuffer } from "@/lib/pdf-generator";
 import { comparePgcCodes } from "@/lib/pgc-catalog";
 import { recordAudit } from "./audit";
+import { closePeriod } from "./company-service";
 import {
   createAndPostJournalEntry,
   createJournalEntry,
@@ -1397,24 +1398,53 @@ async function computeFixedAssetDisposalPlan(
     });
   }
 
-  // Regra estrita: bloquear abate se houver meses anteriores em falta ou amortizações não publicadas
+  // Regra estrita: bloquear abate se houver meses anteriores em falta ou amortizações não publicadas.
+  // Se algum mês em falta/rascunho pertencer a um período FECHADO, recusar com HTTP 409 (ConflictError).
   if (missingMonths.length > 0) {
-    const missingOnly = missingMonths.filter((m) => m.kind === "MISSING");
-    const draftOnly = missingMonths.filter((m) => m.kind === "DRAFT");
+    const closedMissing = missingMonths.filter(
+      (m) => m.kind === "MISSING" && m.periodStatus === "CLOSED"
+    );
+    const openMissing = missingMonths.filter(
+      (m) => m.kind === "MISSING" && m.periodStatus !== "CLOSED"
+    );
+    const closedDraft = missingMonths.filter(
+      (m) => m.kind === "DRAFT" && m.periodStatus === "CLOSED"
+    );
+    const openDraft = missingMonths.filter(
+      (m) => m.kind === "DRAFT" && m.periodStatus !== "CLOSED"
+    );
     const missingBlockers: string[] = [];
-    if (missingOnly.length > 0) {
+    if (closedMissing.length > 0) {
+      const list = formatPtMonthList(closedMissing.map((m) => m.label));
       missingBlockers.push(
-        `Faltam amortizações de ${formatPtMonthList(missingOnly.map((m) => m.label))} para este bem. Execute-as antes de abater.`
+        `A amortização de ${list} está em falta e o período está fechado. Para abater, é preciso reabrir o período ${list} com motivo.`
       );
     }
-    if (draftOnly.length > 0) {
+    if (openMissing.length > 0) {
+      missingBlockers.push(
+        `Faltam amortizações de ${formatPtMonthList(openMissing.map((m) => m.label))} para este bem. Execute-as antes de abater.`
+      );
+    }
+    if (closedDraft.length > 0) {
+      const list = formatPtMonthList(closedDraft.map((m) => m.label));
+      missingBlockers.push(
+        `A amortização de ${list} está em rascunho num período fechado. Reabra o período e publique o lançamento antes de abater.`
+      );
+    }
+    if (openDraft.length > 0) {
       missingBlockers.push(
         `Existem amortizações em rascunho (${formatPtMonthList(
-          draftOnly.map((m) => `${m.label}${m.entryNumber ? ` (#${m.entryNumber})` : ""}`)
+          openDraft.map((m) => `${m.label}${m.entryNumber ? ` (#${m.entryNumber})` : ""}`)
         )}) para este bem. Publique-as antes de abater.`
       );
     }
     if (!opts.preview) {
+      if (closedMissing.length > 0 || closedDraft.length > 0) {
+        throw new ConflictError(missingBlockers.join(" "), {
+          code: "MISSING_DEPRECIATION_IN_CLOSED_PERIOD",
+          missingMonths,
+        });
+      }
       throw new ValidationError(missingBlockers.join(" "), {
         code: "MISSING_PRIOR_DEPRECIATIONS",
         missingMonths,
@@ -1669,8 +1699,9 @@ export async function previewFixedAssetDisposal(
   ctx: AuthContext,
   input: FixedAssetDisposalInput
 ) {
-  assertRole(ctx, ["ADMIN", "ACCOUNTANT"], "pré-visualizar abate de activo fixo");
+  assertRole(ctx, ["ADMIN", "ACCOUNTANT", "TECHNICIAN"], "pré-visualizar abate de activo fixo");
   const plan = await computeFixedAssetDisposalPlan(db, ctx, input, { preview: true });
+  const hasPermission = ctx.role === "ADMIN" || ctx.role === "ACCOUNTANT";
   return {
     assetId: plan.asset.id,
     assetCode: plan.asset.assetCode,
@@ -1708,6 +1739,318 @@ export async function previewFixedAssetDisposal(
     warnings: plan.warnings,
     blockers: plan.blockers,
     canDispose: plan.canDispose,
+    canReopenPeriod: hasPermission,
+    canDisposeRole: hasPermission,
+  };
+}
+
+/**
+ * Reabre um período fechado com motivo obrigatório (>=10 caracteres) e cria
+ * a amortização em falta do activo especificado como RASCUNHO (nunca altera lançamentos publicados).
+ */
+export async function reopenPeriodAndCreateMissingDepreciationDraft(
+  db: AppDb,
+  ctx: AuthContext,
+  input: { assetId: string; periodId: string; reason: string }
+) {
+  assertRole(
+    ctx,
+    ["ADMIN", "ACCOUNTANT"],
+    "reabrir um período fechado e lançar amortização em falta"
+  );
+
+  const cleanReason = input.reason.trim();
+  if (cleanReason.length < 10) {
+    throw new ValidationError(
+      "O motivo da reabertura é obrigatório e deve ter pelo menos 10 caracteres."
+    );
+  }
+
+  const [asset] = await db
+    .select()
+    .from(fixedAssets)
+    .where(and(eq(fixedAssets.id, input.assetId), eq(fixedAssets.workspaceId, ctx.workspace.id)))
+    .limit(1);
+  if (!asset) throw new NotFoundError("Activo fixo não encontrado.");
+  await assertCompanyAccess(db, ctx, asset.companyId);
+
+  if (asset.status === "DISPOSED") {
+    throw new ConflictError(`O activo ${asset.assetCode} já se encontra abatido.`);
+  }
+
+  const [period] = await db
+    .select()
+    .from(accountingPeriods)
+    .where(
+      and(
+        eq(accountingPeriods.id, input.periodId),
+        eq(accountingPeriods.companyId, asset.companyId),
+        eq(accountingPeriods.workspaceId, ctx.workspace.id)
+      )
+    )
+    .limit(1);
+  if (!period) throw new NotFoundError("Período contabilístico não encontrado.");
+  if (period.status !== "CLOSED") {
+    throw new ConflictError(
+      `O período "${period.name}" já se encontra aberto. Utilize a amortização mensal normal.`
+    );
+  }
+
+  if (asset.startUseDate > period.endDate) {
+    throw new ValidationError(
+      `O activo ${asset.assetCode} iniciou uso em ${formatDateAO(asset.startUseDate)}, após o fim de ${period.name}.`
+    );
+  }
+
+  const existingDeprs = await db
+    .select()
+    .from(fixedAssetDepreciations)
+    .where(
+      and(
+        eq(fixedAssetDepreciations.workspaceId, ctx.workspace.id),
+        eq(fixedAssetDepreciations.companyId, asset.companyId),
+        eq(fixedAssetDepreciations.assetId, asset.id),
+        eq(fixedAssetDepreciations.periodId, period.id),
+        eq(fixedAssetDepreciations.isReversed, false)
+      )
+    );
+  if (existingDeprs.length > 0) {
+    throw new ConflictError(
+      `Já existe uma amortização registada para ${asset.assetCode} no período "${period.name}".`
+    );
+  }
+
+  const depreciableBase = Math.max(0, asset.acquisitionCostMinor - asset.residualValueMinor);
+  const remaining = Math.max(0, depreciableBase - asset.accumulatedDeprMinor);
+  const amountMinor = Math.min(
+    remaining,
+    Math.round(applyBps(depreciableBase, asset.accountingRateBps) / 12)
+  );
+  const fiscalAllowedMinor = Math.min(
+    remaining,
+    Math.round(applyBps(depreciableBase, asset.fiscalMaxRateBps) / 12)
+  );
+  const excessMinor = Math.max(0, amountMinor - fiscalAllowedMinor);
+
+  if (amountMinor <= 0) {
+    throw new ValidationError(
+      `O activo ${asset.assetCode} já não possui valor amortizável para ${period.name}.`
+    );
+  }
+
+  const [coAccounts, config, journal] = await Promise.all([
+    db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.workspaceId, ctx.workspace.id), eq(accounts.companyId, asset.companyId))),
+    loadCompanyAccountConfig(db, ctx.workspace.id, asset.companyId),
+    resolveDefaultJournalForAssets(db, ctx.workspace.id, asset.companyId),
+  ]);
+  if (!journal) {
+    throw new ValidationError("Não existe nenhum diário contabilístico activo nesta empresa.");
+  }
+  const postable = getPostableAccountsSorted(coAccounts);
+  const catAccs = resolveCategoryAccounts(
+    postable,
+    config,
+    asset.categoryCode,
+    {
+      assetAccountId: asset.assetAccountId,
+      accumDeprAccountId: asset.accumDeprAccountId,
+      deprExpenseAccountId: asset.deprExpenseAccountId,
+    },
+    true
+  );
+  const deprExpenseAccount = catAccs.deprExpenseAccount!;
+  const accumDeprAccount = catAccs.accumDeprAccount!;
+
+  const now = new Date();
+  const [updatedPeriod] = await db
+    .update(accountingPeriods)
+    .set({
+      status: "OPEN",
+      reopenedAt: now,
+      reopenedBy: ctx.user.id,
+      reopenReason: cleanReason,
+    })
+    .where(eq(accountingPeriods.id, period.id))
+    .returning();
+
+  await recordAudit(db, {
+    workspaceId: ctx.workspace.id,
+    companyId: asset.companyId,
+    actorUserId: ctx.user.id,
+    actorName: ctx.user.name,
+    action: "PERIOD_REOPENED",
+    entityType: "period",
+    entityId: period.id,
+    summary: `Período "${period.name}" reaberto por ${ctx.user.name} para amortização em falta do bem ${asset.assetCode} (${asset.description}). Motivo: ${cleanReason}`,
+    before: { status: period.status, closedAt: period.closedAt },
+    after: {
+      status: updatedPeriod.status,
+      reopenedAt: updatedPeriod.reopenedAt,
+      reopenReason: cleanReason,
+      assetId: asset.id,
+      assetCode: asset.assetCode,
+      assetDescription: asset.description,
+    },
+  });
+
+  const entryDescription = `Amortização de correcção — ${period.name} — ${asset.assetCode}`;
+  const draft = await createJournalEntry(db, ctx, {
+    companyId: asset.companyId,
+    periodId: period.id,
+    journalId: journal.id,
+    entryDate: period.endDate,
+    description: entryDescription,
+    lines: [
+      {
+        accountId: deprExpenseAccount.id,
+        description: `Amortização de correcção (${period.name}) — ${asset.assetCode}`,
+        debitMinor: amountMinor,
+        creditMinor: 0,
+      },
+      {
+        accountId: accumDeprAccount.id,
+        description: `Amortização acumulada de correcção (${period.name}) — ${asset.assetCode}`,
+        debitMinor: 0,
+        creditMinor: amountMinor,
+      },
+    ],
+  });
+
+  await db.insert(fixedAssetDepreciations).values({
+    workspaceId: ctx.workspace.id,
+    companyId: asset.companyId,
+    assetId: asset.id,
+    periodId: period.id,
+    amountMinor,
+    fiscalAllowedMinor,
+    excessNonDeductibleMinor: excessMinor,
+    journalEntryId: draft.id,
+    isDisposalProRata: false,
+    isReversed: false,
+  });
+
+  const newAccum = asset.accumulatedDeprMinor + amountMinor;
+  await db
+    .update(fixedAssets)
+    .set({
+      accumulatedDeprMinor: newAccum,
+      status: newAccum >= depreciableBase ? "FULLY_DEPRECIATED" : "ACTIVE",
+      updatedAt: new Date(),
+    })
+    .where(eq(fixedAssets.id, asset.id));
+
+  return {
+    period: updatedPeriod,
+    asset: {
+      id: asset.id,
+      assetCode: asset.assetCode,
+      description: asset.description,
+    },
+    depreciation: {
+      amountMinor,
+      fiscalAllowedMinor,
+      excessMinor,
+    },
+    draftEntry: {
+      id: draft.id,
+      entryNumber: draft.entryNumber,
+      entryDate: draft.entryDate,
+      description: draft.description,
+      status: draft.status,
+      totalDebitMinor: draft.totalDebitMinor,
+      totalCreditMinor: draft.totalCreditMinor,
+      lines: [
+        {
+          accountCode: deprExpenseAccount.code,
+          accountName: deprExpenseAccount.name,
+          description: `Amortização de correcção (${period.name}) — ${asset.assetCode}`,
+          debitMinor: amountMinor,
+          creditMinor: 0,
+        },
+        {
+          accountCode: accumDeprAccount.code,
+          accountName: accumDeprAccount.name,
+          description: `Amortização acumulada de correcção (${period.name}) — ${asset.assetCode}`,
+          debitMinor: 0,
+          creditMinor: amountMinor,
+        },
+      ],
+    },
+  };
+}
+
+/**
+ * Publica a amortização de correcção criada após reabertura e, opcionalmente,
+ * volta a fechar o período automaticamente.
+ */
+export async function publishReopenedAssetDepreciation(
+  db: AppDb,
+  ctx: AuthContext,
+  input: { entryId: string; periodId: string; reclosePeriod: boolean; assetId?: string }
+) {
+  assertRole(
+    ctx,
+    ["ADMIN", "ACCOUNTANT"],
+    "publicar amortização de correcção e gerir fecho de período"
+  );
+
+  const [periodBefore] = await db
+    .select()
+    .from(accountingPeriods)
+    .where(
+      and(
+        eq(accountingPeriods.id, input.periodId),
+        eq(accountingPeriods.workspaceId, ctx.workspace.id)
+      )
+    )
+    .limit(1);
+  if (!periodBefore) throw new NotFoundError("Período contabilístico não encontrado.");
+  await assertCompanyAccess(db, ctx, periodBefore.companyId);
+
+  const postedEntry = await postJournalEntry(db, ctx, input.entryId);
+
+  if (input.reclosePeriod) {
+    try {
+      const closedPeriod = await closePeriod(db, ctx, input.periodId);
+      return {
+        postedEntry,
+        period: closedPeriod,
+        periodClosed: true,
+        periodWarning: null,
+      };
+    } catch (err) {
+      if (err instanceof ConflictError) {
+        const [currentPeriod] = await db
+          .select()
+          .from(accountingPeriods)
+          .where(eq(accountingPeriods.id, input.periodId))
+          .limit(1);
+        return {
+          postedEntry,
+          period: currentPeriod ?? periodBefore,
+          periodClosed: false,
+          periodWarning:
+            "A amortização foi publicada, mas o período não pôde ser fechado automaticamente devido a pendências de fecho. Reveja e feche o período em Fecho.",
+        };
+      }
+      throw err;
+    }
+  }
+
+  const [currentPeriod] = await db
+    .select()
+    .from(accountingPeriods)
+    .where(eq(accountingPeriods.id, input.periodId))
+    .limit(1);
+  const finalPeriod = currentPeriod ?? periodBefore;
+  return {
+    postedEntry,
+    period: finalPeriod,
+    periodClosed: finalPeriod.status === "CLOSED",
+    periodWarning: `Atenção: o período "${finalPeriod.name}" permanece aberto e deve ser revisto e fechado.`,
   };
 }
 

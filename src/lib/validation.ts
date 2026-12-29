@@ -465,7 +465,7 @@ export const reopenPeriodSchema = z.object({
   reason: z
     .string()
     .trim()
-    .min(8, "Indique o motivo da reabertura (mínimo 8 caracteres) para registo em auditoria.")
+    .min(10, "Indique o motivo da reabertura (mínimo 10 caracteres) para registo em auditoria.")
     .max(500),
 });
 
@@ -678,6 +678,23 @@ export const reverseFixedAssetDisposalSchema = z.object({
     .min(5, "Indique o motivo da reversão do abate (mínimo 5 caracteres).")
     .max(500),
   reversalDate: z.string().regex(isoDateRegex, "Data do estorno inválida.").optional(),
+});
+
+export const reopenPeriodForAssetDeprSchema = z.object({
+  assetId: z.string().uuid("Identificador do activo inválido."),
+  periodId: z.string().uuid("Identificador do período inválido."),
+  reason: z
+    .string()
+    .trim()
+    .min(10, "O motivo da reabertura é obrigatório e deve ter pelo menos 10 caracteres.")
+    .max(500),
+});
+
+export const publishReopenedAssetDeprSchema = z.object({
+  entryId: z.string().uuid("Identificador do lançamento inválido."),
+  periodId: z.string().uuid("Identificador do período inválido."),
+  reclosePeriod: z.boolean().optional().default(true),
+  assetId: z.string().uuid().optional(),
 });
 
 export const updateFixedAssetSchema = z.object({
