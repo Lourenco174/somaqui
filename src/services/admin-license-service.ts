@@ -18,10 +18,11 @@ import {
 } from "@/lib/admin-license-helpers";
 import { isValidSoftwareValidationNumber, validateAngolanNif } from "@/lib/angola-tax";
 import { assertPlatformAdmin, hashPassword, type AuthContext } from "@/lib/auth";
+import { getDefaultYearPassword } from "@/lib/default-password";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { slugify } from "@/lib/format";
 import {
-  strongPasswordSchema,
+  userPasswordSchema,
   type CompanyStatus,
   type LicensePlan,
   type LicenseStatus,
@@ -200,9 +201,9 @@ export async function adminProvisionClientWorkspace(
   assertPlatformAdmin(ctx);
 
   const emailNormalized = input.ownerEmail.trim().toLowerCase();
-  if (input.initialPassword && input.initialPassword.trim().length > 0) {
-    strongPasswordSchema.parse(input.initialPassword);
-  }
+  const resolvedInitialPassword =
+    input.initialPassword?.trim() || getDefaultYearPassword();
+  userPasswordSchema.parse(resolvedInitialPassword);
 
   const now = new Date();
   const meta = LICENSE_PLAN_META[input.planType];
@@ -245,26 +246,22 @@ export async function adminProvisionClientWorkspace(
       .where(eq(users.email, emailNormalized))
       .limit(1);
 
-    const hasInitialPassword = Boolean(input.initialPassword?.trim());
     if (ownerUser?.isPlatformAdmin) {
       throw new ValidationError(
         "O e-mail do cliente não pode ser o mesmo do Administrador da Plataforma Somaqui. Indique o e-mail próprio do cliente para garantir o isolamento multi-tenant entre escritórios."
       );
     }
     if (!ownerUser) {
-      const secretForHash = hasInitialPassword
-        ? input.initialPassword!.trim()
-        : crypto.randomBytes(32).toString("hex");
       [ownerUser] = await tx
         .insert(users)
         .values({
           email: emailNormalized,
           name: input.ownerName.trim(),
-          passwordHash: hashPassword(secretForHash),
+          passwordHash: hashPassword(resolvedInitialPassword),
           isActive: true,
           isPlatformAdmin: false,
-          mustChangePassword: true,
-          passwordUpdatedAt: hasInitialPassword ? now : null,
+          mustChangePassword: false,
+          passwordUpdatedAt: now,
         })
         .returning();
     }
@@ -379,6 +376,7 @@ export async function adminProvisionClientWorkspace(
       name: provisioned.ownerUser.name,
     },
     initialCompany,
+    defaultPassword: resolvedInitialPassword,
     activationToken: rawActivationToken,
     activationExpiresAt: inviteExpiresAt,
   };
@@ -695,22 +693,75 @@ export async function adminInviteUserByEmail(
 
   const rawToken = crypto.randomBytes(32).toString("base64url");
   const tokenHash = hashInviteToken(rawToken);
-  const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 72 * 60 * 60 * 1000);
+  const defaultPassword = getDefaultYearPassword();
 
-  const [inv] = await db
-    .insert(bootstrapInvitations)
-    .values({
-      kind: "WORKSPACE_INVITE",
-      tokenHash,
-      workspaceId: ws.id,
-      targetEmail: emailNormalized,
-      targetName: input.name.trim(),
-      role: input.role,
-      allCompanies: true,
-      createdBy: ctx.user.id,
-      expiresAt,
-    })
-    .returning();
+  const { inv, targetUser } = await db.transaction(async (tx) => {
+    let [existingUser] = await tx
+      .select()
+      .from(users)
+      .where(eq(users.email, emailNormalized))
+      .limit(1);
+
+    if (existingUser?.isPlatformAdmin) {
+      throw new ValidationError(
+        "O e-mail do utilizador não pode ser o mesmo do Administrador da Plataforma Somaqui."
+      );
+    }
+
+    if (!existingUser) {
+      [existingUser] = await tx
+        .insert(users)
+        .values({
+          email: emailNormalized,
+          name: input.name.trim(),
+          passwordHash: hashPassword(defaultPassword),
+          isActive: true,
+          isPlatformAdmin: false,
+          mustChangePassword: false,
+          passwordUpdatedAt: now,
+        })
+        .returning();
+    }
+
+    const [existingMember] = await tx
+      .select({ id: workspaceMembers.id })
+      .from(workspaceMembers)
+      .where(
+        and(
+          eq(workspaceMembers.workspaceId, ws.id),
+          eq(workspaceMembers.userId, existingUser.id)
+        )
+      )
+      .limit(1);
+
+    if (!existingMember) {
+      await tx.insert(workspaceMembers).values({
+        workspaceId: ws.id,
+        userId: existingUser.id,
+        role: input.role,
+        allCompanies: true,
+      });
+    }
+
+    const [createdInv] = await tx
+      .insert(bootstrapInvitations)
+      .values({
+        kind: "WORKSPACE_INVITE",
+        tokenHash,
+        workspaceId: ws.id,
+        targetEmail: emailNormalized,
+        targetName: input.name.trim(),
+        role: input.role,
+        allCompanies: true,
+        createdBy: ctx.user.id,
+        expiresAt,
+      })
+      .returning();
+
+    return { inv: createdInv, targetUser: existingUser };
+  });
 
   await recordAudit(db, {
     workspaceId: ws.id,
@@ -719,14 +770,16 @@ export async function adminInviteUserByEmail(
     action: "ADMIN_USER_INVITED",
     entityType: "bootstrap_invitation",
     entityId: inv.id,
-    summary: `Portal Admin emitiu convite único para ${input.name.trim()} (${emailNormalized}) com perfil ${input.role}.`,
+    summary: `Portal Admin adicionou/convidou ${input.name.trim()} (${emailNormalized}) com perfil ${input.role} e senha inicial predefinida.`,
   });
 
   return {
     invitationId: inv.id,
+    userId: targetUser.id,
     email: emailNormalized,
     name: input.name.trim(),
     role: input.role,
+    defaultPassword,
     expiresAt,
     rawToken,
   };
@@ -1034,8 +1087,9 @@ function generateStrongTemporaryPassword(): string {
 /**
  * Permite ao Super-Admin repor a palavra-passe de qualquer utilizador de um cliente:
  * - `RESET_LINK`: emite token único (24h) compatível com `/login?resetToken=...`
- * - `SET_PASSWORD`: define uma nova palavra-passe forte (manual ou gerada automaticamente),
- *   marca `mustChangePassword = true` e revoga imediatamente todas as sessões anteriores.
+ * - `SET_PASSWORD`: define uma nova palavra-passe (padrão do ano, gerada forte ou manual),
+ *   permite ao cliente alterá-la livremente depois (`mustChangePassword = false`)
+ *   e revoga imediatamente todas as sessões anteriores.
  */
 export async function adminResetClientUserPassword(
   db: AppDb,
@@ -1046,6 +1100,7 @@ export async function adminResetClientUserPassword(
     mode: "RESET_LINK" | "SET_PASSWORD";
     newPassword?: string;
     generateStrong?: boolean;
+    useDefaultYear?: boolean;
   }
 ) {
   assertPlatformAdmin(ctx);
@@ -1068,17 +1123,19 @@ export async function adminResetClientUserPassword(
   const now = new Date();
 
   if (input.mode === "SET_PASSWORD") {
-    const finalPassword = input.generateStrong
+    const finalPassword = input.useDefaultYear
+      ? getDefaultYearPassword()
+      : input.generateStrong
       ? generateStrongTemporaryPassword()
       : (input.newPassword ?? "").trim();
-    strongPasswordSchema.parse(finalPassword);
+    userPasswordSchema.parse(finalPassword);
 
     await db.transaction(async (tx) => {
       await tx
         .update(users)
         .set({
           passwordHash: hashPassword(finalPassword),
-          mustChangePassword: true,
+          mustChangePassword: false,
           passwordUpdatedAt: now,
         })
         .where(eq(users.id, userId));

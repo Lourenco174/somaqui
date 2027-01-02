@@ -9,7 +9,7 @@ import { getProductionSetupStatus } from "@/services/bootstrap-service";
 import { LoginClient } from "./login-client";
 
 export const metadata: Metadata = {
-  title: "Entrar na Conta",
+  title: "Iniciar Sessão",
   robots: {
     index: false,
     follow: false,

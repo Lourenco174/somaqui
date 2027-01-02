@@ -27,7 +27,7 @@ import {
   ValidationError,
 } from "@/lib/errors";
 import { slugify } from "@/lib/format";
-import { strongPasswordSchema, type Role } from "@/lib/validation";
+import { strongPasswordSchema, userPasswordSchema, type Role } from "@/lib/validation";
 import { recordAudit } from "./audit";
 
 export function hashInviteToken(rawToken: string): string {
@@ -429,7 +429,7 @@ export async function acceptWorkspaceInvitation(
   db: AppDb,
   input: { token: string; name?: string; password: string }
 ) {
-  strongPasswordSchema.parse(input.password);
+  userPasswordSchema.parse(input.password);
   const tokenHash = hashInviteToken(input.token);
   const now = new Date();
 
@@ -566,7 +566,7 @@ export async function changeUserPassword(
   ctx: AuthContext,
   input: { currentPassword: string; newPassword: string }
 ) {
-  strongPasswordSchema.parse(input.newPassword);
+  userPasswordSchema.parse(input.newPassword);
   if (input.currentPassword === input.newPassword) {
     throw new ValidationError("A nova palavra-passe deve ser diferente da actual.");
   }

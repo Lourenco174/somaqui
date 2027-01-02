@@ -2,10 +2,22 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeft, CheckCircle2, Info, KeyRound } from "lucide-react";
-import { PasswordInput } from "@/components/password-input";
+import {
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Moon,
+  Sun,
+  X,
+} from "lucide-react";
+import { checkPasswordStrength } from "@/components/password-input";
 import { SomaquiWordmark } from "@/components/somaqui-logo";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { applyThemePreference } from "@/components/theme-toggle";
+import "./login.css";
 
 const DEMO_PROFILES = [
   {
@@ -59,7 +71,6 @@ export function LoginClient({
   isPersistent,
   ephemeralLabel,
   canPublicRegister,
-  canResetAdmin,
   requestedAdminReset,
   reason,
   nextPath,
@@ -91,6 +102,8 @@ export function LoginClient({
   const [password, setPassword] = useState(
     demoMode && initialMode === "login" ? "Somaqui2026!" : ""
   );
+  const [showPassword, setShowPassword] = useState(false);
+  const [slowNotice, setSlowNotice] = useState(false);
   const [workspaceName, setWorkspaceName] = useState("");
   const [adminName, setAdminName] = useState("");
   const [bootstrapToken, setBootstrapToken] = useState("");
@@ -107,12 +120,21 @@ export function LoginClient({
     }
   }, [hasStaleCookie]);
 
+  function handleThemeToggle() {
+    if (typeof document === "undefined") return;
+    const isDark = document.documentElement.classList.contains("dark");
+    applyThemePreference(isDark ? "light" : "dark");
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (configError) return;
+    if (configError || loading) return;
     setError(null);
     setInfoMsg(null);
+    setSlowNotice(false);
     setLoading(true);
+    const slowTimer = setTimeout(() => setSlowNotice(true), 3000);
+
     try {
       if (mode === "forgot") {
         const res = await fetch("/api/auth/forgot-password", {
@@ -212,7 +234,9 @@ export function LoginClient({
       const isPlatformAdmin = Boolean(data.user?.isPlatformAdmin);
       const isDemoSession = Boolean(data.isDemoWorkspace);
       const destination =
-        isPlatformAdmin && !isDemoSession && (!nextPath || nextPath === "/" || nextPath.startsWith("/admin"))
+        isPlatformAdmin &&
+        !isDemoSession &&
+        (!nextPath || nextPath === "/" || nextPath.startsWith("/admin"))
           ? "/admin"
           : nextPath || "/";
 
@@ -220,6 +244,8 @@ export function LoginClient({
     } catch {
       setError("Erro de ligação ao servidor. Verifique a rede e tente novamente.");
     } finally {
+      clearTimeout(slowTimer);
+      setSlowNotice(false);
       setLoading(false);
     }
   }
@@ -229,6 +255,7 @@ export function LoginClient({
     setEmail(p.email);
     setPassword(p.pass);
     setError(null);
+    setInfoMsg(null);
   }
 
   const tabs: Array<{ id: AuthTab; label: string }> = [
@@ -240,7 +267,7 @@ export function LoginClient({
 
   const headingText =
     mode === "forgot"
-      ? "Recuperar palavra-passe"
+      ? "Recuperar senha"
       : mode === "reset"
       ? "Nova palavra-passe"
       : mode === "reset-admin"
@@ -260,73 +287,72 @@ export function LoginClient({
       ? "Defina uma nova palavra-passe segura."
       : mode === "reset-admin"
       ? "Defina o novo e-mail e a nova palavra-passe do administrador usando a chave de recuperação."
-      : "Use a sua conta Somaqui. O acesso ao escritório ou ao painel de administração é automático.";
+      : mode === "bootstrap"
+      ? "Configure o escritório e a conta principal da plataforma."
+      : mode === "invite"
+      ? "Conclua o seu registo com o código de convite recebido."
+      : mode === "register"
+      ? "Crie a conta do seu escritório de contabilidade."
+      : "Aceda ao painel de contabilidade do seu escritório.";
+
+  const passwordChecks = checkPasswordStrength(password);
 
   return (
-    <main className="relative min-h-screen bg-[#F5F7FA] dark:bg-[#05070B] text-[#090D14] dark:text-white flex flex-col justify-center items-center px-4 py-16 sm:py-8">
-      <div className="fixed top-4 left-4 right-4 z-20 flex items-center justify-between pointer-events-none">
-        <Link
-          href="/"
-          className="pointer-events-auto h-8 inline-flex items-center gap-1.5 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] hover:bg-[#F4F6F9] dark:hover:bg-[#161E2E] px-3 text-xs font-medium text-[#090D14] dark:text-[#E2E8F0] whitespace-nowrap leading-none transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Voltar ao site</span>
+    <div className="login-split-page">
+      {/* Painel Institucional Azul-Marinho (Split Editorial estilo NotaÁgil) */}
+      <aside className="login-split-brand">
+        <Link href="/" className="login-brand-wordmark" aria-label="SOMAQUI — Página inicial">
+          <SomaquiWordmark variant="inverse" className="h-7 w-auto" />
         </Link>
-        <div className="pointer-events-auto">
-          <ThemeToggle />
+
+        <div className="login-brand-copy">
+          <h2>Contabilidade rigorosa para escritórios e empresas em Angola.</h2>
+          <p>PGCA · Balanço · DR · SAF-T (AO) · IVA · AGT</p>
         </div>
-      </div>
-      {/* Cartão arquitectónico estilo SpaceX / Mission Control */}
-      <div className="w-full max-w-[860px] rounded-xl border border-[#DFE4EC] dark:border-[#1B2332] bg-white dark:bg-[#0C1018] px-6 py-8 sm:px-10 sm:py-10 shadow-xl">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
-          {/* Coluna Esquerda: identidade SOMAQUI Orbital Q */}
-          <section className="lg:col-span-5 space-y-4">
-            <Link href="/" aria-label="Voltar ao site SOMAQUI" className="inline-flex">
-              <SomaquiWordmark className="h-6 sm:h-7 w-auto" />
+
+        <div className="login-brand-footer">
+          Um produto Disrupta · Angola
+        </div>
+      </aside>
+
+      {/* Painel Direito Clean (Claro / Escuro) */}
+      <main className="login-split-main">
+        <div className="login-split-topbar">
+          <Link href="/" className="login-mobile-brand" aria-label="SOMAQUI">
+            <SomaquiWordmark className="h-5 sm:h-6 w-auto" />
+          </Link>
+
+          <div className="login-topbar-actions">
+            <Link href="/" className="login-back-link">
+              Voltar ao site
             </Link>
-            <div className="space-y-2 pt-2">
-              <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#005288] dark:text-[#1D9BF0]">
-                Acesso Seguro · Contabilidade AO
-              </p>
-              <h1 className="text-[26px] font-semibold tracking-tight text-balance text-[#090D14] dark:text-white leading-snug">
-                {headingText}
-              </h1>
-              <p className="text-sm font-normal text-pretty text-[#525E70] dark:text-[#8B95A5] leading-relaxed">
-                {subtitleText}
-              </p>
-            </div>
+            <button
+              type="button"
+              data-somaqui-theme-toggle="true"
+              onClick={handleThemeToggle}
+              className="login-theme-btn"
+              aria-label="Alternar entre modo claro e escuro"
+              title="Alternar modo claro / escuro"
+            >
+              <span className="inline-flex items-center gap-[7px] dark:hidden">
+                <Moon size={14} aria-hidden="true" />
+                <span>Modo escuro</span>
+              </span>
+              <span className="hidden items-center gap-[7px] dark:inline-flex">
+                <Sun size={14} aria-hidden="true" />
+                <span>Modo claro</span>
+              </span>
+            </button>
+          </div>
+        </div>
 
-            {demoMode ? (
-              <div className="pt-2 space-y-1.5">
-                <p className="text-[10px] font-mono uppercase tracking-wider text-[#525E70] dark:text-[#8B95A5]">
-                  Contas de demonstração
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {DEMO_PROFILES.map((p) => (
-                    <button
-                      key={p.email}
-                      type="button"
-                      onClick={() => fillDemo(p)}
-                      className="rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#080B12] hover:border-[#005288] dark:hover:border-[#1D9BF0] px-3 py-1 text-xs font-medium text-[#2C3645] dark:text-[#CBD5E1] transition-colors cursor-pointer"
-                    >
-                      {p.role}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
+        <div className="login-split-body">
+          <div className="login-split-form-wrap">
+            <h1 className="login-split-heading">{headingText}</h1>
+            <p className="login-split-sub">{subtitleText}</p>
 
-            {ephemeralLabel ? (
-              <p className="text-xs font-mono text-[#525E70] dark:text-[#8B95A5] pt-2">
-                {ephemeralLabel}
-              </p>
-            ) : null}
-          </section>
-
-          {/* Coluna Direita: formulário de autenticação */}
-          <section className="lg:col-span-7 space-y-5">
             {tabs.length > 1 ? (
-              <div className="flex flex-wrap gap-1.5" role="tablist">
+              <div className="login-tabs" role="tablist">
                 {tabs.map((t) => (
                   <button
                     key={t.id}
@@ -338,11 +364,7 @@ export function LoginClient({
                       setError(null);
                       setInfoMsg(null);
                     }}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer border ${
-                      mode === t.id
-                        ? "border-[#005288]/40 dark:border-[#1D9BF0]/40 bg-[#E6F0F8] dark:bg-[#1D9BF0]/15 text-[#005288] dark:text-[#7DD3FC]"
-                        : "border-transparent text-[#525E70] dark:text-[#8B95A5] hover:bg-[#F4F6F9] dark:hover:bg-[#141C2B]"
-                    }`}
+                    className={`login-tab ${mode === t.id ? "is-active" : ""}`}
                   >
                     {t.label}
                   </button>
@@ -351,47 +373,46 @@ export function LoginClient({
             ) : null}
 
             {configError ? (
-              <div
-                role="alert"
-                className="rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-900 flex items-start gap-2.5"
-              >
-                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" aria-hidden="true" />
+              <div role="alert" className="login-alert warning">
+                <AlertTriangle size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{configError}</span>
               </div>
             ) : null}
 
-            {reason === "expired" ? (
-              <div
-                role="status"
-                className="rounded-2xl bg-[#E8F0FE] px-4 py-3 text-xs text-[#1967D2] flex items-center gap-2"
-              >
-                <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {reason === "expired" && !error && !infoMsg ? (
+              <div role="status" className="login-alert info">
+                <AlertCircle size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
                 <span>A sua sessão terminou. Inicie sessão novamente.</span>
               </div>
             ) : null}
 
             {infoMsg ? (
-              <div
-                role="status"
-                className="rounded-2xl bg-emerald-50 px-4 py-3 text-xs text-emerald-800 flex items-start gap-2"
-              >
-                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600" aria-hidden="true" />
+              <div role="status" className="login-alert success">
+                <CheckCircle2 size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{infoMsg}</span>
               </div>
             ) : null}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            {error ? (
+              <div role="alert" className="login-alert error">
+                <AlertCircle size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+            ) : null}
+
+            <form onSubmit={handleSubmit} className="login-form">
               {mode === "bootstrap" ? (
                 <>
                   {!bootstrapTokenConfigured ? (
-                    <div className="rounded-2xl bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
-                      Configure <code className="font-mono">OWNER_BOOTSTRAP_TOKEN</code> na Vercel ou gere um convite inicial.
+                    <div className="login-alert warning login-alert-inline">
+                      <AlertTriangle size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>
+                        Configure <code>OWNER_BOOTSTRAP_TOKEN</code> na Vercel ou gere um convite inicial.
+                      </span>
                     </div>
                   ) : null}
-                  <div>
-                    <label htmlFor="bootstrapToken" className="block text-xs font-medium text-[#5F6368] mb-1.5">
-                      Token de activação
-                    </label>
+                  <div className="login-md-field">
+                    <label htmlFor="bootstrapToken">Token de activação</label>
                     <input
                       id="bootstrapToken"
                       type="password"
@@ -399,13 +420,11 @@ export function LoginClient({
                       value={bootstrapToken}
                       onChange={(e) => setBootstrapToken(e.target.value)}
                       placeholder="Cole o token único"
-                      className="w-full rounded-lg border border-[#DADCE0] px-3.5 py-2.5 text-sm font-mono text-[#202124] focus:border-[#1A73E8] focus:outline-none"
+                      className="is-mono"
                     />
                   </div>
-                  <div>
-                    <label htmlFor="workspaceName" className="block text-xs font-medium text-[#5F6368] mb-1.5">
-                      Nome do escritório
-                    </label>
+                  <div className="login-md-field">
+                    <label htmlFor="workspaceName">Nome do escritório</label>
                     <input
                       id="workspaceName"
                       type="text"
@@ -413,13 +432,10 @@ export function LoginClient({
                       value={workspaceName}
                       onChange={(e) => setWorkspaceName(e.target.value)}
                       placeholder="Ex.: Kwanza & Rigor"
-                      className="w-full rounded-lg border border-[#DADCE0] px-3.5 py-2.5 text-sm text-[#202124] focus:border-[#1A73E8] focus:outline-none"
                     />
                   </div>
-                  <div>
-                    <label htmlFor="adminName" className="block text-xs font-medium text-[#5F6368] mb-1.5">
-                      Seu nome completo
-                    </label>
+                  <div className="login-md-field">
+                    <label htmlFor="adminName">Seu nome completo</label>
                     <input
                       id="adminName"
                       type="text"
@@ -427,7 +443,6 @@ export function LoginClient({
                       value={adminName}
                       onChange={(e) => setAdminName(e.target.value)}
                       placeholder="Ex.: Lourenço Gonçalves"
-                      className="w-full rounded-lg border border-[#DADCE0] px-3.5 py-2.5 text-sm text-[#202124] focus:border-[#1A73E8] focus:outline-none"
                     />
                   </div>
                 </>
@@ -435,17 +450,15 @@ export function LoginClient({
 
               {mode === "reset-admin" ? (
                 <>
-                  <div className="rounded-2xl bg-[#F8F9FA] border border-[#E8EAED] px-3.5 py-2.5 text-xs text-[#5F6368] flex items-start gap-2">
-                    <KeyRound className="h-4 w-4 text-[#1A73E8] shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="login-alert info login-alert-inline">
+                    <KeyRound size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
                     <span>
-                      Utilize a chave <code className="font-mono text-[#202124]">OWNER_BOOTSTRAP_TOKEN</code> (ou{" "}
-                      <code className="font-mono text-[#202124]">SOMAQUI_ADMIN_RESET_TOKEN</code>) das definições da Vercel.
+                      Utilize a chave <code>OWNER_BOOTSTRAP_TOKEN</code> (ou{" "}
+                      <code>SOMAQUI_ADMIN_RESET_TOKEN</code>) das definições da Vercel.
                     </span>
                   </div>
-                  <div>
-                    <label htmlFor="adminResetKey" className="block text-xs font-medium text-[#5F6368] mb-1.5">
-                      Chave de recuperação (Vercel)
-                    </label>
+                  <div className="login-md-field">
+                    <label htmlFor="adminResetKey">Chave de recuperação (Vercel)</label>
                     <input
                       id="adminResetKey"
                       type="password"
@@ -453,20 +466,17 @@ export function LoginClient({
                       value={adminResetKey}
                       onChange={(e) => setAdminResetKey(e.target.value)}
                       placeholder="Cole o OWNER_BOOTSTRAP_TOKEN"
-                      className="w-full rounded-lg border border-[#DADCE0] px-3.5 py-2.5 text-sm font-mono text-[#202124] focus:border-[#1A73E8] focus:outline-none"
+                      className="is-mono"
                     />
                   </div>
-                  <div>
-                    <label htmlFor="resetAdminName" className="block text-xs font-medium text-[#5F6368] mb-1.5">
-                      Nome do administrador (opcional)
-                    </label>
+                  <div className="login-md-field">
+                    <label htmlFor="resetAdminName">Nome do administrador (opcional)</label>
                     <input
                       id="resetAdminName"
                       type="text"
                       value={adminName}
                       onChange={(e) => setAdminName(e.target.value)}
                       placeholder="Manter nome actual ou introduzir novo"
-                      className="w-full rounded-lg border border-[#DADCE0] px-3.5 py-2.5 text-sm text-[#202124] focus:border-[#1A73E8] focus:outline-none"
                     />
                   </div>
                 </>
@@ -474,29 +484,24 @@ export function LoginClient({
 
               {mode === "invite" ? (
                 <>
-                  <div>
-                    <label htmlFor="inviteCode" className="block text-xs font-medium text-[#5F6368] mb-1.5">
-                      Código do convite
-                    </label>
+                  <div className="login-md-field">
+                    <label htmlFor="inviteCode">Código do convite</label>
                     <input
                       id="inviteCode"
                       type="text"
                       required
                       value={inviteCode}
                       onChange={(e) => setInviteCode(e.target.value)}
-                      className="w-full rounded-lg border border-[#DADCE0] px-3.5 py-2.5 text-sm font-mono text-[#202124] focus:border-[#1A73E8] focus:outline-none"
+                      className="is-mono"
                     />
                   </div>
-                  <div>
-                    <label htmlFor="inviteName" className="block text-xs font-medium text-[#5F6368] mb-1.5">
-                      Nome completo
-                    </label>
+                  <div className="login-md-field">
+                    <label htmlFor="inviteName">Nome completo</label>
                     <input
                       id="inviteName"
                       type="text"
                       value={adminName}
                       onChange={(e) => setAdminName(e.target.value)}
-                      className="w-full rounded-lg border border-[#DADCE0] px-3.5 py-2.5 text-sm text-[#202124] focus:border-[#1A73E8] focus:outline-none"
                     />
                   </div>
                 </>
@@ -504,160 +509,219 @@ export function LoginClient({
 
               {mode === "register" ? (
                 <>
-                  <div>
-                    <label htmlFor="regWorkspaceName" className="block text-xs font-medium text-[#5F6368] mb-1.5">
-                      Nome do escritório
-                    </label>
+                  <div className="login-md-field">
+                    <label htmlFor="regWorkspaceName">Nome do escritório</label>
                     <input
                       id="regWorkspaceName"
                       type="text"
                       required
                       value={workspaceName}
                       onChange={(e) => setWorkspaceName(e.target.value)}
-                      className="w-full rounded-lg border border-[#DADCE0] px-3.5 py-2.5 text-sm text-[#202124] focus:border-[#1A73E8] focus:outline-none"
                     />
                   </div>
-                  <div>
-                    <label htmlFor="regAdminName" className="block text-xs font-medium text-[#5F6368] mb-1.5">
-                      Nome do responsável
-                    </label>
+                  <div className="login-md-field">
+                    <label htmlFor="regAdminName">Nome do responsável</label>
                     <input
                       id="regAdminName"
                       type="text"
                       required
                       value={adminName}
                       onChange={(e) => setAdminName(e.target.value)}
-                      className="w-full rounded-lg border border-[#DADCE0] px-3.5 py-2.5 text-sm text-[#202124] focus:border-[#1A73E8] focus:outline-none"
                     />
                   </div>
                 </>
               ) : null}
 
               {mode === "reset" ? (
-                <div>
-                  <label htmlFor="resetCode" className="block text-xs font-medium text-[#5F6368] mb-1.5">
-                    Código de recuperação
-                  </label>
+                <div className="login-md-field">
+                  <label htmlFor="resetCode">Código de recuperação</label>
                   <input
                     id="resetCode"
                     type="text"
                     required
                     value={resetCode}
                     onChange={(e) => setResetCode(e.target.value)}
-                    className="w-full rounded-lg border border-[#DADCE0] px-3.5 py-2.5 text-sm font-mono text-[#202124] focus:border-[#1A73E8] focus:outline-none"
+                    className="is-mono"
                   />
                 </div>
               ) : null}
 
               {mode !== "invite" && mode !== "reset" ? (
-                <div>
-                  <label htmlFor="email" className="block text-xs font-medium text-[#5F6368] mb-1.5">
+                <div className="login-md-field">
+                  <label htmlFor="email">
                     {mode === "reset-admin" ? "Novo e-mail do Admin" : "E-mail"}
                   </label>
                   <input
                     id="email"
                     type="email"
+                    inputMode="email"
                     required
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="nome@empresa.ao"
-                    className="w-full rounded-lg border border-[#DADCE0] bg-white px-3.5 py-3 text-sm text-[#202124] placeholder:text-[#80868B] focus:border-[#1A73E8] focus:outline-none transition-colors"
                   />
                 </div>
               ) : null}
 
               {mode !== "forgot" ? (
-                <div>
-                  <label htmlFor="password" className="block text-xs font-medium text-[#5F6368] mb-1.5">
+                <div className="login-md-field">
+                  <label htmlFor="password">
                     {mode === "reset" || mode === "reset-admin"
                       ? "Nova palavra-passe"
                       : "Palavra-passe"}
                   </label>
-                  <PasswordInput
-                    id="password"
-                    required
-                    value={password}
-                    onChange={setPassword}
-                    autoComplete={mode === "login" ? "current-password" : "new-password"}
-                    showRequirements={mode !== "login"}
-                    placeholder={
-                      mode === "login"
-                        ? "Introduza a sua palavra-passe"
-                        : "Mínimo 12 caracteres (Aa1!)"
-                    }
-                  />
+                  <div className="login-md-password-wrap">
+                    <input
+                      id="password"
+                      type={showPassword ? "text" : "password"}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      autoComplete={mode === "login" ? "current-password" : "new-password"}
+                      placeholder={
+                        mode === "login"
+                          ? "Introduza a sua palavra-passe"
+                          : mode === "invite"
+                          ? "Mínimo 4 caracteres"
+                          : "Mínimo 12 caracteres (Aa1!)"
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="login-eye-btn"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={
+                        showPassword ? "Ocultar palavra-passe" : "Mostrar palavra-passe"
+                      }
+                    >
+                      {showPassword ? (
+                        <EyeOff size={18} aria-hidden="true" />
+                      ) : (
+                        <Eye size={18} aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+
+                  {(mode === "bootstrap" ||
+                    mode === "reset" ||
+                    mode === "reset-admin" ||
+                    mode === "register") &&
+                  password.length > 0 ? (
+                    <ul className="login-pw-checks">
+                      {(
+                        [
+                          [passwordChecks.minLen, "Mínimo 12 caracteres"],
+                          [passwordChecks.upper, "1 letra maiúscula (A–Z)"],
+                          [passwordChecks.lower, "1 letra minúscula (a–z)"],
+                          [passwordChecks.digit, "1 dígito numérico (0–9)"],
+                          [passwordChecks.symbol, "1 símbolo especial (!@#$%)"],
+                        ] as [boolean, string][]
+                      ).map(([ok, label]) => (
+                        <li
+                          key={label}
+                          className={`login-pw-check ${ok ? "is-ok" : ""}`}
+                        >
+                          {ok ? (
+                            <Check size={12} className="shrink-0" aria-hidden="true" />
+                          ) : (
+                            <X size={12} className="shrink-0" aria-hidden="true" />
+                          )}
+                          <span>{label}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
               ) : null}
 
-              {error ? (
-                <div
-                  role="alert"
-                  className="rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
-                >
-                  {error}
-                </div>
-              ) : null}
-
-              <div className="pt-3 flex flex-wrap items-center justify-between gap-3">
-                {mode === "login" ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode("forgot");
-                      setError(null);
-                      setInfoMsg(null);
-                    }}
-                    className="text-xs font-medium text-[#005288] dark:text-[#38BDF8] hover:bg-[#E6F0F8] dark:hover:bg-[#1D9BF0]/15 rounded-md px-3 py-2 -ml-3 whitespace-nowrap leading-none transition-colors cursor-pointer"
-                  >
-                    Esqueci a palavra-passe
-                  </button>
+              <button
+                type="submit"
+                disabled={loading || Boolean(configError)}
+                className="login-btn"
+              >
+                {loading ? (
+                  <div className="login-spinner" aria-label="A processar..." />
+                ) : mode === "forgot" ? (
+                  "Enviar link"
+                ) : mode === "reset" ? (
+                  "Guardar palavra-passe"
+                ) : mode === "reset-admin" ? (
+                  "Repor e entrar no Admin"
+                ) : mode === "bootstrap" ? (
+                  "Activar e entrar"
+                ) : mode === "invite" ? (
+                  "Aceitar e entrar"
+                ) : mode === "register" ? (
+                  "Criar e entrar"
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode("login");
-                      setError(null);
-                      setInfoMsg(null);
-                    }}
-                    className="text-xs font-medium text-[#005288] dark:text-[#38BDF8] hover:bg-[#E6F0F8] dark:hover:bg-[#1D9BF0]/15 rounded-md px-3 py-2 -ml-3 whitespace-nowrap leading-none transition-colors cursor-pointer"
-                  >
-                    Voltar ao início de sessão
-                  </button>
+                  "Entrar"
                 )}
+              </button>
 
-                <button
-                  type="submit"
-                  disabled={loading || Boolean(configError)}
-                  className="inline-flex items-center justify-center rounded-md bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] disabled:opacity-50 px-6 py-2.5 text-sm font-semibold text-white whitespace-nowrap leading-none transition-colors cursor-pointer"
-                >
-                  {loading
-                    ? "A processar..."
-                    : mode === "forgot"
-                    ? "Enviar link"
-                    : mode === "reset"
-                    ? "Guardar palavra-passe"
-                    : mode === "reset-admin"
-                    ? "Repor e entrar no Admin"
-                    : mode === "bootstrap"
-                    ? "Activar e entrar"
-                    : mode === "invite"
-                    ? "Aceitar e entrar"
-                    : mode === "register"
-                    ? "Criar e entrar"
-                    : "Entrar"}
-                </button>
-              </div>
+              {slowNotice && loading ? (
+                <p className="login-slow-notice">
+                  A iniciar o servidor, aguarde um instante...
+                </p>
+              ) : null}
             </form>
-          </section>
-        </div>
-      </div>
 
-      {/* Rodapé minimalista (sem expor link de reposição Admin publicamente; acessível via ?mode=reset-admin) */}
-      <footer className="w-full max-w-[860px] mt-4 px-1 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono uppercase tracking-wider text-[#525E70] dark:text-[#64748B]">
-        <span>Português (Angola) · PGCA</span>
-        <span>Um produto DISRUPTA</span>
-      </footer>
-    </main>
+            <div className="login-secondary-wrap">
+              {mode === "login" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("forgot");
+                    setError(null);
+                    setInfoMsg(null);
+                  }}
+                  className="login-secondary-btn"
+                >
+                  Esqueci a palavra-passe
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("login");
+                    setError(null);
+                    setInfoMsg(null);
+                  }}
+                  className="login-secondary-btn"
+                >
+                  Voltar ao início de sessão
+                </button>
+              )}
+            </div>
+
+            {demoMode ? (
+              <div className="login-demo-strip">
+                <p className="login-demo-label">Contas de demonstração</p>
+                <div className="login-demo-actions">
+                  {DEMO_PROFILES.map((p) => (
+                    <button
+                      key={p.email}
+                      type="button"
+                      onClick={() => fillDemo(p)}
+                      className="login-demo-btn"
+                    >
+                      {p.role}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {ephemeralLabel ? (
+              <p className="login-ephemeral-note">{ephemeralLabel}</p>
+            ) : null}
+
+            <p className="login-mobile-footer">
+              © {new Date().getFullYear()} SOMAQUI · Um produto Disrupta · Angola
+            </p>
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }

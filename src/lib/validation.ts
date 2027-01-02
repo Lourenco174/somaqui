@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isValidSoftwareValidationNumber, validateAngolanNif } from "./angola-tax";
+import { MIN_PASSWORD_LENGTH } from "./default-password";
 
 export const ROLE_VALUES = ["ADMIN", "ACCOUNTANT", "TECHNICIAN"] as const;
 export type Role = (typeof ROLE_VALUES)[number];
@@ -92,6 +93,14 @@ export const strongPasswordSchema = z
   .refine((v) => /\d/.test(v), "Inclua pelo menos um dígito numérico.")
   .refine((v) => /[^A-Za-z0-9]/.test(v), "Inclua pelo menos um símbolo especial (ex.: !@#$%).");
 
+export const userPasswordSchema = z
+  .string()
+  .min(
+    MIN_PASSWORD_LENGTH,
+    `A palavra-passe deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`
+  )
+  .max(128, "A palavra-passe excede o limite máximo de 128 caracteres.");
+
 export const angolanNifSchema = z
   .string()
   .trim()
@@ -108,7 +117,12 @@ export const angolanNifSchema = z
 
 export const loginSchema = z.object({
   email: z.string().trim().email("Indique um e-mail válido."),
-  password: z.string().min(6, "A palavra-passe deve ter pelo menos 6 caracteres."),
+  password: z
+    .string()
+    .min(
+      MIN_PASSWORD_LENGTH,
+      `A palavra-passe deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`
+    ),
 });
 
 export const registerWorkspaceSchema = z.object({
@@ -121,7 +135,18 @@ export const registerWorkspaceSchema = z.object({
 export const createUserSchema = z.object({
   name: z.string().trim().min(2, "Nome obrigatório.").max(120),
   email: z.string().trim().email("E-mail inválido."),
-  password: strongPasswordSchema,
+  password: z
+    .string()
+    .trim()
+    .optional()
+    .refine(
+      (v) => !v || v.length >= MIN_PASSWORD_LENGTH,
+      `A palavra-passe deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`
+    )
+    .refine(
+      (v) => !v || v.length <= 128,
+      "A palavra-passe excede o limite máximo de 128 caracteres."
+    ),
   role: z.enum(ROLE_VALUES),
   allCompanies: z.boolean().default(true),
   companyIds: z.array(z.string().uuid()).optional(),
@@ -174,7 +199,7 @@ export const ownerBootstrapSchema = z.object({
 export const acceptInviteSchema = z.object({
   token: z.string().trim().min(16, "Convite inválido ou em falta."),
   name: z.string().trim().min(2, "Indique o seu nome completo.").max(120).optional(),
-  password: strongPasswordSchema,
+  password: userPasswordSchema,
 });
 
 export const createInviteSchema = z.object({
@@ -187,8 +212,10 @@ export const createInviteSchema = z.object({
 });
 
 export const changePasswordSchema = z.object({
-  currentPassword: z.string().min(6, "Indique a palavra-passe actual."),
-  newPassword: strongPasswordSchema,
+  currentPassword: z
+    .string()
+    .min(MIN_PASSWORD_LENGTH, "Indique a palavra-passe actual."),
+  newPassword: userPasswordSchema,
 });
 
 export const companySchema = z.object({
@@ -433,10 +460,11 @@ export const adminResetUserPasswordSchema = z
     mode: z.enum(["RESET_LINK", "SET_PASSWORD"]),
     newPassword: z.string().optional(),
     generateStrong: z.boolean().optional().default(false),
+    useDefaultYear: z.boolean().optional().default(false),
   })
   .superRefine((data, ctx) => {
-    if (data.mode === "SET_PASSWORD" && !data.generateStrong) {
-      const res = strongPasswordSchema.safeParse(data.newPassword ?? "");
+    if (data.mode === "SET_PASSWORD" && !data.generateStrong && !data.useDefaultYear) {
+      const res = userPasswordSchema.safeParse(data.newPassword ?? "");
       if (!res.success) {
         for (const issue of res.error.issues) {
           ctx.addIssue({

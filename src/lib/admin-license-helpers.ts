@@ -67,7 +67,9 @@ export function buildAdminActivationWhatsAppText(params: {
   planType?: LicensePlan | string;
   durationMonths?: number | null;
   expiresAtLabel?: string;
-  activationUrl: string;
+  activationUrl?: string;
+  defaultPassword?: string;
+  loginUrl?: string;
 }): string {
   const greeting = params.recipientName?.trim()
     ? `Olá ${params.recipientName.trim()}!`
@@ -86,10 +88,18 @@ export function buildAdminActivationWhatsAppText(params: {
   if (params.email?.trim()) {
     details.push(`• E-mail de acesso: ${params.email.trim()}`);
   }
+  if (params.defaultPassword?.trim()) {
+    details.push(`• Senha inicial: ${params.defaultPassword.trim()} (pode alterar após entrar)`);
+  }
 
   const detailsBlock = details.length > 0 ? `\n\n${details.join("\n")}` : "";
 
-  return `${greeting}${scope}${detailsBlock}\n\nClique neste link único (válido por 72h) para definir a sua palavra-passe e entrar:\n${params.activationUrl}`;
+  if (params.defaultPassword?.trim()) {
+    const targetUrl = params.loginUrl ?? params.activationUrl ?? "";
+    return `${greeting}${scope}${detailsBlock}\n\nEntre directamente em:\n${targetUrl}`;
+  }
+
+  return `${greeting}${scope}${detailsBlock}\n\nClique neste link único (válido por 72h) para definir a sua palavra-passe e entrar:\n${params.activationUrl ?? ""}`;
 }
 
 export function buildAdminLicenseUpdatedWhatsAppText(params: {

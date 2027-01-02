@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { KeyRound, Link2, Lock, Pencil, Sparkles, X } from "lucide-react";
 import { PasswordInput } from "@/components/password-input";
 import { ANGOLA_PROVINCES_21 } from "@/lib/angola-tax";
+import { getDefaultYearPassword, MIN_PASSWORD_LENGTH } from "@/lib/default-password";
 
 export interface AdminWorkspaceItem {
   id: string;
@@ -1038,15 +1039,17 @@ export function ResetUserPasswordModal({
   onClose: () => void;
   onCompleted: (result: PasswordResetResultPayload, workspaceName: string, workspacePhone: string) => void;
 }) {
-  const [mode, setMode] = useState<"RESET_LINK" | "SET_PASSWORD">("RESET_LINK");
+  const [mode, setMode] = useState<"RESET_LINK" | "SET_PASSWORD">("SET_PASSWORD");
   const [newPassword, setNewPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const defaultYearPassword = getDefaultYearPassword();
 
   async function runReset(payload: {
     mode: "RESET_LINK" | "SET_PASSWORD";
     newPassword?: string;
     generateStrong?: boolean;
+    useDefaultYear?: boolean;
   }) {
     setErr(null);
     setSaving(true);
@@ -1175,13 +1178,25 @@ export function ResetUserPasswordModal({
             }}
             className="space-y-3 text-xs"
           >
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => runReset({ mode: "SET_PASSWORD", useDefaultYear: true })}
+              className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#1A73E8] hover:bg-[#1557B0] px-4 py-2 font-medium text-white cursor-pointer disabled:opacity-50"
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              <span>Repor para senha padrão ({defaultYearPassword})</span>
+            </button>
+
             <div>
-              <label className="block text-left leading-snug text-[#5F6368] mb-1">Nova palavra-passe forte</label>
+              <label className="block text-left leading-snug text-[#5F6368] mb-1">
+                Ou definir outra palavra-passe (mín. {MIN_PASSWORD_LENGTH} caracteres)
+              </label>
               <PasswordInput
                 value={newPassword}
                 onChange={setNewPassword}
-                showRequirements
-                placeholder="Mín. 12 caracteres (Aa1!)"
+                minLength={MIN_PASSWORD_LENGTH}
+                placeholder={`Ex.: ${defaultYearPassword} ou outra senha (mín. ${MIN_PASSWORD_LENGTH} caracteres)`}
               />
             </div>
 
@@ -1205,7 +1220,7 @@ export function ResetUserPasswordModal({
               </button>
               <button
                 type="submit"
-                disabled={saving || newPassword.length < 12}
+                disabled={saving || newPassword.trim().length < MIN_PASSWORD_LENGTH}
                 className="min-h-[42px] inline-flex items-center justify-center rounded-full bg-[#1A73E8] hover:bg-[#1557B0] disabled:opacity-50 px-5 py-2 font-medium text-white leading-none whitespace-nowrap cursor-pointer"
               >
                 {saving ? "A aplicar..." : "Aplicar nova senha"}

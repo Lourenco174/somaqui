@@ -17,6 +17,7 @@ import {
   FolderSync,
   Home,
   Info,
+  KeyRound,
   Landmark,
   LogOut,
   Menu,
@@ -29,6 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { CommandPalette } from "./command-palette";
+import { PasswordInput } from "./password-input";
 import { SomaquiWordmark } from "./somaqui-logo";
 import { ThemeToggle } from "./theme-toggle";
 import type { StorageMode } from "@/db";
@@ -41,6 +43,7 @@ import {
   setStoredCompanyId,
 } from "@/lib/active-company";
 import type { AuthLicenseSummary } from "@/lib/auth";
+import { MIN_PASSWORD_LENGTH } from "@/lib/default-password";
 import type { Role } from "@/lib/validation";
 
 interface NavSessionProps {
@@ -223,6 +226,14 @@ export function AppShell({
   const [loggingOut, setLoggingOut] = useState(false);
   const [resettingDemo, setResettingDemo] = useState(false);
 
+  // Modal universal "Alterar palavra-passe" (acessível a todos os perfis)
+  const [pwdModalOpen, setPwdModalOpen] = useState(false);
+  const [pwdCurrent, setPwdCurrent] = useState("");
+  const [pwdNext, setPwdNext] = useState("");
+  const [pwdConfirm, setPwdConfirm] = useState("");
+  const [pwdSaving, setPwdSaving] = useState(false);
+  const [pwdMsg, setPwdMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
   // Selector superior "Trocar empresa" (isolado ao escritório activo)
   const [activeCompanies, setActiveCompanies] = useState<
     Array<{ id: string; name: string; nif: string }>
@@ -322,7 +333,7 @@ export function AppShell({
   }, [moreMenuOpen, updateMorePopoverPosition]);
 
   useEffect(() => {
-    if (!companyMenuOpen && !moreMenuOpen) return;
+    if (!companyMenuOpen && !moreMenuOpen && !pwdModalOpen) return;
     const onDocClick = (e: MouseEvent) => {
       const target = e.target as Node;
       if (
@@ -345,6 +356,7 @@ export function AppShell({
       if (e.key === "Escape") {
         setCompanyMenuOpen(false);
         setMoreMenuOpen(false);
+        setPwdModalOpen(false);
       }
     };
     document.addEventListener("mousedown", onDocClick);
@@ -353,7 +365,59 @@ export function AppShell({
       document.removeEventListener("mousedown", onDocClick);
       document.removeEventListener("keydown", onEsc);
     };
-  }, [companyMenuOpen, moreMenuOpen]);
+  }, [companyMenuOpen, moreMenuOpen, pwdModalOpen]);
+
+  function openPasswordModal() {
+    setMobileOpen(false);
+    setPwdCurrent("");
+    setPwdNext("");
+    setPwdConfirm("");
+    setPwdMsg(null);
+    setPwdModalOpen(true);
+  }
+
+  async function handleChangeOwnPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setPwdMsg(null);
+    if (pwdNext !== pwdConfirm) {
+      setPwdMsg({ type: "err", text: "A confirmação da nova palavra-passe não coincide." });
+      return;
+    }
+    if (pwdNext.trim().length < MIN_PASSWORD_LENGTH) {
+      setPwdMsg({
+        type: "err",
+        text: `A nova palavra-passe deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`,
+      });
+      return;
+    }
+    setPwdSaving(true);
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: pwdCurrent,
+          newPassword: pwdNext,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPwdMsg({ type: "err", text: json.error ?? "Não foi possível alterar a palavra-passe." });
+        return;
+      }
+      setPwdCurrent("");
+      setPwdNext("");
+      setPwdConfirm("");
+      setPwdMsg({
+        type: "ok",
+        text: "Palavra-passe alterada com sucesso. Outras sessões activas foram encerradas.",
+      });
+    } catch {
+      setPwdMsg({ type: "err", text: "Erro de ligação ao servidor." });
+    } finally {
+      setPwdSaving(false);
+    }
+  }
 
   function handleSelectCompany(companyId: string) {
     setActiveCompanyId(companyId);
@@ -641,12 +705,15 @@ export function AppShell({
 
               <ThemeToggle />
 
-              <div
-                title={`${user.name} (${user.email})`}
-                className="h-8 w-8 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#0C1018] text-[#090D14] dark:text-[#E2E8F0] text-[11px] font-mono font-semibold inline-flex items-center justify-center shrink-0 select-none"
+              <button
+                type="button"
+                onClick={openPasswordModal}
+                title={`${user.name} (${user.email}) — Alterar palavra-passe`}
+                aria-label="Alterar a minha palavra-passe"
+                className="h-8 w-8 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#0C1018] hover:border-[#005288] dark:hover:border-[#1D9BF0] text-[#090D14] dark:text-[#E2E8F0] text-[11px] font-mono font-semibold inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
               >
                 {initials}
-              </div>
+              </button>
 
               <button
                 type="button"
@@ -926,21 +993,154 @@ export function AppShell({
               ))}
             </nav>
 
-            <div className="p-3 border-t border-[#DFE4EC] dark:border-[#1B2332] flex items-center justify-between gap-2 text-xs">
+            <div className="p-3 border-t border-[#DFE4EC] dark:border-[#1B2332] space-y-2 text-xs">
               <div className="min-w-0">
                 <div className="font-medium text-[#090D14] dark:text-white truncate">{user.name}</div>
                 <div className="text-[11px] text-[#525E70] dark:text-[#64748B] truncate font-mono">{user.email}</div>
               </div>
-              <button
-                type="button"
-                disabled={loggingOut}
-                onClick={handleLogout}
-                className="rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#0C1018] px-2.5 py-1.5 text-xs text-[#334155] dark:text-[#CBD5E1] hover:text-[#090D14] dark:hover:text-white cursor-pointer shrink-0"
-              >
-                Sair
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={openPasswordModal}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#0C1018] px-2.5 py-1.5 text-xs text-[#334155] dark:text-[#CBD5E1] hover:text-[#090D14] dark:hover:text-white cursor-pointer"
+                >
+                  <KeyRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Alterar palavra-passe</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={loggingOut}
+                  onClick={handleLogout}
+                  className="rounded-md border border-[#DFE4EC] dark:border-[#1E2738] bg-[#F4F6F9] dark:bg-[#0C1018] px-3 py-1.5 text-xs text-[#334155] dark:text-[#CBD5E1] hover:text-[#090D14] dark:hover:text-white cursor-pointer shrink-0"
+                >
+                  Sair
+                </button>
+              </div>
             </div>
           </aside>
+        </div>
+      ) : null}
+
+      {/* Modal universal de alteração de palavra-passe */}
+      {pwdModalOpen ? (
+        <div
+          className="fixed inset-0 z-50 bg-[#05070B]/55 flex items-center justify-center p-4"
+          onClick={() => setPwdModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Alterar a minha palavra-passe"
+            data-somaqui-dialog="true"
+            className="w-full max-w-md rounded-2xl border border-[#DFE4EC] dark:border-[#1E2738] bg-white dark:bg-[#0C1018] p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-[#090D14] dark:text-white flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-[#005288] dark:text-[#1D9BF0]" aria-hidden="true" />
+                  <span>Alterar a minha palavra-passe</span>
+                </h2>
+                <p className="text-xs text-[#525E70] dark:text-[#8B95A5] mt-1">
+                  {user.name} · <span className="font-mono">{user.email}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar"
+                onClick={() => setPwdModalOpen(false)}
+                className="rounded-full p-1.5 text-[#525E70] dark:text-[#8B95A5] hover:bg-[#F4F6F9] dark:hover:bg-[#161E2E] cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {pwdMsg ? (
+              <div
+                role={pwdMsg.type === "err" ? "alert" : "status"}
+                className={`rounded-xl px-3.5 py-2.5 text-xs ${
+                  pwdMsg.type === "err"
+                    ? "bg-rose-50 text-rose-800 border border-rose-200 dark:bg-rose-500/15 dark:text-rose-200 dark:border-rose-500/35"
+                    : "bg-emerald-50 text-emerald-800 border border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-200 dark:border-emerald-500/35"
+                }`}
+              >
+                {pwdMsg.text}
+              </div>
+            ) : null}
+
+            <form onSubmit={handleChangeOwnPassword} className="space-y-3 text-xs">
+              <div>
+                <label
+                  htmlFor="shell-pwd-current"
+                  className="block font-medium text-[#2C3645] dark:text-[#CBD5E1] mb-1"
+                >
+                  Palavra-passe actual
+                </label>
+                <PasswordInput
+                  id="shell-pwd-current"
+                  required
+                  minLength={MIN_PASSWORD_LENGTH}
+                  autoComplete="current-password"
+                  value={pwdCurrent}
+                  onChange={setPwdCurrent}
+                  placeholder="Introduza a senha actual"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="shell-pwd-new"
+                  className="block font-medium text-[#2C3645] dark:text-[#CBD5E1] mb-1"
+                >
+                  Nova palavra-passe (mín. {MIN_PASSWORD_LENGTH} caracteres)
+                </label>
+                <PasswordInput
+                  id="shell-pwd-new"
+                  required
+                  minLength={MIN_PASSWORD_LENGTH}
+                  autoComplete="new-password"
+                  value={pwdNext}
+                  onChange={setPwdNext}
+                  placeholder={`Escolha a nova senha (mín. ${MIN_PASSWORD_LENGTH} caracteres)`}
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="shell-pwd-confirm"
+                  className="block font-medium text-[#2C3645] dark:text-[#CBD5E1] mb-1"
+                >
+                  Confirmar nova palavra-passe
+                </label>
+                <PasswordInput
+                  id="shell-pwd-confirm"
+                  required
+                  minLength={MIN_PASSWORD_LENGTH}
+                  autoComplete="new-password"
+                  value={pwdConfirm}
+                  onChange={setPwdConfirm}
+                  placeholder="Repita a nova senha"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPwdModalOpen(false)}
+                  className="rounded-lg border border-[#DFE4EC] dark:border-[#1E2738] px-4 py-2 text-xs font-medium text-[#2C3645] dark:text-[#CBD5E1] hover:bg-[#F4F6F9] dark:hover:bg-[#161E2E] cursor-pointer"
+                >
+                  Fechar
+                </button>
+                <button
+                  type="submit"
+                  disabled={pwdSaving}
+                  className="rounded-lg bg-[#005288] dark:bg-[#1D9BF0] hover:bg-[#003E68] dark:hover:bg-[#1484D1] disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                >
+                  {pwdSaving ? "A guardar..." : "Guardar nova senha"}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       ) : null}
 

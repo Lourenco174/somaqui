@@ -5,6 +5,7 @@ import { Building2, Copy, Gauge, KeyRound, Mail, Plus, Shield, ShieldCheck, User
 import { LoadErrorBanner } from "@/components/load-error-banner";
 import { PasswordInput } from "@/components/password-input";
 import { apiFetchJson } from "@/lib/client-api";
+import { getDefaultYearPassword, MIN_PASSWORD_LENGTH } from "@/lib/default-password";
 import { formatDateTimeAO } from "@/lib/format";
 
 interface InvitationItem {
@@ -199,7 +200,7 @@ export default function EquipaPage() {
       body: JSON.stringify({
         name: uName,
         email: uEmail,
-        password: uPass,
+        password: uPass.trim() || undefined,
         role: uRole,
         allCompanies: uRole === "ADMIN" ? true : uAllCompanies,
         companyIds: uAllCompanies ? undefined : uCompanyIds,
@@ -428,7 +429,7 @@ export default function EquipaPage() {
             <KeyRound className="h-4 w-4 text-[#16B89A]" /> Alterar a minha palavra-passe
           </h2>
           <p className="text-xs text-[#5A6578]">
-            Exige pelo menos 12 caracteres com maiúscula, minúscula, dígito e símbolo. Revoga
+            Escolha a palavra-passe que preferir (mínimo {MIN_PASSWORD_LENGTH} caracteres). Revoga
             automaticamente outras sessões activas.
           </p>
           <div>
@@ -442,15 +443,14 @@ export default function EquipaPage() {
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold mb-1">Nova palavra-passe forte</label>
+            <label className="block text-xs font-semibold mb-1">Nova palavra-passe</label>
             <PasswordInput
               required
-              minLength={12}
+              minLength={MIN_PASSWORD_LENGTH}
               autoComplete="new-password"
-              showRequirements
               value={newPass}
               onChange={setNewPass}
-              placeholder="Mín. 12 caracteres (Aa1!)"
+              placeholder={`Mín. ${MIN_PASSWORD_LENGTH} caracteres`}
             />
           </div>
           <button
@@ -538,15 +538,15 @@ export default function EquipaPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Palavra-passe inicial</label>
+              <label className="block text-xs font-semibold mb-1">
+                Palavra-passe inicial (opcional)
+              </label>
               <PasswordInput
-                required
-                minLength={12}
+                minLength={MIN_PASSWORD_LENGTH}
                 autoComplete="new-password"
-                showRequirements
                 value={uPass}
                 onChange={setUPass}
-                placeholder="Mín. 12 caracteres (Aa1!)"
+                placeholder={`Deixe vazio para usar ${getDefaultYearPassword()}`}
               />
             </div>
             <div>

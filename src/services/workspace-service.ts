@@ -17,10 +17,11 @@ import {
   verifyPassword,
   type AuthContext,
 } from "@/lib/auth";
+import { getDefaultYearPassword } from "@/lib/default-password";
 import { isDemoModeEnabled } from "@/lib/env";
 import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "@/lib/errors";
 import { slugify } from "@/lib/format";
-import type { Role } from "@/lib/validation";
+import { userPasswordSchema, type Role } from "@/lib/validation";
 import { recordAudit } from "./audit";
 
 export async function registerWorkspaceAndAdmin(
@@ -307,7 +308,7 @@ export async function createWorkspaceUser(
   input: {
     name: string;
     email: string;
-    password: string;
+    password?: string;
     role: Role;
     allCompanies: boolean;
     companyIds?: string[];
@@ -315,6 +316,8 @@ export async function createWorkspaceUser(
 ) {
   assertRole(ctx, ["ADMIN"], "adicionar utilizadores ao escritório");
   const emailNormalized = input.email.trim().toLowerCase();
+  const resolvedPassword = input.password?.trim() || getDefaultYearPassword();
+  userPasswordSchema.parse(resolvedPassword);
 
   let [existingUser] = await db
     .select()
@@ -328,8 +331,9 @@ export async function createWorkspaceUser(
       .values({
         email: emailNormalized,
         name: input.name.trim(),
-        passwordHash: hashPassword(input.password),
+        passwordHash: hashPassword(resolvedPassword),
         isActive: true,
+        mustChangePassword: false,
       })
       .returning();
   }

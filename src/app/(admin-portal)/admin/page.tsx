@@ -41,6 +41,7 @@ import {
 import { getClientCanonicalOrigin } from "@/lib/app-url";
 import { ANGOLA_PROVINCES_21 } from "@/lib/angola-tax";
 import { apiFetchJson, ClientApiError } from "@/lib/client-api";
+import { getDefaultYearPassword } from "@/lib/default-password";
 import { formatDateAO, formatDateTimeAO } from "@/lib/format";
 import { formatKz } from "@/lib/money";
 
@@ -239,29 +240,31 @@ export default function AdminPortalPage() {
         json.license?.planLabel ??
         formatLicensePlanLabel(planType, planType === "MONTHLY" ? chosenMonths : undefined);
 
-      if (json.activationUrl) {
-        const waMsg = buildAdminActivationWhatsAppText({
-          recipientName: json.user?.name ?? ownerName,
-          workspaceName: json.workspace?.name ?? workspaceName,
-          email: json.user?.email ?? ownerEmail,
-          planType: json.license?.planType ?? planType,
-          durationMonths:
-            (json.license?.planType ?? planType) === "MONTHLY"
-              ? json.license?.durationMonths ?? chosenMonths
-              : undefined,
-          expiresAtLabel: json.license?.expiresAt
-            ? formatDateAO(json.license.expiresAt)
+      const defaultPwd = json.defaultPassword ?? getDefaultYearPassword();
+      const loginUrl = getClientLoginUrl();
+      const waMsg = buildAdminActivationWhatsAppText({
+        recipientName: json.user?.name ?? ownerName,
+        workspaceName: json.workspace?.name ?? workspaceName,
+        email: json.user?.email ?? ownerEmail,
+        planType: json.license?.planType ?? planType,
+        durationMonths:
+          (json.license?.planType ?? planType) === "MONTHLY"
+            ? json.license?.durationMonths ?? chosenMonths
             : undefined,
-          activationUrl: json.activationUrl,
-        });
-        setShareBanner({
-          title: `Link único de activação (72h) · ${createdPlanLabel}`,
-          copyLabel: "Copiar link",
-          copyValue: json.activationUrl,
-          whatsappMessage: waMsg,
-          whatsappPhone: submittedPhone,
-        });
-      }
+        expiresAtLabel: json.license?.expiresAt
+          ? formatDateAO(json.license.expiresAt)
+          : undefined,
+        defaultPassword: defaultPwd,
+        loginUrl,
+        activationUrl: json.activationUrl,
+      });
+      setShareBanner({
+        title: `Acesso criado (${createdPlanLabel}) · Senha inicial: ${defaultPwd}`,
+        copyLabel: "Copiar link de login",
+        copyValue: loginUrl,
+        whatsappMessage: waMsg,
+        whatsappPhone: submittedPhone,
+      });
 
       setWorkspaceName("");
       setCommercialName("");
@@ -276,7 +279,7 @@ export default function AdminPortalPage() {
       setShowExtraDetails(false);
       setMsg({
         type: "ok",
-        text: `Cliente "${json.workspace.name}" criado (${createdPlanLabel}). Envie o acesso abaixo para ${json.user.email}.`,
+        text: `Cliente "${json.workspace.name}" criado (${createdPlanLabel}) com senha inicial "${defaultPwd}" para ${json.user.email}.`,
       });
       await load();
     } finally {
@@ -399,31 +402,33 @@ export default function AdminPortalPage() {
       return;
     }
     const invitedName = invUserName.trim();
+    const defaultPwd = json.defaultPassword ?? getDefaultYearPassword();
+    const loginUrl = getClientLoginUrl();
     setInvUserName("");
     setInvUserEmail("");
-    if (json.activationUrl) {
-      const waMsg = buildAdminActivationWhatsAppText({
-        recipientName: invitedName || json.name,
-        workspaceName: client.workspace.name,
-        email: json.email,
-        planType: client.license?.planType,
-        durationMonths: client.license?.durationMonths,
-        expiresAtLabel: client.license?.expiresAt
-          ? formatDateAO(client.license.expiresAt)
-          : undefined,
-        activationUrl: json.activationUrl,
-      });
-      setShareBanner({
-        title: `Convite único (72h) · ${json.email}`,
-        copyLabel: "Copiar link",
-        copyValue: json.activationUrl,
-        whatsappMessage: waMsg,
-        whatsappPhone: client.workspace.phone,
-      });
-    }
+    const waMsg = buildAdminActivationWhatsAppText({
+      recipientName: invitedName || json.name,
+      workspaceName: client.workspace.name,
+      email: json.email,
+      planType: client.license?.planType,
+      durationMonths: client.license?.durationMonths,
+      expiresAtLabel: client.license?.expiresAt
+        ? formatDateAO(client.license.expiresAt)
+        : undefined,
+      defaultPassword: defaultPwd,
+      loginUrl,
+      activationUrl: json.activationUrl,
+    });
+    setShareBanner({
+      title: `Utilizador criado · ${json.email} · Senha inicial: ${defaultPwd}`,
+      copyLabel: "Copiar link de login",
+      copyValue: loginUrl,
+      whatsappMessage: waMsg,
+      whatsappPhone: client.workspace.phone,
+    });
     setMsg({
       type: "ok",
-      text: `Utilizador ${json.email} convidado. Envie o link de activação abaixo.`,
+      text: `Utilizador ${json.email} criado com senha inicial "${defaultPwd}" (pode alterar após entrar).`,
     });
     await load();
   }
@@ -619,6 +624,14 @@ export default function AdminPortalPage() {
               Cadastrar novo cliente
             </h2>
             <span className="text-[11px] text-[#5F6368]">Campos * obrigatórios</span>
+          </div>
+
+          <div className="rounded-xl border border-[#C2E7FF] bg-[#E8F0FE]/60 px-3.5 py-2.5 text-xs text-[#1967D2] flex items-center gap-2">
+            <KeyRound className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              Senha inicial predefinida: <strong className="font-mono">{getDefaultYearPassword()}</strong>{" "}
+              (o cliente pode alterar livremente após iniciar sessão).
+            </span>
           </div>
 
           {/* 4 campos essenciais + 3 botões de plano grandes para toque */}
